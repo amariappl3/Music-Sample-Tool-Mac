@@ -8,10 +8,12 @@ All of the program is in the ytmusic_cli folder next to this file. Keep the
 two together. To read the code, start at ytmusic_cli/__init__.py (the module
 map and the full guide) or ytmusic_cli/cli.py (main()).
 
-This file does one thing before loading that code: _check_package() makes
-sure no other account could have changed it. Python runs whatever .py (or
-cached .pyc) files are in that folder, so a folder another account can write
-to would let that account run code as you.
+This file does one thing before loading that code: it makes sure no other
+account could have changed it. Python runs whatever .py (or cached .pyc)
+files it finds, so a folder another account can write to would let that
+account run code as you. Checked: the ytmusic_cli folder (_check_package)
+and your library folders' .pth files (_check_libraries); the libraries
+themselves are checked by the package right before it loads each one.
 """
 import os
 import stat
@@ -21,8 +23,6 @@ from pathlib import Path
 _PROJECT = Path(__file__).resolve().parent      # this file's folder
 _PACKAGE = _PROJECT / "ytmusic_cli"             # the program's code
 _GROUP_OK: dict[int, bool] = {}                 # group id -> "only you are in it" (checked once)
-
-
 def _others_can_write(st: os.stat_result) -> bool:
     """True when an account other than the owner could modify the file or folder.
 
@@ -30,7 +30,7 @@ def _others_can_write(st: os.stat_result) -> bool:
     that code must not be loaded before this check): world-writable always
     counts; group-writable counts unless the group is private to you (no
     other member, nobody else's main group), as Ubuntu sets up by default.
-    Called by: _check_package().
+    Called by: _problem().
     """
     if st.st_mode & 0o002:
         return True
@@ -48,6 +48,57 @@ def _others_can_write(st: os.stat_result) -> bool:
             private = False
         _GROUP_OK[st.st_gid] = private
     return not _GROUP_OK[st.st_gid]
+
+
+def _problem(path: Path, me: int) -> str:
+    """Why `path` could be changed by another account, or "" if it is safe.
+
+    Safe: a real file or folder (not a symlink), owned by you or root, and
+    not writable by any other account (_others_can_write).
+    Called by: _check_package(), _check_libraries().
+    """
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        return "is a symlink"
+    if st.st_uid not in (0, me):
+        return f"is owned by another account (uid {st.st_uid})"
+    if _others_can_write(st):
+        return "can be changed by another account"
+    return ""
+
+
+def _check_libraries() -> None:
+    """Stop if another account could change your library folders or their .pth files.
+
+    Python runs every .pth file in a site-packages folder when it starts, so
+    those folders (your .venv's, for example) must be as safe as this code.
+    The libraries' own files are checked right before each is first loaded
+    (ytmusic_cli/constants.py, _check_libraries_for), so commands that never
+    load yt-dlp do not pay for checking its 2,000 files.
+    Called by: the start of this file.
+    """
+    me = os.getuid()
+    for entry in dict.fromkeys(sys.path):
+        folder = Path(entry) if entry else None
+        if folder is None or folder.name not in ("site-packages", "dist-packages") or not folder.is_dir():
+            continue
+        for path in (folder, *sorted(folder.glob("*.pth"))):
+            why = _problem(path, me)
+            if why:
+                _refuse(path, why, library="a library folder")
+
+
+def _refuse(path: Path, problem: str, library: str = "") -> None:
+    """Stop the program with what is wrong and how to fix it. Called by: the checks above."""
+    if problem == "is a symlink":
+        fix = "replace it with the real file (for a library: reinstall it with pip)"
+    elif problem.startswith("is owned by another account"):
+        fix = "replace it with your own copy (for a library: reinstall it with pip)"
+    else:
+        fix = f"chmod -R go-w '{path}'"
+    where = f" (part of {library})" if library else ""
+    sys.exit(f"Refusing to start: {path}{where} {problem}.\nFix: {fix}  "
+             "(a __pycache__ file can simply be deleted; Python rebuilds it).")
 
 
 def _check_package() -> None:
@@ -69,18 +120,9 @@ def _check_package() -> None:
         if cache.exists():
             targets += [cache, *sorted(cache.iterdir())]
         for path in targets:
-            st = os.lstat(path)
-            if stat.S_ISLNK(st.st_mode):
-                problem, fix = "is a symlink", "replace it with the real file from the 13.0.0 download"
-            elif st.st_uid not in (0, me):
-                problem = f"is owned by another account (uid {st.st_uid})"
-                fix = "replace it with your own copy from the 13.0.0 download"
-            elif _others_can_write(st):
-                problem, fix = "can be changed by another account", f"chmod go-w '{path}'"
-            else:
-                continue
-            sys.exit(f"Refusing to start: {path} {problem}.\nFix: {fix}  "
-                     "(a __pycache__ file can simply be deleted; Python rebuilds it).")
+            problem = _problem(path, me)
+            if problem:
+                _refuse(path, problem)
     except OSError as exc:
         sys.exit(f"Refusing to start: cannot check {_PACKAGE}: {exc.strerror or exc}")
     if len(targets) < 2:
@@ -90,6 +132,7 @@ def _check_package() -> None:
 
 if __name__ == "__main__":
     _check_package()
+    _check_libraries()
     if str(_PROJECT) not in sys.path:           # `python -I` leaves this folder off the path
         sys.path.insert(0, str(_PROJECT))
     from ytmusic_cli.cli import main

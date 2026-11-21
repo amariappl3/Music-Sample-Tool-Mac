@@ -616,6 +616,16 @@ password; root-owned browsers only; faster start
            instead of vanishing: 10 places in cli, commands,
            hardening and playback. The one left is inside _trace
            itself.
+    - SEC  Libraries are checked like the program's own code:
+           right before ytmusicapi, yt-dlp or acoustid is first
+           loaded (also for mpv's yt-dlp launcher), every file of
+           it and of the libraries it runs (requests, urllib3,
+           websockets, ...) must be owned by you or root and not
+           writable by another account, else a clean 'Refusing to
+           load' error. 13.0.0.py also checks your library folders
+           and their .pth files at start, since Python runs .pth
+           files. Commands that never load yt-dlp do not pay for
+           checking its files.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,

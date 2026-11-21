@@ -26,13 +26,97 @@ from typing import Any
 # The three big optional libraries are imported only when a command needs
 # them (13.0.0): importing yt-dlp alone takes a large part of a second, and
 # most commands (cookies, queue, download --status, ...) never use it.
+#
+# Right before one is first loaded, its files (and those of the libraries it
+# runs) are checked: no other account may be able to change them, or that
+# account could run code as you (_check_libraries_for). Checking only then
+# keeps commands that never load them fast.
+_LIBRARY_GROUPS: dict[str, tuple[str, ...]] = {
+    "ytmusicapi": ("ytmusicapi", "requests", "urllib3", "certifi", "idna", "charset_normalizer"),
+    "yt_dlp": ("yt_dlp", "yt_dlp_ejs", "requests", "urllib3", "certifi", "idna", "charset_normalizer",
+               "websockets", "brotli", "mutagen", "Cryptodome"),
+    "acoustid": ("acoustid", "audioread"),
+}
+
+
+def _library_problem(root: Path) -> tuple[Path, str] | None:
+    """The first file or folder under `root` another account could change, with why; else None.
+
+    Safe means: not a symlink, owned by you or root, not writable by any other
+    account (_others_can_write). Uses os.scandir, about 2 microseconds per
+    file (yt-dlp, about 2,000 files, takes a few milliseconds).
+    Called by: _check_library().
+    """
+    me = os.getuid()
+
+    def judge(path: Path) -> str:
+        """Why one path is unsafe, or ""."""
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode):
+            return "is a symlink"
+        if st.st_uid not in (0, me):
+            return f"is owned by another account (uid {st.st_uid})"
+        return "can be changed by another account" if _others_can_write(st) else ""
+    why = judge(root)
+    if why:
+        return root, why
+    folders = [root] if root.is_dir() else []
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                why = judge(path)
+                if why:
+                    return path, why
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(path)
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def _check_library(name: str) -> None:
+    """Raise YTMusicWrapperError if another account could change library `name`; once per run.
+
+    Finds it without importing it; a library that is not installed is skipped.
+    Called by: _check_libraries_for().
+    """
+    try:
+        spec = importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        return
+    if spec is None or not spec.origin or spec.origin in ("built-in", "frozen"):
+        return
+    locations = list(spec.submodule_search_locations or [])
+    root = Path(locations[0]) if locations else Path(spec.origin)
+    try:
+        found = _library_problem(root)
+    except OSError as exc:
+        raise YTMusicWrapperError(f"Cannot check the library {name} ({root}): "
+                                  f"{exc.strerror or exc}") from None
+    if found:
+        path, why = found
+        fix = (f"chmod -R go-w '{path}'" if why.startswith("can be changed")
+               else f"reinstall it:  pip install --force-reinstall {name.replace('_', '-')}")
+        raise YTMusicWrapperError(f"Refusing to load {name}: {path} {why}. Fix: {fix}")
+
+
+def _check_libraries_for(library: str) -> None:
+    """Check `library` and every library it runs (_LIBRARY_GROUPS) before it is loaded.
+
+    Called by: _ytmusicapi_class(), _yt_dlp(), _yt_dlp_installed(), _acoustid().
+    """
+    for name in _LIBRARY_GROUPS[library]:
+        _check_library(name)
+
 
 def _ytmusicapi_class() -> Any:
     """ytmusicapi's YTMusic class, imported on first use.
 
     Raises YTMusicWrapperError (printed as a normal error) if ytmusicapi is
-    not installed. Called by: YouTubeMusic.__init__().
+    not installed, or if another account could change its files.
+    Called by: YouTubeMusic.__init__().
     """
+    _check_libraries_for("ytmusicapi")
     try:
         from ytmusicapi import YTMusic
     except ModuleNotFoundError:
@@ -44,9 +128,11 @@ def _ytmusicapi_class() -> Any:
 def _yt_dlp() -> Any:
     """yt-dlp's Python module, imported on first use; None if it is not installed.
 
+    Raises YTMusicWrapperError if another account could change its files.
     Called by: the download, version and playlist functions that run yt-dlp
     in this process, and _postprocessor_classes().
     """
+    _check_libraries_for("yt_dlp")
     try:
         import yt_dlp
     except ModuleNotFoundError:
@@ -56,20 +142,27 @@ def _yt_dlp() -> Any:
 
 @functools.lru_cache(maxsize=1)
 def _yt_dlp_installed() -> bool:
-    """True if yt-dlp's Python module is installed, WITHOUT importing it (cheap).
+    """True if yt-dlp's Python module is installed, WITHOUT importing it.
 
-    Used where only a separate process will run it (mpv's yt-dlp launcher).
+    Used where a separate process will run it (mpv's yt-dlp launcher), so its
+    files are checked here first (_check_libraries_for); raises
+    YTMusicWrapperError if another account could change them.
     Called by: _ytdlp_for_mpv(), _ytdlp_command().
     """
-    return importlib.util.find_spec("yt_dlp") is not None
+    if importlib.util.find_spec("yt_dlp") is None:
+        return False
+    _check_libraries_for("yt_dlp")
+    return True
 
 
 @functools.lru_cache(maxsize=1)
 def _acoustid() -> Any:
     """The optional acoustid module (fingerprint checks), imported on first use; None if missing.
 
+    Raises YTMusicWrapperError if another account could change its files.
     Called by: _harden_acoustid(), _sidecar_fingerprint_lookup().
     """
+    _check_libraries_for("acoustid")
     try:
         import acoustid
     except ImportError:
