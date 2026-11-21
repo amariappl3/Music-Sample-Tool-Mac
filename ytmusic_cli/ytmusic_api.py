@@ -1,0 +1,884 @@
+"""ytmusic_cli/ytmusic_api.py: talking to YouTube Music (the YouTubeMusic class).
+
+Every network call goes through here: search, albums, playlists, the
+call budget (yt_tracker) and retries. ytmusicapi is imported on first use.
+
+Sections in this file (same numbers as in 12.2.1):
+    12. YTMUSIC WRAPPER
+"""
+
+import difflib
+import os
+import random
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from .constants import (
+    _BACKOFF_BASE, _BACKOFF_JITTER, _JITTER_RANGE, _MAX_ATTEMPTS, _MAX_LIMIT, _MAX_QUERY,
+    _RAW_ID_RE, _SEARCH_TITLE_RATIO, _ytmusicapi_class, yt_tracker, YTMusicWrapperError,
+)
+from .hardening import (
+    _clamp_text, _extract_ssl_eof, _is_valid_id, _reset_requests_session, _sanitize_query,
+    _strip_control, _trace, album_url, artist_url, extract_id, normalize_kind, playlist_url,
+    song_url,
+)
+from .models import AlbumResolution, QueueEntry, SearchResult
+from .secret_files import sanitize_and_validate_auth_path
+from .storage import (
+    _first_artist_name, _is_transient, _match_playlist_row, _normalize_title_for_match,
+    _row_track_number, LastSearchCache, library_root_from_arg, LibraryIndex, PersistentQueue,
+)
+from .download import _ytdlp_flat_playlist
+
+
+# ============================================================================
+# 12. YTMUSIC WRAPPER
+# ============================================================================
+
+class YouTubeMusic:
+    """Everything that talks to YouTube Music, through the ytmusicapi library.
+
+    Holds the library index, the stored queue and the last-search cache
+    for one library folder. Every network call goes through _call(), which
+    adds the budget check, a short random pause and retries.
+    """
+    def __init__(self, auth: Optional[str] = None, language: str = "en",
+                 location: Optional[str] = None,
+                 use_tracker: Optional[bool] = None,
+                 library_root: Optional[str] = None) -> None:
+        """Connect to YouTube Music and open the library.
+
+            auth           path of the --auth file, or None for signed-out use
+            use_tracker    False for --no-tracker
+            library_root   the --outdir value
+        """
+        if not isinstance(language, str) or not language.strip():
+            raise YTMusicWrapperError("Language must be a non-empty string.")
+        if location is not None and (not isinstance(location, str) or not location.strip()):
+            raise YTMusicWrapperError("Location must be a non-empty string or None.")
+        kwargs: dict[str, Any] = {"language": _clamp_text(language, 16)}
+        if location:
+            kwargs["location"] = _clamp_text(location, 64)
+        self._authed = bool(auth)
+        sanitized_auth = sanitize_and_validate_auth_path(auth) if auth else None
+        self._use_tracker = bool(yt_tracker) if use_tracker is None else bool(use_tracker)
+        if self._use_tracker and yt_tracker is not None:
+            try:
+                yt_tracker.get_current_usage()
+            except Exception as exc:  # noqa: BLE001 - yt_tracker.py is your own helper; any error is traced
+                _trace("YouTubeMusic.__init__", f"yt_tracker.get_current_usage failed: {exc!r}")
+        self._library_root = library_root_from_arg(library_root)
+        self._library = LibraryIndex(self._library_root)
+        self._queue = PersistentQueue(self._library_root)
+        self._last_search = LastSearchCache(self._library_root)
+        YTMusic = _ytmusicapi_class()              # imported here, on first use (clear error if missing)
+        try:
+            self._yt = YTMusic(sanitized_auth, **kwargs) if sanitized_auth else YTMusic(**kwargs)
+        except (ValueError, TypeError, FileNotFoundError, PermissionError) as exc:
+            raise YTMusicWrapperError(f"YTMusic configuration error: {exc}") from exc
+        except Exception as exc:
+            raise YTMusicWrapperError(f"Failed to initialise YTMusic: {exc}") from exc
+
+    @property
+    def library(self) -> LibraryIndex:
+        """The LibraryIndex for this library folder.
+
+        Called by: _cmd_download().
+        """
+        return self._library
+
+    @property
+    def library_root(self) -> Path:
+        """The library folder as a Path.
+
+        Called by: _cmd_download().
+        """
+        return self._library_root
+
+    def library_lookup(self, video_id_or_url: str) -> Optional[Path]:
+        """The downloaded file for an ID or link, or None.
+
+        Called by: main().
+        """
+        try:
+            vid = extract_id(video_id_or_url)
+        except YTMusicWrapperError:
+            return None
+        return self._library.lookup(vid)
+
+    def _call(self, func, endpoint_key: str, *args, **kwargs):
+        """Make one ytmusicapi call with budget check, pause and retries.
+
+            func           the ytmusicapi method to call
+            endpoint_key   the budget label, e.g. "search.list"
+        Steps: reserve the call with yt_tracker (it may refuse); wait a moment;
+        call; on a temporary error wait longer and retry, up to 3 times; on
+        success commit the reservation; on failure release it. Every error
+        leaves here as YTMusicWrapperError.
+
+        Called by: 11 functions, e.g. YouTubeMusic._fetch_album_playlist(),
+        YouTubeMusic.get_album(), YouTubeMusic.get_artist().
+        """
+        name = endpoint_key or getattr(func, "__name__", "request")
+        reserved = False
+        # Budget check first. If the tracker refuses, nothing is sent.
+        if self._use_tracker and yt_tracker is not None:
+            try:
+                yt_tracker.record_endpoint_call(endpoint_key)
+                reserved = True
+            except yt_tracker.SafetyBufferBreachedException as exc:
+                raise YTMusicWrapperError(
+                    f"Budget safety buffer reached, call not made: {exc} "
+                    f"Wait for older calls to age out, or use --no-tracker."
+                ) from exc
+            except yt_tracker.QuotaExceededException as exc:
+                raise YTMusicWrapperError(
+                    f"Budget exhausted, call not made: {exc} "
+                    f"Wait for older calls to age out, or use --no-tracker."
+                ) from exc
+        try:
+            last_exc: Optional[BaseException] = None
+            # Up to 3 attempts. The try/except/else below reads: on an error decide
+            # whether to retry; on success (else) record the call and return.
+            for attempt in range(1, _MAX_ATTEMPTS + 1):
+                time.sleep(random.uniform(*_JITTER_RANGE))
+                try:
+                    result = func(*args, **kwargs)
+                except Exception as exc:
+                    last_exc = exc
+                    if _extract_ssl_eof(exc):
+                        reset = _reset_requests_session(getattr(self._yt, "_session", None))
+                        print(
+                            "  [network] SSL EOF detected"
+                            + (" — pool cleared" if reset else "")
+                            + f"; retrying ({attempt}/{_MAX_ATTEMPTS})...",
+                            file=sys.stderr,
+                        )
+                    _trace("YouTubeMusic._call", f"{name} attempt {attempt} of {_MAX_ATTEMPTS} "
+                           f"failed ({type(exc).__name__}); "
+                           + ("retrying" if _is_transient(exc) and attempt < _MAX_ATTEMPTS
+                              else "giving up"))
+                    if not _is_transient(exc) or attempt == _MAX_ATTEMPTS:
+                        break
+                    delay = _BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(*_BACKOFF_JITTER)
+                    time.sleep(delay)
+                else:
+                    if reserved and yt_tracker is not None:
+                        try:
+                            yt_tracker.commit_endpoint_call(endpoint_key)
+                        except Exception as commit_exc:
+                            print(
+                                f"  [tracker] could not commit reservation: "
+                                f"{_clamp_text(str(commit_exc), 200)}",
+                                file=sys.stderr,
+                            )
+                            raise YTMusicWrapperError(
+                                f"{name} succeeded but could not record the call: "
+                                f"{_clamp_text(str(commit_exc), 200)}"
+                            ) from commit_exc
+                        finally:
+                            reserved = False
+                    return result
+            assert last_exc is not None
+            if _is_transient(last_exc):
+                raise YTMusicWrapperError(
+                    f"{name} failed after {_MAX_ATTEMPTS} attempts: "
+                    f"{_clamp_text(str(last_exc), 200)} (network issue or rate limit)"
+                ) from last_exc
+            raise YTMusicWrapperError(
+                f"{name} failed: {_clamp_text(str(last_exc), 200)}"
+            ) from last_exc
+        finally:
+            # Runs on every way out: release a reservation that was never committed.
+            if reserved and yt_tracker is not None:
+                yt_tracker.abort_endpoint_call(endpoint_key)
+
+    @staticmethod
+    def _names(items: Optional[list[dict]]) -> list[str]:
+        """Pull the "name" out of a list of ytmusicapi artist dictionaries.
+
+        Called by: YouTubeMusic._to_result().
+        """
+        return [_clamp_text(i["name"]) for i in (items or [])
+                if isinstance(i, dict) and i.get("name")]
+
+    def _to_result(self, item: dict[str, Any]) -> Optional[SearchResult]:
+        """Turn one raw ytmusicapi search row into a SearchResult, or None.
+
+        Called by: YouTubeMusic.partial_matches(), YouTubeMusic.search().
+        """
+        if not isinstance(item, dict):
+            return None
+        rtype = item.get("resultType") or item.get("category") or "unknown"
+        title = item.get("title") or item.get("artist") or ""
+        # Decide what kind of row this is, which ID it carries and its link.
+        if item.get("videoId"):
+            rid = str(item["videoId"])
+            if not _RAW_ID_RE.match(rid):
+                return None
+            url = song_url(rid)
+        elif rtype == "artist" and item.get("browseId"):
+            rid = str(item["browseId"])
+            if not _RAW_ID_RE.match(rid):
+                return None
+            url = artist_url(rid)
+        elif rtype == "album" and item.get("browseId"):
+            rid = str(item["browseId"])
+            if not _RAW_ID_RE.match(rid):
+                return None
+            url = album_url(rid)
+        elif item.get("playlistId") or rtype == "playlist":
+            rid = str(item.get("playlistId") or item.get("browseId") or "")
+            if not rid or not _RAW_ID_RE.match(re.sub(r'^VL', '', rid)):
+                return None
+            url = playlist_url(rid)
+        else:
+            return None
+        artists = self._names(item.get("artists"))
+        if not artists and item.get("artist"):
+            artists = [_clamp_text(item["artist"])]
+        if not artists and item.get("author"):
+            artists = [_clamp_text(item["author"])]
+        album = item.get("album")
+        album_name = (
+            _clamp_text(album.get("name") or "")
+            if isinstance(album, dict)
+            else _clamp_text(album or "")
+        )
+        return SearchResult(
+            type=_clamp_text(str(rtype), 32),
+            id=rid,
+            title=_clamp_text(str(title)),
+            artists=artists,
+            album=album_name or None,
+            duration=_clamp_text(str(item.get("duration") or ""), 32) or None,
+            year=_clamp_text(str(item.get("year") or ""), 8) or None,
+            url=url,
+            raw=dict(item),
+        )
+
+    def search(self, query: str, kind: Optional[str] = None,
+               limit: int = 20, *, persist: bool = True) -> list[SearchResult]:
+        """Search YouTube Music. Returns up to `limit` SearchResult objects.
+
+            kind      one of SEARCH_KINDS, or None for everything
+            persist   True saves the results for --use-last / --from-cache
+
+        Called by: 11 functions, e.g. YouTubeMusic.find_album_track(),
+        YouTubeMusic.partial_matches(), YouTubeMusic.search_or_reuse().
+        """
+        query = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
+        if not query:
+            raise YTMusicWrapperError("Search query is empty after sanitization.")
+        kind = normalize_kind(kind)
+        if kind == "uploads" and not self._authed:
+            raise YTMusicWrapperError("Searching 'uploads' needs a login. Provide --auth FILE.")
+        if not isinstance(limit, int) or limit < 1:
+            raise YTMusicWrapperError("Limit must be a positive integer.")
+        limit = min(limit, _MAX_LIMIT)
+        if kind == "uploads":
+            raw = self._call(self._yt.search, "search.list", query,
+                             scope="uploads", limit=limit)
+        else:
+            raw = self._call(self._yt.search, "search.list", query,
+                             filter=kind, limit=limit)
+        results = [r for r in (self._to_result(i) for i in (raw or [])) if r is not None][:limit]
+        if persist:
+            self._last_search.save(query, kind, results)
+        return results
+
+    def search_or_reuse(self, query: str, kind: Optional[str], limit: int, *,
+                        use_last: bool = False, refresh: bool = False,
+                        persist: bool = True,
+                        from_cache: bool = False) -> list[SearchResult]:
+        """Search, or reuse the saved search when the options ask for it.
+
+            from_cache   use the saved list; error if its query differs
+            use_last     use the saved list whatever its query was
+            refresh      never reuse; always search again
+        Without any of these, the saved list is reused only when the query and
+        kind are the same. A stale or missing cache falls back to a live search.
+
+        Called by: _cmd_download(), _resolve_queue_target(), main().
+        """
+        if use_last and refresh:
+            raise YTMusicWrapperError("--use-last and --refresh are mutually exclusive.")
+        if from_cache and refresh:
+            raise YTMusicWrapperError("--from-cache and --refresh are mutually exclusive.")
+        kind_norm = normalize_kind(kind)
+        limit = min(max(1, limit), _MAX_LIMIT)
+        sanitized = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
+
+        # --from-cache: the saved list is the answer, when there is a fresh one.
+        if from_cache:
+            cached = self._last_search.load()
+            if cached is None or not cached.results:
+                if not sanitized:
+                    raise YTMusicWrapperError(
+                        "the cached search has expired and no query was given; "
+                        "run `search ...` first, or pass a target to this command."
+                    )
+                print(
+                    "Note: no fresh cached search; running a live search "
+                    "(the last cached search is older than 14 days or absent).",
+                    file=sys.stderr,
+                )
+                return self.search(sanitized, kind_norm, limit, persist=persist)
+            if sanitized and _strip_control(cached.query).strip().lower() != sanitized.strip().lower():
+                raise YTMusicWrapperError(
+                    f"--from-cache query {sanitized!r} does not match cached "
+                    f"search {cached.query!r}. Run `search {sanitized}` first."
+                )
+            _trace("YouTubeMusic.search_or_reuse", "using the saved search (--from-cache)")
+            return cached.results[:limit]
+
+        # No --refresh: reuse the saved list for --use-last, or when the query
+        # and kind are the same as last time.
+        if not refresh:
+            cached = self._last_search.load()
+            if cached is not None:
+                if use_last and cached.results:
+                    _trace("YouTubeMusic.search_or_reuse", "using the saved search (--use-last)")
+                    return cached.results[:limit]
+                if sanitized and cached.matches(sanitized, kind_norm):
+                    _trace("YouTubeMusic.search_or_reuse", "same query as the saved search: reusing it")
+                    return cached.results[:limit]
+        if use_last and not sanitized:
+            raise YTMusicWrapperError(
+                "--use-last needs a prior `search`; none is stored or it is older "
+                "than 14 days."
+            )
+        _trace("YouTubeMusic.search_or_reuse", "searching YouTube Music now")
+        return self.search(sanitized or query, kind_norm, limit, persist=persist)
+
+    def suggestions(self, query: str) -> list[str]:
+        """Autocomplete suggestions for a partly typed query.
+
+        Called by: main().
+        """
+        q = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
+        if not q:
+            raise YTMusicWrapperError("Suggestion text cannot be empty.")
+        raw = self._call(self._yt.get_search_suggestions, "search.list", q) or []
+        return [_clamp_text(s, 200) for s in raw if isinstance(s, str)]
+
+    def partial_matches(self, query: str, kind: Optional[str] = None,
+                        limit: int = 5) -> list[SearchResult]:
+        """The closest results for a query that found nothing ("did you mean").
+
+        Called by: _print_partial_matches().
+        """
+        q = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
+        if not q:
+            return []
+        limit = min(max(1, limit), 50)
+        raw = self._call(self._yt.search, "search.list", q, filter=None,
+                         limit=max(limit * 3, 10))
+        results = [r for r in (self._to_result(i) for i in (raw or [])) if r is not None]
+        if not results:
+            return []
+        q_norm = q.lower()
+        results.sort(
+            key=lambda r: difflib.SequenceMatcher(
+                None, q_norm, f"{r.title} {' '.join(r.artists)}".lower()
+            ).ratio(),
+            reverse=True,
+        )
+        return results[:limit]
+
+    def get_song(self, video_id_or_url: str) -> dict[str, Any]:
+        """Fetch a song's details; adds "url" and, if downloaded, "local_path".
+
+        Called by: YouTubeMusic.resolve_song_entry(), _cmd_download(),
+        main().
+        """
+        vid = extract_id(video_id_or_url)
+        data = self._call(self._yt.get_song, "videos.list", vid)
+        if not data:
+            raise YTMusicWrapperError(f"get_song returned no data for {vid!r}")
+        data["url"] = song_url(vid)
+        local = self._library.lookup(vid)
+        if local is not None:
+            data["local_path"] = str(local)
+        return data
+
+    def get_album(self, browse_id_or_url: str) -> dict[str, Any]:
+        """Fetch an album and its track rows.
+
+        An OLAK5uy... playlist-style ID is first converted to a browse ID.
+
+        Called by: YouTubeMusic.fill_from_other_versions(),
+        YouTubeMusic.resolve_album_report(), main().
+        """
+        bid = extract_id(browse_id_or_url)
+        converter = getattr(self._yt, "get_album_browse_id", None)
+        if bid.startswith("OLAK5uy") and converter:
+            converted = self._call(converter, "browse.list", bid)
+            if converted and _RAW_ID_RE.match(str(converted)):
+                bid = str(converted)
+        data = self._call(self._yt.get_album, "browse.list", bid)
+        if not data:
+            raise YTMusicWrapperError(f"get_album returned no data for {bid!r}")
+        data["url"] = album_url(bid)
+        for t in data.get("tracks") or []:
+            if isinstance(t, dict) and t.get("videoId"):
+                t["url"] = song_url(str(t["videoId"]))
+                local = self._library.lookup(str(t["videoId"]))
+                if local is not None:
+                    t["local_path"] = str(local)
+        return data
+
+    def get_artist(self, channel_id_or_url: str) -> dict[str, Any]:
+        """Fetch an artist page.
+
+        Called by: main().
+        """
+        cid = extract_id(channel_id_or_url)
+        data = self._call(self._yt.get_artist, "channels.list", cid)
+        if not data:
+            raise YTMusicWrapperError(f"get_artist returned no data for {cid!r}")
+        data["url"] = artist_url(cid)
+        return data
+
+    def get_playlist(self, playlist_id_or_url: str, limit: int = 100) -> dict[str, Any]:
+        """Fetch a playlist and up to `limit` of its tracks.
+
+        Called by: YouTubeMusic._fetch_album_playlist(),
+        YouTubeMusic.resolve_playlist(), main().
+        """
+        if not isinstance(limit, int) or limit < 1:
+            raise YTMusicWrapperError("Playlist limit must be a positive integer.")
+        limit = min(limit, _MAX_LIMIT)
+        pid = extract_id(playlist_id_or_url, prefer="list")
+        data = self._call(self._yt.get_playlist, "playlists.list", pid, limit=limit)
+        if not data:
+            raise YTMusicWrapperError(f"get_playlist returned no data for {pid!r}")
+        data["url"] = playlist_url(pid)
+        for t in data.get("tracks") or []:
+            if isinstance(t, dict) and t.get("videoId"):
+                t["url"] = song_url(str(t["videoId"]))
+                local = self._library.lookup(str(t["videoId"]))
+                if local is not None:
+                    t["local_path"] = str(local)
+        return data
+
+    def get_related_tracks(self, video_id_or_url: str, limit: int = 25) -> list[dict]:
+        """Fetch the "up next" tracks for a song.
+
+        Called by: main().
+        """
+        if not isinstance(limit, int) or limit < 1:
+            raise YTMusicWrapperError("Related tracks limit must be a positive integer.")
+        limit = min(limit, 200)
+        vid = extract_id(video_id_or_url)
+        data = self._call(self._yt.get_watch_playlist, "playlistItems.list",
+                          videoId=vid, limit=limit)
+        tracks = [t for t in ((data or {}).get("tracks") or []) if isinstance(t, dict)]
+        for t in tracks:
+            if t.get("videoId"):
+                t["url"] = song_url(str(t["videoId"]))
+                local = self._library.lookup(str(t["videoId"]))
+                if local is not None:
+                    t["local_path"] = str(local)
+        return tracks
+
+    def get_lyrics(self, video_id_or_url: str) -> Optional[str]:
+        """Fetch a song's lyrics as text, or None if there are none.
+
+        Called by: main().
+        """
+        vid = extract_id(video_id_or_url)
+        watch = self._call(self._yt.get_watch_playlist, "videos.list", videoId=vid)
+        browse_id = (watch or {}).get("lyrics")
+        if isinstance(browse_id, dict):
+            browse_id = browse_id.get("browseId")
+        if not browse_id or not _RAW_ID_RE.match(str(browse_id)):
+            return None
+        lyrics = self._call(self._yt.get_lyrics, "browse.list", browse_id)
+        if not isinstance(lyrics, dict):
+            return None
+        text = lyrics.get("lyrics")
+        if not isinstance(text, str):
+            return None
+        return "\n".join(_clamp_text(line, 2000)
+                         for line in text[:100000].split("\n")).strip("\n") or None
+
+    def get_charts(self, country: str = "US") -> dict[str, Any]:
+        """Fetch the charts for a two-letter country code (ZZ = worldwide).
+
+        Called by: main().
+        """
+        code = _strip_control(country or "").strip().upper()
+        if code in {"GLOBAL", "WORLD", "WORLDWIDE"}:
+            code = "ZZ"
+        if not (len(code) == 2 and code.isalpha()):
+            raise YTMusicWrapperError(
+                f"Invalid country '{country}'. Use a two-letter code (ZZ = worldwide)."
+            )
+        return self._call(self._yt.get_charts, "browse.list", country=code)
+
+    def resolve_song_entry(self, video_id_or_url: str) -> QueueEntry:
+        """Build the QueueEntry for one song (local file if downloaded).
+
+        Called by: _resolve_queue_target().
+        """
+        vid = extract_id(video_id_or_url)
+        local = self._library.lookup(vid)
+        if local is not None:
+            entry = self._library.entry(vid) or {}
+            return QueueEntry(
+                video_id=vid,
+                title=_clamp_text(entry.get("title") or "") or local.stem,
+                artist=_clamp_text(entry.get("artist") or ""),
+                album=_clamp_text(entry.get("album") or ""),
+                target=str(local),
+                source="local",
+            )
+        data = self.get_song(vid)
+        vd = data.get("videoDetails") if isinstance(data, dict) else None
+        vd = vd if isinstance(vd, dict) else {}
+        return QueueEntry(
+            video_id=vid,
+            title=_clamp_text(vd.get("title") or "") or vid,
+            artist=_clamp_text(vd.get("author") or ""),
+            album="",
+            target=song_url(vid),
+            source="remote",
+        )
+
+    def resolve_album_report(self, browse_id_or_url: str) -> AlbumResolution:
+        """Work out an album's track list. Returns an AlbumResolution.
+
+        Step 1: take each album row's video ID when YouTube Music gives one.
+        Step 2: if any are missing, read the album's own playlist once
+                (_fetch_album_playlist).
+        Step 3: strict matching - fill a missing row only when exactly one
+                playlist row can be it (_match_playlist_row), and never use
+                one video for two rows.
+        Looser filling is the user's choice and happens in _complete_album().
+        Called by: _resolve_queue_target() and _cmd_download().
+        """
+        data = self.get_album(browse_id_or_url)
+        album_name = _clamp_text(data.get("title") or "")
+        raw_count = data.get("trackCount")
+        track_count: Optional[int] = None
+        if isinstance(raw_count, int) and not isinstance(raw_count, bool) and raw_count > 0:
+            track_count = raw_count
+        elif isinstance(raw_count, str) and raw_count.isascii() and raw_count.isdecimal():
+            track_count = int(raw_count) or None
+        album_artist = ""
+        raw_artists = data.get("artists") or []
+        if isinstance(raw_artists, list) and raw_artists:
+            first = raw_artists[0]
+            album_artist = (
+                _clamp_text(first.get("name") or "")
+                if isinstance(first, dict)
+                else _clamp_text(str(first))
+            )
+        raw_tracks = [row for row in (data.get("tracks") or []) if isinstance(row, dict)]
+        report = AlbumResolution(
+            title=album_name, track_count=track_count, album_artist=album_artist,
+            slot_titles=[_clamp_text(row.get("title") or "") for row in raw_tracks],
+            slot_numbers=[_row_track_number(row) for row in raw_tracks],
+            slot_artists=[_first_artist_name(row) for row in raw_tracks],
+            slots=[row.get("videoId") if _is_valid_id(row.get("videoId")) else None
+                   for row in raw_tracks],
+        )
+        used_ids = {vid for vid in report.slots if vid is not None}
+        report.unavailable_rows = sum(
+            1 for row in raw_tracks
+            if not _is_valid_id(row.get("videoId")) and row.get("isAvailable") is False)
+        for version in (data.get("other_versions") or [])[:5]:
+            if isinstance(version, dict) and _is_valid_id(version.get("browseId")):
+                explicit = version.get("isExplicit")
+                label = "explicit" if explicit is True else "clean" if explicit is False else ""
+                report.other_versions.append((str(version["browseId"]),
+                                              _clamp_text(version.get("title") or "", 120), label))
+        if os.environ.get("YTMUSIC_DEBUG"):
+            for i in report.missing_slots():
+                row = raw_tracks[i]
+                print(f"[debug] album row #{i + 1} {report.slot_titles[i]!r}: no videoId; "
+                      f"isAvailable={row.get('isAvailable')!r} isExplicit={row.get('isExplicit')!r} "
+                      f"videoType={row.get('videoType')!r}", file=sys.stderr)
+
+        # Step 2: some rows have no video ID, so read the album's own playlist.
+        audio_pl_id = data.get("audioPlaylistId")
+        short = track_count is not None and len(used_ids) < track_count
+        if None in report.slots or short:
+            if not (isinstance(audio_pl_id, str)
+                    and _RAW_ID_RE.match(re.sub(r"^VL", "", audio_pl_id))):
+                report.playlist_note = ("the album has no audioPlaylistId, so there is "
+                                        "no album playlist to fill from")
+            else:
+                limit = min(max(track_count or 0, len(raw_tracks), 1), _MAX_LIMIT)
+                all_rows, how, problems = self._fetch_album_playlist(audio_pl_id, limit)
+                if track_count and how != "get_playlist" and len(all_rows) > track_count:
+                    all_rows = all_rows[:track_count]
+                report.playlist_rows = [row for row in all_rows
+                                        if _is_valid_id(row.get("videoId"))]
+                tried = f" (after: {'; '.join(problems)})" if problems else ""
+                if how:
+                    report.playlist_note = (
+                        f"{audio_pl_id} read with {how}: {len(all_rows)} track(s), "
+                        f"{len(report.playlist_rows)} with a video ID{tried}")
+                else:
+                    report.playlist_note = (f"{audio_pl_id} could not be read: "
+                                            f"{'; '.join(problems)}")
+
+        # Step 3: strict matching. `claims` maps a missing position to the
+        # playlist video that certainly belongs there.
+        claims: dict[int, tuple[str, str]] = {}
+        if report.playlist_rows:
+            for i in report.missing_slots():
+                match, how = _match_playlist_row(report.slot_titles[i],
+                                                 report.slot_numbers[i],
+                                                 report.playlist_rows)
+                if match is not None:
+                    claims[i] = (str(match["videoId"]), how)
+        title_claims: dict[str, int] = {}
+        all_claims: dict[str, int] = {}
+        for vid, how in claims.values():
+            all_claims[vid] = all_claims.get(vid, 0) + 1
+            if how == "title":
+                title_claims[vid] = title_claims.get(vid, 0) + 1
+        # Drop any claim on a video that is already used or claimed twice.
+        for i, (vid, _how) in claims.items():
+            if vid in used_ids or all_claims[vid] > 1 or title_claims.get(vid, 0) > 1:
+                continue
+            report.slots[i] = vid
+            report.backfilled += 1
+        if report.playlist_rows:
+            report.playlist_note += f"; strict matching filled {report.backfilled}"
+        _trace("YouTubeMusic.resolve_album_report",
+               f"{sum(v is not None for v in report.slots)} of {len(report.slots)} album rows "
+               f"have a video ID ({report.backfilled} filled from the album playlist)")
+        self._rebuild_album_rows(report)
+        return report
+
+    def _fetch_album_playlist(self, playlist_id: str,
+                              limit: int) -> tuple[list[dict[str, Any]], str, list[str]]:
+        """Read an album's playlist, trying three ways. -> (rows, how, problems)
+
+        get_playlist, then get_watch_playlist, then yt-dlp's listing. The
+        first one that returns any rows wins. `how` names it; `problems` lists
+        what failed before it.
+
+        Called by: YouTubeMusic.resolve_album_report().
+        """
+        problems: list[str] = []
+        try:
+            data = self.get_playlist(playlist_id, limit=limit)
+            rows = [r for r in (data.get("tracks") or []) if isinstance(r, dict)]
+            if rows:
+                return rows, "get_playlist", problems
+            problems.append("get_playlist: no tracks")
+        except YTMusicWrapperError as exc:
+            problems.append(f"get_playlist failed: {_clamp_text(str(exc), 90)}")
+        try:
+            data = self._call(self._yt.get_watch_playlist, "playlistItems.list",
+                              playlistId=playlist_id, limit=max(limit, 25))
+            rows = [r for r in ((data or {}).get("tracks") or []) if isinstance(r, dict)]
+            if rows:
+                return rows, "get_watch_playlist", problems
+            problems.append("get_watch_playlist: no tracks")
+        except YTMusicWrapperError as exc:
+            problems.append(f"get_watch_playlist failed: {_clamp_text(str(exc), 90)}")
+        rows, why = _ytdlp_flat_playlist(playlist_id)
+        if rows:
+            return rows, "yt-dlp", problems
+        problems.append(f"yt-dlp: {why}")
+        return [], "", problems
+
+    def fill_from_other_versions(self, report: AlbumResolution) -> int:
+        """Fill missing tracks from other releases of the album, matched by title.
+
+        This is --album-fill versions. Returns how many slots were filled.
+
+        Called by: _complete_album().
+        """
+        used = {vid for vid in report.slots if vid is not None}
+        filled = 0
+        for browse_id, version_title, label in report.other_versions[:3]:
+            missing = report.missing_slots()
+            if not missing:
+                break
+            name = version_title or browse_id
+            if label:
+                name += f" ({label})"
+            try:
+                data = self.get_album(browse_id)
+            except YTMusicWrapperError as exc:
+                print(f"    {name}: could not be read ({_clamp_text(str(exc), 90)})",
+                      file=sys.stderr)
+                continue
+            by_title: dict[str, list[str]] = {}
+            for row in data.get("tracks") or []:
+                if isinstance(row, dict) and _is_valid_id(row.get("videoId")):
+                    by_title.setdefault(_normalize_title_for_match(row.get("title")),
+                                        []).append(str(row["videoId"]))
+            got = 0
+            for i in missing:
+                ids = [v for v in by_title.get(_normalize_title_for_match(report.slot_titles[i]), [])
+                       if v not in used]
+                if len(ids) == 1:
+                    report.slots[i] = ids[0]
+                    used.add(ids[0])
+                    got += 1
+            print(f"    {name}: filled {got}", file=sys.stderr)
+            filled += got
+        return filled
+
+    def _rebuild_album_rows(self, report: AlbumResolution) -> None:
+        """Recompute report.rows / track_numbers from report.slots.
+
+        Track numbers: a filled position gets the album's own trackNumber
+        for that row when get_album reported one, otherwise its position
+        in the album (i + 1). A track found by --album-fill (search, loose,
+        versions, playlist) therefore takes the number of the place it
+        fills, never the number it had on the playlist it came from. Each
+        position is used once, so no two tracks share a number.
+
+        Called by: YouTubeMusic.resolve_album_report(), _complete_album().
+        """
+        rows: list[tuple[str, str, str, str, str]] = []
+        numbers: dict[str, int] = {}
+        seen: set[str] = set()
+        for i, vid in enumerate(report.slots):
+            if vid is None or vid in seen:
+                continue
+            seen.add(vid)
+            local = self._library.lookup(vid)
+            target = str(local) if local else song_url(vid)
+            rows.append((vid, target, report.slot_titles[i],
+                         report.slot_artists[i] or report.album_artist, report.title))
+            own_number = report.slot_numbers[i]
+            numbers[vid] = own_number if own_number is not None else (i + 1)
+        report.rows, report.track_numbers = rows, numbers
+
+    def find_album_track(self, title: str, artist: str, album_name: str,
+                         exclude: set[str]) -> tuple[Optional[SearchResult], str]:
+        """Search for one missing album track. Returns (result or None, reason).
+
+        This is the per-track step of --album-fill search. A result is
+        accepted when the artist matches and the title is the same or nearly
+        the same; a result from the same album is preferred. YTMUSIC_DEBUG=1
+        prints why each candidate was accepted or rejected.
+
+        Called by: _complete_album().
+        """
+        debug = bool(os.environ.get("YTMUSIC_DEBUG"))
+        want_title = _normalize_title_for_match(title)
+        if not want_title:
+            if debug:
+                print(f"[debug] find_album_track({title!r}): empty title; not searched",
+                      file=sys.stderr)
+            return None, "the album row has no title to search for"
+        query = f"{artist} {title}".strip()
+        if debug:
+            print(f"[debug] find_album_track({title!r}): query={query!r} "
+                  f"artist={artist!r} album={album_name!r}", file=sys.stderr)
+        try:
+            results = self.search(query, "songs", limit=5, persist=False)
+        except YTMusicWrapperError as exc:
+            if debug:
+                print(f"[debug]   search raised: {_clamp_text(str(exc), 200)}",
+                      file=sys.stderr)
+            return None, f"search failed: {_clamp_text(str(exc), 160)}"
+        if not results:
+            if debug:
+                print("[debug]   search returned 0 results", file=sys.stderr)
+            return None, f"no results for {query!r}"
+        want_artist = _normalize_title_for_match(artist)
+        want_album = _normalize_title_for_match(album_name)
+        best: Optional[tuple[int, float, SearchResult, str]] = None
+        # Judge each result: skip used ones, require the artist, then score the
+        # title. The best (same album first, then closest title) wins.
+        for pos, result in enumerate(results, 1):
+            got = _normalize_title_for_match(result.title)
+            got_artists = [_normalize_title_for_match(a) for a in result.artists if a]
+            artist_ok = not want_artist or any(
+                want_artist in a or a in want_artist for a in got_artists)
+            title_ok = (
+                got == want_title
+                or got.startswith(want_title + " ")
+                or difflib.SequenceMatcher(None, want_title, got).ratio()
+                   >= _SEARCH_TITLE_RATIO
+            )
+            excluded = result.id in exclude
+            taken = not _is_valid_id(result.id)
+            if debug:
+                ratio = difflib.SequenceMatcher(None, want_title, got).ratio()
+                reason = (
+                    "excluded (already used)" if excluded
+                    else "no valid id" if taken
+                    else "artist mismatch" if not artist_ok
+                    else "title mismatch" if not title_ok
+                    else "ok"
+                )
+                print(f"[debug]   #{pos} id={result.id} title={result.title!r} "
+                      f"-> norm={got!r} artist={result.artists!r} "
+                      f"-> norm={got_artists!r} ratio={ratio:.2f} {reason}",
+                      file=sys.stderr)
+            if excluded or taken:
+                continue
+            if want_artist and not artist_ok:
+                continue
+            if got == want_title or got.startswith(want_title + " "):
+                ratio, how = 1.0, "same title"
+            else:
+                ratio = difflib.SequenceMatcher(None, want_title, got).ratio()
+                if ratio < _SEARCH_TITLE_RATIO:
+                    continue
+                how = f"similar title, {ratio:.0%}"
+            same_album = int(bool(want_album)
+                             and _normalize_title_for_match(result.album or "") == want_album)
+            if same_album:
+                how += ", same album"
+            if best is None or (same_album, ratio) > (best[0], best[1]):
+                best = (same_album, ratio, result, how)
+        if best is not None:
+            if debug:
+                print(f"[debug]   selected id={best[2].id} ({best[3]})",
+                      file=sys.stderr)
+            return best[2], best[3]
+        top = results[0]
+        if debug:
+            print("[debug]   no candidate passed both checks; closest: "
+                  f"title={top.title!r} artist={top.artists!r}",
+                  file=sys.stderr)
+        return None, (f"{len(results)} result(s), none by this artist with this title; "
+                      f"closest: '{top.title}' by {', '.join(top.artists) or 'unknown'}")
+
+    def resolve_playlist(self, playlist_id_or_url: str, limit: int = 100) -> list[tuple[str, str, str, str, str]]:
+        """The playable rows of a playlist: (video_id, target, title, artist, album).
+
+        Called by: _cmd_download(), _resolve_queue_target().
+        """
+        data = self.get_playlist(playlist_id_or_url, limit=limit)
+        out: list[tuple[str, str, str, str, str]] = []
+        for t in data.get("tracks") or []:
+            if not isinstance(t, dict):
+                continue
+            vid = t.get("videoId")
+            if not isinstance(vid, str) or not _RAW_ID_RE.match(vid):
+                continue
+            artists = t.get("artists") or []
+            artist = (
+                _clamp_text(artists[0].get("name") or "")
+                if artists and isinstance(artists[0], dict)
+                else ""
+            )
+            album_field = t.get("album")
+            album = ""
+            if isinstance(album_field, dict):
+                album = _clamp_text(album_field.get("name") or "")
+            elif isinstance(album_field, str):
+                album = _clamp_text(album_field)
+            title = _clamp_text(t.get("title") or "")
+            local = self._library.lookup(vid)
+            target = str(local) if local else song_url(vid)
+            out.append((vid, target, title, artist, album))
+        return out

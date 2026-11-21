@@ -1,0 +1,868 @@
+"""ytmusic_cli/storage.py: files the program keeps between runs.
+
+Retry rules, file locks, the private state folder, the record of which mpv
+is "ours", the library folder and file names, album-title matching, and the
+persistent state: library index, last-search cache and the queue.
+
+Sections in this file (same numbers as in 12.2.1):
+    5d. RETRIES, FILE LOCKS, PRIVATE STATE AND THE "WHICH MPV IS OURS" RECORD
+    5f. LIBRARY FOLDER, FILE NAMES AND ALBUM MATCHING
+    9. PERSISTENT STATE (library index, last-search cache, queue)
+"""
+
+import contextlib
+import json
+import os
+import re
+import socket
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - only on non-POSIX systems
+    sys.exit("This tool needs Linux or macOS ('fcntl' is unavailable here).")
+
+from .constants import (
+    _AUDIO_EXTS, _CONTROL_RE, _DEFAULT_LIBRARY, _INDEX_NAME, _LAST_SEARCH_NAME,
+    _LAST_SEARCH_TTL, _MAX_FS_COMPONENT_BYTES, _MAX_INPUT, _MAX_QUERY, _QUEUE_NAME, _RAW_ID_RE,
+    _START_LOCK_NAME, _START_LOCK_WAIT, _TRANSIENT_MARKERS, _UNSAFE_FS_CHARS,
+    YTMusicWrapperError,
+)
+from .hardening import (
+    _clamp_text, _ensure_not_symlink, _is_valid_id, _private_state_dir, _read_small_file,
+    _safe_int, _safe_json_load, _safe_socket_path, _strip_control, _strip_invisible, _trace,
+    normalize_kind, song_url,
+)
+from .models import QueueEntry, SearchResult
+
+
+# ============================================================================
+# 5d. RETRIES, FILE LOCKS, PRIVATE STATE AND THE "WHICH MPV IS OURS" RECORD
+# ============================================================================
+
+def _is_transient(exc: BaseException) -> bool:
+    """True if an error is worth retrying (rate limit, timeout, server error).
+
+    Called by: YouTubeMusic._call().
+    """
+    # An HTTP status decides directly: 429 (slow down) and 5xx are temporary.
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int):
+        return status == 429 or status >= 500
+    if isinstance(exc, (TimeoutError, ConnectionError, socket.timeout)):
+        return True
+    if isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
+        return False
+    if isinstance(exc, OSError):
+        return True
+    text = str(exc).lower()
+    return any(marker in text for marker in _TRANSIENT_MARKERS)
+
+
+@contextlib.contextmanager
+def _file_lock(lock_path: Path):
+    """Hold an exclusive lock on `lock_path` for the length of a `with` block.
+
+    This stops two copies of the tool from writing the same file at once.
+
+    Called by: 12 functions, e.g. LastSearchCache.load(),
+    LastSearchCache.save(), LibraryIndex.lookup().
+    """
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    # O_NOFOLLOW: a symlink planted where the lock file should be makes the
+    # open fail instead of locking (or creating) some other file.
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags, 0o600)
+    except OSError:
+        if lock_path.is_symlink():
+            raise YTMusicWrapperError(
+                f"Refusing to use symlinked lock file: {lock_path.name}"
+            ) from None
+        raise
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+# Within one process the lock may be taken twice (refresh() calls
+# open_persistent()); a second flock() on a new file handle would wait for
+# itself forever, so nested uses only count up.
+_start_lock_depth = 0
+_start_lock_guard = threading.RLock()
+
+
+@contextlib.contextmanager
+def _mpv_start_lock():
+    """Let only one copy of the tool at a time start the kept-alive mpv.
+
+    The problem it solves: two commands run at the same moment, both see
+    that no kept-alive mpv is running, and both start one. Inside this
+    `with` block, "is one running? if not, start it and record it" happens
+    as one step; a second copy waits here, then finds the first copy's mpv
+    and reuses it.
+
+    How: an exclusive flock() on <private state folder>/mpv-start.lock.
+      - The operating system frees the lock if the holder exits or crashes,
+        so it can never stay stuck.
+      - A copy waits at most _START_LOCK_WAIT (30 s); then it prints a
+        warning and goes ahead without the lock (the old behaviour) rather
+        than hanging.
+      - Taking it again inside the same process just counts up (refresh()
+        holds it while it calls open_persistent()).
+      - With no private state folder there is no lock (the old behaviour).
+    Called by: MpvSession.refresh(), MpvSession.open_persistent() (kept-alive
+    mode only).
+    """
+    global _start_lock_depth
+    with _start_lock_guard:
+        if _start_lock_depth:
+            _start_lock_depth += 1
+            try:
+                yield
+            finally:
+                _start_lock_depth -= 1
+            return
+        fd = None
+        base = _private_state_dir()
+        if base is not None:
+            with contextlib.suppress(OSError):
+                fd = os.open(base / _START_LOCK_NAME,
+                             os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        if fd is not None:
+            deadline = time.monotonic() + _START_LOCK_WAIT
+            told = False
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if not told:
+                        _trace("_mpv_start_lock",
+                               "another copy of the tool is starting mpv: waiting for it")
+                        told = True
+                    if time.monotonic() >= deadline:
+                        print(f"Warning: waited {_START_LOCK_WAIT:.0f} s for another copy of "
+                              "the tool to finish starting mpv; going ahead without "
+                              "waiting.", file=sys.stderr)
+                        os.close(fd)
+                        fd = None
+                        break
+                    time.sleep(0.1)
+        _start_lock_depth = 1
+        try:
+            yield
+        finally:
+            _start_lock_depth = 0
+            if fd is not None:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+
+
+def _last_socket_file() -> Optional[Path]:
+    """Path of the file that remembers which mpv socket is "ours".
+
+    Called by: _clear_last_socket(), _read_last_socket_text(),
+    _write_last_socket().
+    """
+    base = _private_state_dir()
+    return base / "last-socket" if base is not None else None
+
+
+def _write_last_socket(sock_path: Path) -> None:
+    """Remember `sock_path` as the kept-alive mpv. Called after mpv starts.
+
+    Called by: MpvSession._open_persistent_now(), MpvSession.refresh().
+    """
+    record = _last_socket_file()
+    if record is None:
+        return
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".last-", dir=str(record.parent))
+    except OSError:
+        return
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(str(sock_path))
+        os.replace(tmp, record)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+
+
+def _read_last_socket_text() -> Optional[str]:
+    """Read the remembered socket path as text, or None.
+
+    Called by: MpvSession.refresh(), _read_last_socket().
+    """
+    record = _last_socket_file()
+    data = None
+    if record is not None:
+        data = _read_small_file(record, _MAX_INPUT * 4, require_owner=True)
+    if data is None:
+        return None
+    return data.decode("utf-8", "replace").strip() or None
+
+
+def _read_last_socket() -> Optional[Path]:
+    """Return the remembered socket path if it still passes _safe_socket_path().
+
+    Called by: MpvSession.reconnect(),
+    PersistentQueue.reconcile_on_startup(), _reap_orphan_mpv().
+    """
+    text = _read_last_socket_text()
+    if not text or len(text) > _MAX_INPUT or _CONTROL_RE.search(text):
+        return None
+    p = Path(text)
+    return p if _safe_socket_path(p) else None
+
+
+def _clear_last_socket() -> None:
+    """Forget the remembered mpv socket.
+
+    Called by: 5 functions, e.g. MpvSession.reconnect(),
+    MpvSession.refresh(), MpvSession.shutdown().
+    """
+    record = _last_socket_file()
+    if record is not None:
+        with contextlib.suppress(OSError):
+            record.unlink(missing_ok=True)
+
+
+# ============================================================================
+# 5f. LIBRARY FOLDER, FILE NAMES AND ALBUM MATCHING
+# ============================================================================
+
+def sanitize_fs_component(name: str, fallback: str = "_") -> str:
+    """Make text safe to use as one file or folder name.
+
+    Called by: _normalize_category().
+    """
+    name = _strip_control(_strip_invisible(str(name or ""))).strip()
+    name = _UNSAFE_FS_CHARS.sub("_", name)
+    name = re.sub(r"\s+", " ", name).strip().rstrip(". ")
+    if name.startswith("."):
+        name = "_" + name[1:]
+    name = (name.encode("utf-8")[:_MAX_FS_COMPONENT_BYTES]
+            .decode("utf-8", "ignore").rstrip(". "))
+    return fallback if name in ("", ".", "..") else (name or fallback)
+
+
+# Library folders we have already warned about, to warn only once.
+_WARNED_ROOTS: set[str] = set()
+
+
+def library_root_from_arg(value: Optional[str]) -> Path:
+    """Turn --outdir into the library folder, creating it if needed.
+
+    Refuses very shallow paths such as "/" or "/home". Warns when the
+    folder belongs to someone else or is writable by everyone.
+
+    Called by: YouTubeMusic.__init__(), _cmd_queue(), _watch_queue(),
+    main().
+    """
+    if value is not None and not _strip_control(str(value)).strip():
+        # 13.0.0: a blank --outdir ("" or only spaces) used to mean the current
+        # folder (or silently the default); it is a typing mistake, so say so.
+        raise YTMusicWrapperError(
+            "--outdir is empty. Give a folder, or leave --outdir out to use "
+            f"{_DEFAULT_LIBRARY}.")
+    raw = _strip_control(str(value)).strip() if value else _DEFAULT_LIBRARY
+    if len(raw) > _MAX_INPUT:
+        raise YTMusicWrapperError("Library root path is too long.")
+    p = Path(raw).expanduser()
+    try:
+        p = p.resolve(strict=False)
+    except (OSError, RuntimeError) as exc:
+        raise YTMusicWrapperError(f"Library root is invalid: {exc}") from exc
+    if str(p) in ("/", ""):
+        raise YTMusicWrapperError("Library root cannot be the filesystem root.")
+    try:
+        parts = p.parts
+    except OSError:
+        parts = ()
+    if len(parts) < 4:
+        raise YTMusicWrapperError(
+            f"Library root {p} is too shallow; use at least /home/<you>/<dir>."
+        )
+    try:
+        p.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except OSError as exc:
+        raise YTMusicWrapperError(f"Cannot create library root {p}: {exc}") from exc
+    with contextlib.suppress(OSError):
+        st = p.stat()
+        if (st.st_uid != os.getuid() or st.st_mode & 0o002) and str(p) not in _WARNED_ROOTS:
+            _WARNED_ROOTS.add(str(p))
+            print(f"Warning: library folder {p} is "
+                  + ("owned by another user" if st.st_uid != os.getuid()
+                     else "writable by every user on this computer")
+                  + "; others could alter the queue and index stored in it.",
+                  file=sys.stderr)
+    return p
+
+
+def _normalize_category(value: str, fallback: str) -> str:
+    """Folder-name form of an artist or album; `fallback` if it comes out empty.
+
+    Called by: _category_paths(), _download_track().
+    """
+    cleaned = sanitize_fs_component(value or "", fallback="")
+    return cleaned if cleaned else fallback
+
+
+def _true_category(value: str, fallback: str) -> str:
+    """Tag form of an artist or album (original punctuation kept).
+
+    Called by: _download_track(), DownloaderSession._apply_tag_answer().
+    """
+    cleaned = _clamp_text(value or "")
+    return cleaned if cleaned else fallback
+
+
+# Curly quotes and long dashes mapped to their plain forms, so that
+# "Don't" typed two different ways still compares equal.
+_TITLE_FOLD = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
+})
+
+
+def _normalize_title_for_match(title: Any) -> str:
+    """Reduce a title to a comparable form: lower case, no punctuation.
+
+    Used wherever two titles are compared during album matching.
+
+    Called by: YouTubeMusic.fill_from_other_versions(),
+    YouTubeMusic.find_album_track(), _album_loose_plan(),
+    _match_playlist_row().
+    """
+    text = _clamp_text(str(title or ""), 400).casefold().translate(_TITLE_FOLD)
+    text = text.replace("-", " ")
+    text = re.sub(r"[!-/:-@\[-`{-~]", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _row_track_number(row: dict[str, Any]) -> Optional[int]:
+    """The positive track number of an album or playlist row, or None.
+
+    Called by: YouTubeMusic.resolve_album_report(), _match_playlist_row().
+    """
+    value = row.get("trackNumber")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        value = int(value)
+    return value if isinstance(value, int) and value > 0 else None
+
+
+def _first_artist_name(row: dict[str, Any]) -> str:
+    """The first artist's name from a ytmusicapi row, or "".
+
+    Called by: YouTubeMusic.resolve_album_report(), _complete_album().
+    """
+    artists = row.get("artists")
+    if isinstance(artists, list) and artists and isinstance(artists[0], dict):
+        return _clamp_text(artists[0].get("name") or "")
+    return ""
+
+
+def _match_playlist_row(title: Any, track_number: Optional[int],
+                        playlist_rows: list[dict[str, Any]]) -> tuple[Optional[dict[str, Any]], str]:
+    """Find the ONE playlist row that is certainly this album track.
+
+    Returns (row, how). how is "number" (same title and track number) or
+    "title" (the only row with that title). Returns (None, "") when the
+    match would be a guess. Called by: YouTubeMusic.resolve_album_report() and
+    _album_loose_plan().
+    """
+    norm = _normalize_title_for_match(title)
+    if not norm:
+        return None, ""
+    same_title = [r for r in playlist_rows
+                  if _normalize_title_for_match(r.get("title")) == norm]
+    if not same_title:
+        return None, ""
+    # Best evidence: same title AND same track number.
+    if track_number is not None:
+        numbered = [r for r in same_title if _row_track_number(r) == track_number]
+        if len(numbered) == 1:
+            return numbered[0], "number"
+        if len(numbered) > 1:
+            return None, ""
+    # Next best: the only row with this title, unless its number disagrees.
+    if len(same_title) == 1:
+        row_number = _row_track_number(same_title[0])
+        if row_number is None or track_number is None or row_number == track_number:
+            return same_title[0], "title"
+    return None, ""
+
+
+# ============================================================================
+# 9. PERSISTENT STATE (library index, last-search cache, queue)
+# ============================================================================
+
+class LibraryIndex:
+    """The record of what has been downloaded: video ID -> file on disk.
+
+    Stored in <library>/.yt-index.json. It lets `play` and the queue use a
+    local file instead of streaming.
+    """
+    def __init__(self, root: Path) -> None:
+        """Set up paths; the file is read on first use, not here."""
+        self.root = root
+        self.index_path = root / _INDEX_NAME
+        self._flock_path = root / (_INDEX_NAME + ".lock")
+        self._lock = threading.Lock()
+        self._data: dict[str, dict[str, Any]] = {}
+        self._loaded = False
+        # (modification time, size) of the index file when it was last read
+        # or written. The background downloader lives for minutes, so it
+        # re-reads the file when another copy of the tool has changed it.
+        self._stamp: Optional[tuple[int, int]] = None
+
+    def _file_stamp(self) -> Optional[tuple[int, int]]:
+        """(modification time, size) of the index file, or None if it is missing.
+
+        Called by: LibraryIndex._load_locked(), LibraryIndex._save_locked().
+        """
+        try:
+            st = os.stat(self.index_path)
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size)
+
+    def _inside_root(self, path: Path) -> bool:
+        """True if `path` is inside the library (guards a hand-edited index).
+
+        Called by: LibraryIndex.lookup().
+        """
+        try:
+            path.resolve(strict=False).relative_to(self.root.resolve(strict=False))
+            return True
+        except (ValueError, OSError, RuntimeError):
+            return False
+
+    def _reload_locked(self) -> None:
+        """Throw away what is in memory and read the index file again.
+
+        Called by: LibraryIndex.lookup(), LibraryIndex.record().
+        """
+        self._loaded = False
+        self._load_locked()
+
+    def _load_locked(self) -> None:
+        """Read the index file, keeping only well-formed entries.
+
+        It is read again only when it changed on disk since the last read
+        (one cheap stat() per call), so repeated lookups stay fast.
+        """
+        stamp = self._file_stamp()
+        if self._loaded and stamp == self._stamp:
+            return
+        self._data.clear()
+        self._loaded = True
+        self._stamp = stamp
+        raw = _safe_json_load(self.index_path)
+        if not isinstance(raw, dict):
+            return
+        for vid, entry in raw.items():
+            if not _is_valid_id(vid):
+                continue
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                continue
+            self._data[vid] = {
+                "path": entry["path"],
+                "artist": _clamp_text(entry.get("artist") or ""),
+                "album": _clamp_text(entry.get("album") or ""),
+                "title": _clamp_text(entry.get("title") or ""),
+                "downloaded_at": _safe_int(entry.get("downloaded_at")),
+            }
+
+    def _save_locked(self) -> None:
+        """Write the index to a temp file, then swap it into place."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        _ensure_not_symlink(self.index_path, "library index")
+        fd, tmp = tempfile.mkstemp(prefix=".yt-index-", suffix=".json", dir=str(self.root))
+        tmp_path = Path(tmp)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(self._data, fh, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, self.index_path)
+            self._stamp = self._file_stamp()     # what is in memory = what is on disk
+        except (OSError, ValueError) as exc:
+            print(f"Warning: failed to persist library index: {exc}", file=sys.stderr)
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
+
+    def lookup(self, video_id: str) -> Optional[Path]:
+        """Return the downloaded file for a video ID, or None.
+
+        An entry whose file has been deleted is removed from the index.
+
+        Called by: 11 functions, e.g. YouTubeMusic._rebuild_album_rows(),
+        YouTubeMusic.get_album(), YouTubeMusic.get_playlist().
+        """
+        if not _RAW_ID_RE.match(video_id):
+            return None
+        with self._lock:
+            self._load_locked()
+            entry = self._data.get(video_id)
+            if not entry:
+                return None
+            path = Path(entry["path"])
+            if not self._inside_root(path):
+                return None
+            if path.is_file():
+                return path
+            with _file_lock(self._flock_path):
+                self._reload_locked()
+                self._data.pop(video_id, None)
+                self._save_locked()
+            return None
+
+    def lookup_by_path(self, path: Path) -> Optional[str]:
+        """The reverse lookup: which video ID does this file belong to?
+
+        Called by: _cmd_queue(), _playing_queue_index().
+        """
+        try:
+            resolved = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None
+        with self._lock:
+            self._load_locked()
+            for vid, entry in self._data.items():
+                try:
+                    if Path(entry["path"]).resolve(strict=True) == resolved:
+                        return vid
+                except (OSError, RuntimeError):
+                    continue
+        return None
+
+    def entry(self, video_id: str) -> Optional[dict[str, Any]]:
+        """The stored details (artist, album, title ...) for a video ID.
+
+        Called by: YouTubeMusic.resolve_song_entry().
+        """
+        with self._lock:
+            self._load_locked()
+            return dict(self._data[video_id]) if video_id in self._data else None
+
+    def record(self, video_id: str, path: Path, *, artist: str = "",
+               album: str = "", title: str = "") -> None:
+        """Add or update the entry for a downloaded track.
+
+        Called by: _download_track(), DownloaderSession._apply_tag_answer().
+        """
+        if not _RAW_ID_RE.match(video_id):
+            return
+        with self._lock, _file_lock(self._flock_path):
+            self._reload_locked()
+            self._data[video_id] = {
+                "path": str(path),
+                "artist": _clamp_text(artist),
+                "album": _clamp_text(album),
+                "title": _clamp_text(title),
+                "downloaded_at": int(time.time()),
+            }
+            self._save_locked()
+
+
+@dataclass
+class LastSearch:
+    """The saved results of the most recent `search`."""
+    query: str
+    kind: Optional[str]
+    results: list[SearchResult]
+    created_at: int = field(default_factory=lambda: int(time.time()))
+
+    def matches(self, query: str, kind: Optional[str]) -> bool:
+        """True if this saved search was for the same query and kind.
+
+        Called by: YouTubeMusic.search_or_reuse().
+        """
+        return (
+            _strip_control(self.query).strip().lower()
+            == _strip_control(query).strip().lower()
+            and (self.kind or None) == (kind or None)
+        )
+
+    def is_stale(self, now: Optional[int] = None) -> bool:
+        """True if the saved search is older than 14 days (or dated in the future).
+
+        Called by: LastSearchCache.load().
+        """
+        age = (time.time() if now is None else now) - float(self.created_at or 0)
+        return age > _LAST_SEARCH_TTL or age < -300
+
+
+class LastSearchCache:
+    """Reads and writes <library>/.yt-last-search.json.
+
+    This is what --use-last and --from-cache read.
+    """
+    def __init__(self, root: Path) -> None:
+        """Set up the paths of the cache file and its lock."""
+        self.root = root
+        self.path = root / _LAST_SEARCH_NAME
+        self.lock_path = root / (_LAST_SEARCH_NAME + ".lock")
+        self._lock = threading.Lock()
+
+    def load(self) -> Optional[LastSearch]:
+        """Return the saved search, or None if missing, damaged or stale.
+
+        Called by: YouTubeMusic.search_or_reuse().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            raw = _safe_json_load(self.path)
+        if not isinstance(raw, dict):
+            return None
+        items = raw.get("results")
+        if not isinstance(items, list):
+            return None
+        results = [r for r in (SearchResult.from_dict(d) for d in items[:100]
+                               if isinstance(d, dict))
+                   if _is_valid_id(r.id)]
+        raw_kind = raw.get("kind")
+        try:
+            kind = normalize_kind(raw_kind) if isinstance(raw_kind, str) and raw_kind else None
+        except YTMusicWrapperError:
+            kind = None
+        snapshot = LastSearch(
+            query=_clamp_text(raw.get("query") or "", _MAX_QUERY),
+            kind=kind,
+            results=results[:100],
+            created_at=_safe_int(raw.get("created_at")),
+        )
+        if snapshot.is_stale():
+            return None
+        return snapshot
+
+    def save(self, query: str, kind: Optional[str], results: list[SearchResult]) -> None:
+        """Store a query and its results (at most 100).
+
+        Called by: YouTubeMusic.search().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self.root.mkdir(parents=True, exist_ok=True)
+            _ensure_not_symlink(self.path, "last-search cache")
+            payload = {
+                "query": _clamp_text(query, _MAX_QUERY),
+                "kind": kind,
+                "created_at": int(time.time()),
+                "results": [r.to_dict() for r in results[:100]],
+            }
+            fd, tmp = tempfile.mkstemp(prefix=".yt-last-search-", suffix=".json", dir=str(self.root))
+            tmp_path = Path(tmp)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(payload, fh, indent=2, ensure_ascii=False)
+                os.replace(tmp_path, self.path)
+            except (OSError, ValueError) as exc:
+                print(f"Warning: failed to persist last-search cache: {exc}", file=sys.stderr)
+                with contextlib.suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
+
+
+def _sanitize_queue_target(target: str, video_id: str,
+                           root: Optional[Path] = None) -> str:
+    """Re-check a queue entry's target that was read from disk.
+
+    Keeps a local audio file inside the library; anything else becomes the
+    plain YouTube link for the video ID.
+
+    Called by: PersistentQueue._load_locked().
+    """
+    if root is not None and target.startswith("/"):
+        path = Path(target)
+        if path.suffix.lower() in _AUDIO_EXTS:
+            try:
+                path.resolve(strict=False).relative_to(root.resolve(strict=False))
+                return target
+            except (ValueError, OSError, RuntimeError):
+                pass
+    return song_url(video_id)
+
+
+class PersistentQueue:
+    """The stored play queue, in <library>/.yt-queue.json.
+
+    Every public method re-reads the file under a lock first, so several
+    commands running at once do not lose each other's changes.
+    """
+    def __init__(self, root: Path) -> None:
+        """Set up paths; the file is read by each method when needed."""
+        self.root = root
+        self.path = root / _QUEUE_NAME
+        self.lock_path = root / (_QUEUE_NAME + ".lock")
+        self._lock = threading.Lock()
+        self._entries: list[QueueEntry] = []
+        self._loaded = False
+        self._session_id: Optional[str] = None
+
+    def _load_locked(self) -> None:
+        """Read the queue file once, keeping only well-formed entries."""
+        if self._loaded:
+            return
+        self._loaded = True
+        raw = _safe_json_load(self.path)
+        if not isinstance(raw, dict):
+            return
+        self._session_id = _clamp_text(raw.get("session_id") or "", 128) or None
+        items = raw.get("entries")
+        if not isinstance(items, list):
+            return
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            vid = item.get("video_id")
+            if not isinstance(vid, str) or not _is_valid_id(vid):
+                continue
+            self._entries.append(QueueEntry(
+                video_id=vid,
+                title=_clamp_text(item.get("title") or ""),
+                artist=_clamp_text(item.get("artist") or ""),
+                album=_clamp_text(item.get("album") or ""),
+                target=_sanitize_queue_target(
+                    _clamp_text(item.get("target") or "", 2048), vid, self.root),
+                source=_clamp_text(item.get("source") or "", 16),
+            ))
+
+    def _save_locked(self) -> None:
+        """Write the queue to a temp file, then swap it into place."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        _ensure_not_symlink(self.path, "queue file")
+        payload = {
+            "version": 1,
+            "session_id": self._session_id,
+            "updated_at": int(time.time()),
+            "entries": [asdict(e) for e in self._entries],
+        }
+        fd, tmp = tempfile.mkstemp(prefix=".yt-queue-", suffix=".json", dir=str(self.root))
+        tmp_path = Path(tmp)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, self.path)
+        except (OSError, ValueError) as exc:
+            print(f"Warning: failed to persist queue: {exc}", file=sys.stderr)
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
+
+    def _reload_from_disk_locked(self) -> None:
+        """Forget what is in memory and read the queue file again.
+
+        Called by: 8 functions, e.g. PersistentQueue.add(),
+        PersistentQueue.clear(), PersistentQueue.entries().
+        """
+        self._entries.clear()
+        self._session_id = None
+        self._loaded = False
+        self._load_locked()
+
+    def entries(self) -> list[QueueEntry]:
+        """Return the queue as a list (a copy; changing it changes nothing).
+
+        Called by: _cmd_queue(), _watch_queue().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            return list(self._entries)
+
+    def session_id(self) -> Optional[str]:
+        """The ID of the mpv session the queue was last synced to, if any.
+
+        Called by: _cmd_queue().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            return self._session_id
+
+    def add(self, new_entries: list[QueueEntry]) -> int:
+        """Append entries and save. Returns the new queue length."""
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            self._entries.extend(new_entries)
+            self._save_locked()
+            return len(self._entries)
+
+    def remove(self, index_1based: int) -> QueueEntry:
+        """Remove entry N (1-based) and return it. Raises if N is out of range."""
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            if not (1 <= index_1based <= len(self._entries)):
+                raise YTMusicWrapperError(
+                    f"Queue has {len(self._entries)} entries; index {index_1based} is out of range."
+                )
+            removed = self._entries.pop(index_1based - 1)
+            self._save_locked()
+            return removed
+
+    def replace_all(self, new_entries: list[QueueEntry],
+                    session_id: Optional[str] = None) -> None:
+        """Replace the whole queue with `new_entries` and save.
+
+        Called by: _cmd_queue().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            self._entries = list(new_entries)
+            if session_id is not None:
+                self._session_id = session_id
+            self._save_locked()
+
+    def clear(self) -> int:
+        """Empty the queue. Returns how many entries were removed."""
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            n = len(self._entries)
+            self._entries.clear()
+            self._save_locked()
+            return n
+
+    def set_session_id(self, session_id: Optional[str]) -> None:
+        """Record which mpv session the queue is synced to.
+
+        Called by: _cmd_queue().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            self._session_id = _clamp_text(session_id or "", 128) or None
+            self._save_locked()
+
+    def reconcile_on_startup(self) -> None:
+        """Forget the stored session ID if that mpv is no longer running.
+
+        Called by: main(), at the start of every command.
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            if self._session_id is None:
+                return
+            sock_path = _read_last_socket()
+            alive = False
+            if sock_path is not None:
+                try:
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    s.settimeout(0.5)
+                    s.connect(str(sock_path))
+                    s.close()
+                    alive = True
+                except OSError:
+                    alive = False
+            # mpv still answers: the stored session ID is still true.
+            if alive:
+                return
+            self._session_id = None
+            self._save_locked()

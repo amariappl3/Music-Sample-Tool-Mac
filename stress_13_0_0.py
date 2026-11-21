@@ -1,0 +1,1187 @@
+#!/usr/bin/env python3
+"""stress_13_0_0.py — one program that stress-tests everything in 13.0.0.
+
+RUN (as your normal account, in the venv you use for the tool):
+    python stress_13_0_0.py                 everything offline (about 3-5 minutes)
+    python stress_13_0_0.py --quick         fewer repetitions (about 1-2 minutes)
+    python stress_13_0_0.py --real          also the old real-environment check
+                                            (real mpv, your runtime folder)
+    python stress_13_0_0.py --real --network   ... plus real YouTube: search,
+                                            play and one download
+    python stress_13_0_0.py --only C,D      just some sections (letters below)
+    python stress_13_0_0.py --log out.txt   also save the full report and every
+                                            old suite's raw output to a file
+It finds 13.0.0 by itself: in this file's own folder, or one folder up
+(either layout works). The old suites are any "Security & Testing..." folder
+with test_*.py files in it (or pass --legacy DIR); the adapter,
+compat_single_module.py, is found next to this file or in a tests* folder.
+
+SAFE TO RUN
+    Everything happens in throw-away folders (HOME, runtime folder, music
+    library), so your real settings, saved logins, keyring, queue, library
+    and your own gpg-agent are never touched. One short-lived folder,
+    .t13-XXXX, is made inside 13.0.0/ for the checks that need a folder of
+    yours outside /tmp. All are deleted at the end. No network is used
+    unless you pass --network.
+
+SECTIONS (each result line starts with its letter and number)
+    S  Setup: what is installed (mpv, yt-dlp, gpg, ...)
+    A  Code integrity: entry check, every module on its own and in random
+       orders, every function documented, no risky calls
+    B  Command line: every 12.2.1 command exists, every help topic prints,
+       hundreds of hostile arguments never crash or echo escape codes
+    C  Input cleaning under fuzz: thousands of hostile strings through the
+       functions that clean titles, file names, links and IDs
+    D  Files under load: many processes writing the queue and the library
+       index at once; damaged or hostile files on disk
+    E  Logins: `cookies keep` (gpg-agent), repeated and parallel unlocks,
+       the built-in self-test, file permissions
+    F  Browser check: ownership rules, every program in /usr/bin, long
+       symlink chains, the browser start environment
+    G  mpv's private folders and sockets, many at once
+    H  13.0.0.py refusing code another account could change
+    I  Background downloader: start/stop cycles, many status calls at once
+    J  Speed: start-up time per command (and against 12.2.1 if found)
+    L  Your old suites (Security & Testing), run unchanged through the
+       adapter; checks that only applied to an older version are shown as
+       OBSOLETE, not FAIL
+
+READING THE OUTPUT
+    PASS / FAIL / SKIP / WARN per check, with the time it took. A FAIL
+    shows why underneath. WARN is something to look at that is not wrong
+    (for example a slow start). The summary table at the end gives the
+    totals per section. Exit code 0 only when nothing FAILED.
+"""
+import argparse
+import contextlib
+import io
+import json
+import os
+import random
+import re
+import shutil
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import time
+from pathlib import Path
+
+# ---------------------------------------------------------------- options
+ap = argparse.ArgumentParser(description="Stress test for 13.0.0 (see the top of this file).")
+ap.add_argument("project", nargs="?", help="folder holding 13.0.0.py and ytmusic_cli/ "
+                "(default: one folder up from this file)")
+ap.add_argument("--quick", action="store_true", help="fewer repetitions")
+ap.add_argument("--real", action="store_true", help="also run the old real-environment check")
+ap.add_argument("--network", action="store_true", help="with --real: also real YouTube checks")
+ap.add_argument("--legacy", help='folder with the old tests (default: "Security & Testing" next to 13.0.0)')
+ap.add_argument("--only", help="comma-separated section letters, e.g. C,D,L")
+ap.add_argument("--log", help="also write the full report (and raw old-suite output) here")
+ap.add_argument("--no-color", action="store_true", help="plain text even in a terminal")
+ap.add_argument("--seed", type=int, default=13, help="random seed for the fuzz sections (default 13)")
+OPT = ap.parse_args()
+
+_HERE = Path(__file__).resolve().parent
+
+
+def _holds_13(folder: Path) -> bool:
+    """True if `folder` has 13.0.0.py and the ytmusic_cli folder."""
+    return (folder / "13.0.0.py").is_file() and (folder / "ytmusic_cli").is_dir()
+
+
+# 13.0.0 is the folder given, else this file's own folder, else the one above it.
+PROJECT = (Path(OPT.project).resolve() if OPT.project
+           else next((f for f in (_HERE, _HERE.parent) if _holds_13(f)), _HERE))
+ENTRY = PROJECT / "13.0.0.py"
+# The adapter for the old suites: next to this file, or in any tests* folder of the project.
+ADAPTER = next((p for p in [_HERE / "compat_single_module.py",
+                            *sorted(PROJECT.glob("tests*/compat_single_module.py"))] if p.is_file()),
+               PROJECT / "tests" / "compat_single_module.py")
+if not _holds_13(PROJECT):
+    sys.exit(f"{PROJECT} does not hold 13.0.0.py and ytmusic_cli/.\n"
+             "Pass the folder that does, e.g.:  python stress_13_0_0.py ~/path/to/folder")
+if os.getuid() == 0:
+    sys.exit("Run this as your normal account, not root: the ownership checks need it.")
+ONLY = set((OPT.only or "SABCDEFGHIJL").upper().replace(",", ""))
+REPS = {"fuzz": 400 if OPT.quick else 3000, "cli_values": 8 if OPT.quick else 24,
+        "workers": 4 if OPT.quick else 8, "per_worker": 10 if OPT.quick else 25,
+        "unlocks": 8 if OPT.quick else 30, "threads": 3 if OPT.quick else 6,
+        "dl_cycles": 1 if OPT.quick else 3, "status_calls": 6 if OPT.quick else 20,
+        "timing": 5 if OPT.quick else 10, "mpv_dirs": 15 if OPT.quick else 50}
+RNG = random.Random(OPT.seed)
+REAL_ENV = dict(os.environ)                       # kept for the old real-environment check
+
+# ---------------------------------------------------------------- output
+COLOR = sys.stdout.isatty() and not OPT.no_color
+C = {"PASS": "\033[32m", "FAIL": "\033[1;31m", "SKIP": "\033[33m", "WARN": "\033[35m",
+     "OBSOLETE": "\033[36m", "H": "\033[1;34m", "DIM": "\033[2m", "END": "\033[0m"}
+LOG_LINES: list[str] = []
+RAW_LOGS: list[tuple[str, str]] = []
+TOTALS: dict[str, dict[str, int]] = {}
+SECTION_TIME: dict[str, float] = {}
+SECTION_NAME: dict[str, str] = {}
+FAILED: list[str] = []
+CURRENT = {"letter": "S", "n": 0, "start": time.monotonic()}
+
+
+def out(text: str = "", color: str = "") -> None:
+    """Print a line (coloured in a terminal) and keep a plain copy for --log."""
+    LOG_LINES.append(text)
+    print(f"{C[color]}{text}{C['END']}" if COLOR and color else text, flush=True)
+
+
+def section(letter: str, title: str) -> bool:
+    """Start a section; False if --only leaves it out."""
+    if letter not in ONLY:
+        return False
+    end_section()
+    CURRENT.update(letter=letter, n=0, start=time.monotonic())
+    SECTION_NAME[letter] = title
+    TOTALS.setdefault(letter, {"PASS": 0, "FAIL": 0, "SKIP": 0, "WARN": 0, "OBSOLETE": 0})
+    out("")
+    out(f"══ {letter}  {title} " + "═" * max(3, 66 - len(title)), "H")
+    return True
+
+
+def end_section() -> None:
+    """Record how long the current section took."""
+    letter = CURRENT["letter"]
+    if letter in TOTALS:
+        SECTION_TIME[letter] = SECTION_TIME.get(letter, 0.0) + time.monotonic() - CURRENT["start"]
+
+
+def result(kind: str, label: str, why: str = "", seconds: float | None = None) -> None:
+    """Print one result line: KIND  X12  label .......... 0.12s, and the reason under a FAIL."""
+    CURRENT["n"] += 1
+    letter = CURRENT["letter"]
+    TOTALS.setdefault(letter, {"PASS": 0, "FAIL": 0, "SKIP": 0, "WARN": 0, "OBSOLETE": 0})
+    TOTALS[letter][kind] += 1
+    tag = f"{letter}{CURRENT['n']}"
+    label = label if len(label) <= 62 else label[:59] + "..."
+    timing = f"{seconds:6.2f}s" if seconds is not None else ""
+    line = f"  {kind:<8} {tag:<4} {label:<62} {timing}"
+    if COLOR:
+        print(f"  {C[kind]}{kind:<8}{C['END']} {tag:<4} {label:<62} {C['DIM']}{timing}{C['END']}", flush=True)
+        LOG_LINES.append(line)
+    else:
+        out(line)
+    if why and kind in ("FAIL", "WARN", "SKIP", "OBSOLETE"):
+        for piece in textwrap.wrap(str(why), 84)[:6]:
+            out(f"                {piece}", "DIM" if kind != "FAIL" else "")
+    if kind == "FAIL":
+        FAILED.append(f"{tag} {label}: {why}"[:300])
+
+
+def check(label: str, ok: bool, why: str = "", seconds: float | None = None) -> bool:
+    """PASS if ok, else FAIL with `why`. Returns ok."""
+    result("PASS" if ok else "FAIL", label, "" if ok else why, seconds)
+    return bool(ok)
+
+
+@contextlib.contextmanager
+def timed(label: str):
+    """Run a block as one check: PASS unless it raises (AssertionError text becomes the reason)."""
+    start = time.monotonic()
+    box = {"ok": True, "why": ""}
+    try:
+        yield box
+    except Exception as exc:  # noqa: BLE001 - every failure must be reported, never hidden
+        box["ok"], box["why"] = False, f"{type(exc).__name__}: {exc}"
+    check(label, box["ok"], box["why"], time.monotonic() - start)
+
+
+# ---------------------------------------------------------------- isolation
+SCRATCH = Path(tempfile.mkdtemp(prefix="ytm13-stress-"))
+os.chmod(SCRATCH, 0o700)
+HOME, RUNTIME = SCRATCH / "home", SCRATCH / "run"
+WORK = SCRATCH / "w1" / "w2" / "w3" / "w4"       # deep, so "../../x" arguments stay inside SCRATCH
+for folder in (HOME, RUNTIME):
+    folder.mkdir(mode=0o700)
+WORK.mkdir(mode=0o700, parents=True)
+OWN = Path(tempfile.mkdtemp(prefix=".t13-", dir=PROJECT))      # yours, not under /tmp
+TEST_ENV = {k: v for k, v in os.environ.items() if not k.startswith(("YTMUSIC_", "MPV_", "XDG_"))}
+TEST_ENV.update(HOME=str(HOME), XDG_RUNTIME_DIR=str(RUNTIME), XDG_CONFIG_HOME=str(HOME / ".config"),
+                XDG_DATA_HOME=str(HOME / ".local/share"), XDG_CACHE_HOME=str(HOME / ".cache"),
+                YTMUSIC_NO_PREFETCH="1", PYTHONDONTWRITEBYTECODE="1")
+os.environ.clear()
+os.environ.update(TEST_ENV)
+sys.path.insert(0, str(PROJECT))
+
+
+def cli(*args: str, timeout: float = 60, cwd: Path = WORK, env: dict | None = None):
+    """Run 13.0.0.py in the throw-away HOME. Returns (exit code, stdout+stderr, seconds)."""
+    start = time.monotonic()
+    try:
+        done = subprocess.run([sys.executable, str(ENTRY), "--no-tracker", *args], capture_output=True,
+                              text=True, errors="replace", timeout=timeout, cwd=cwd,
+                              stdin=subprocess.DEVNULL, env=env or os.environ)
+        return done.returncode, done.stdout + done.stderr, time.monotonic() - start
+    except subprocess.TimeoutExpired:
+        return -999, f"timed out after {timeout}s", time.monotonic() - start
+
+
+def has_traceback(text: str) -> bool:
+    """True if Python printed a traceback (an unhandled crash)."""
+    return "Traceback (most recent call last)" in text
+
+
+def bind_socket(path: Path) -> socket.socket:
+    """Make a listening Unix socket the way mpv does: only you can use it.
+
+    The umask makes the socket file 0700/0600 whatever your account's default
+    is (Ubuntu's 002 would make it group-writable, which the tool refuses).
+    """
+    old = os.umask(0o077)
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(str(path))
+        return s
+    finally:
+        os.umask(old)
+
+
+def which(name: str) -> str | None:
+    """shutil.which, but only for programs in root-owned system folders."""
+    found = shutil.which(name, path="/usr/local/bin:/usr/bin:/bin:/snap/bin")
+    return found
+
+
+TOOLS = {name: which(name) for name in ("mpv", "yt-dlp", "ffmpeg", "gpg", "gpg-connect-agent",
+                                         "gpgconf", "secret-tool", "fpcalc", "pgrep")}
+VENV_YTDLP = Path(sys.executable).parent / "yt-dlp"
+HAS_YTDLP = bool(TOOLS["yt-dlp"]) or VENV_YTDLP.exists()
+HAS_GPG = all(TOOLS[t] for t in ("gpg", "gpg-connect-agent", "gpgconf"))
+MODULES = ["constants", "hardening", "help_text", "models", "secret_files", "storage", "logins",
+           "download", "ytmusic_api", "background", "playback", "commands", "cli"]
+EXPECTED_COMMANDS = {
+    "", "album", "artist", "charts", "cookies", "cookies choose", "cookies folder", "cookies import",
+    "cookies keep", "cookies login", "cookies logout", "cookies remove", "cookies status",
+    "cookies use", "download", "help", "lyrics", "pause", "play", "playlist", "queue", "queue add",
+    "queue clear", "queue list", "queue play", "queue remove", "queue show", "queue sync", "related",
+    "search", "skip", "song", "suggest"}
+# Old suites: a "Security & Testing..." folder in the project or next to it.
+LEGACY_DIR = Path(OPT.legacy).resolve() if OPT.legacy else next(
+    (p for base in (PROJECT, PROJECT.parent) for p in sorted(base.glob("Security & Testing*"))
+     if p.is_dir() and any(p.glob("test_*.py"))), None)
+OLD_PROGRAM = next((p for p in (PROJECT / "12.2.1.py", PROJECT.parent / "12.2.1.py") if p.is_file()), None)
+
+# ====================================================================== S
+try:
+    if section("S", "Setup"):
+        out(f"  13.0.0 at   {PROJECT}")
+        out(f"  Python      {sys.version.split()[0]} ({sys.executable})")
+        out(f"  Mode        {'quick' if OPT.quick else 'full'}{', real' if OPT.real else ''}"
+            f"{', network' if OPT.network else ''}; seed {OPT.seed}")
+        out(f"  Throw-away  {SCRATCH}")
+        out(f"  Old suites  {LEGACY_DIR or 'not found (section L is skipped)'}")
+        out(f"  Adapter     {ADAPTER if ADAPTER.is_file() else 'not found (section L is skipped)'}")
+        out(f"  12.2.1.py   {OLD_PROGRAM or 'not found (no speed comparison)'}")
+        for name, path in TOOLS.items():
+            if name == "yt-dlp" and not path and VENV_YTDLP.exists():
+                path = str(VENV_YTDLP)
+            out(f"  {name:<20}{path or '-- not installed --'}", "" if path else "DIM")
+        import importlib.util as ilu
+        for mod in ("ytmusicapi", "yt_dlp", "acoustid"):
+            out(f"  {('python: ' + mod):<20}{'installed' if ilu.find_spec(mod) else '-- not installed --'}")
+        check("gpg, gpg-connect-agent and gpgconf are installed (needed by E)", HAS_GPG,
+              "install: sudo apt install gnupg")
+
+    # ====================================================================== A
+    if section("A", "Code integrity"):
+        code, text, secs = cli("--version")
+        check("13.0.0.py starts and reports 13.0.0", code == 0 and "13.0.0" in text, text.strip()[:200], secs)
+        for name in MODULES:
+            start = time.monotonic()
+            done = subprocess.run([sys.executable, "-c", f"import ytmusic_cli.{name}"], cwd=PROJECT,
+                                  capture_output=True, text=True, timeout=60)
+            check(f"ytmusic_cli.{name} imports on its own", done.returncode == 0,
+                  done.stderr.strip()[-300:], time.monotonic() - start)
+        bad_orders = []
+        start = time.monotonic()
+        for _ in range(4 if OPT.quick else 10):
+            order = MODULES[:]
+            RNG.shuffle(order)
+            done = subprocess.run([sys.executable, "-c", "; ".join(f"import ytmusic_cli.{m}" for m in order)],
+                                  cwd=PROJECT, capture_output=True, text=True, timeout=60)
+            if done.returncode != 0:
+                bad_orders.append(order)
+        check(f"modules import in {4 if OPT.quick else 10} random orders", not bad_orders,
+              f"failed order: {bad_orders[:1]}", time.monotonic() - start)
+        import ast
+        undocumented, risky, silent = [], [], []
+        for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")) + [ENTRY]:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) \
+                        and not ast.get_docstring(node):
+                    undocumented.append(f"{path.name}:{node.name}")
+                if isinstance(node, ast.Call):
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and getattr(kw.value, "value", None) is True:
+                            risky.append(f"{path.name}:{node.lineno} shell=True")
+                    if getattr(node.func, "id", "") in ("eval", "exec"):
+                        risky.append(f"{path.name}:{node.lineno} {node.func.id}()")
+                if isinstance(node, ast.ExceptHandler) and node.type is None:
+                    silent.append(f"{path.name}:{node.lineno} bare except")
+        check("every function and class has a description", not undocumented, ", ".join(undocumented[:8]))
+        check("no shell=True, eval() or exec()", not risky, ", ".join(risky[:8]))
+        check("no bare `except:`", not silent, ", ".join(silent[:8]))
+        import ytmusic_cli
+        check("ytmusic_cli.__version__ is 13.0.0", ytmusic_cli.__version__ == "13.0.0", ytmusic_cli.__version__)
+
+    # import the package in this process (after HOME was replaced)
+    from ytmusic_cli import background, cli as climod, hardening, logins, models, playback, storage  # noqa: E402
+    from ytmusic_cli.constants import BASE_URL, UntrustedProgramError, YTMusicWrapperError  # noqa: E402
+
+    # ====================================================================== B
+    if section("B", "Command line"):
+        def walk(parser, path=()):
+            """Every (command path, parser) in the argparse tree."""
+            found = [(" ".join(path), parser)]
+            for action in parser._actions:
+                if isinstance(action, argparse._SubParsersAction):
+                    for sub_name, sub in action.choices.items():
+                        found += walk(sub, (*path, sub_name))
+            return found
+        tree = walk(climod._build_parser())
+        have = {p for p, _ in tree}
+        check(f"all {len(EXPECTED_COMMANDS)} commands of 12.2.1 present", EXPECTED_COMMANDS <= have,
+              f"missing: {sorted(EXPECTED_COMMANDS - have)}")
+        check("new commands present: cookies user-browsers, cookies keep test",
+              "cookies user-browsers" in have)
+        broken = []
+        for path, parser in tree:
+            try:
+                parser.format_help()
+            except Exception as exc:  # noqa: BLE001
+                broken.append(f"{path}: {exc}")
+        check(f"--help text builds for all {len(tree)} commands", not broken, "; ".join(broken[:4]))
+        from ytmusic_cli import help_text
+        bad = []
+        start = time.monotonic()
+        for topic in help_text.HELP_TOPICS:
+            code, text, _ = cli("help", topic)
+            if code != 0 or not text.strip() or has_traceback(text):
+                bad.append(topic)
+        check(f"all {len(help_text.HELP_TOPICS)} help topics print", not bad, f"failed: {bad}",
+              time.monotonic() - start)
+        # Hostile values for commands that never use the network.
+        hostile = ["", " ", "-", "--", "..", "../../etc/passwd", "/etc/shadow", "~", "$(id)", "`id`",
+                   "; rm -rf ~", "a" * 5000, "‮evil", "\x1b[31mRED\x1b[0m", "名前", "😀" * 40,
+                   "%s%n%x", "{0}{1}", "null", "-1", "0", "99999999999999999999", "file:///etc/passwd",
+                   "http://evil.example/watch?v=dQw4w9WgXcQ", "\t\r\n", "' OR 1=1 --", "\\\\server\\share"]
+        values = hostile[:REPS["cli_values"]]
+        targets = [("help", "{}"), ("queue remove", "{}"), ("cookies remove", "{} --yes"),
+                   ("cookies use", "{} --for both"), ("cookies use", "none --for {}"),
+                   ("cookies import", "{} --name stress"), ("cookies folder", "{}"),
+                   ("cookies logout", "{} --yes"), ("cookies keep", "{}"), ("cookies user-browsers", "{}"),
+                   ("--outdir", "{} queue list"), ("--auth", "{} queue list"), ("--outdir", "{} download --status")]
+        crashes, escapes, slow, wrong_code = [], [], [], []
+        tmp_before = set(os.listdir("/tmp"))
+        start = time.monotonic()
+        for command, pattern in targets:
+            for value in values:
+                tail = [value if part == "{}" else part for part in pattern.split(" ")]
+                argv = command.split(" ") + tail
+                code, text, secs = cli(*argv, timeout=30)
+                where = f"{command} {pattern.replace('{}', repr(value)[:30])}"
+                if has_traceback(text) or code == -999:
+                    crashes.append(where)
+                if ("\x1b" in value and "\x1b" in text) or ("‮" in value and "‮" in text):
+                    escapes.append(where)
+                if code not in (0, 1, 2, -999):
+                    wrong_code.append(f"{where} -> {code}")
+                if secs > 15:
+                    slow.append(where)
+        total = len(targets) * len(values)
+        secs = time.monotonic() - start
+        check(f"{total} hostile offline commands: no crash, no hang", not crashes, "; ".join(crashes[:5]), secs)
+        check("hostile text is never echoed with raw escape/RTL codes", not escapes,
+              "echoed raw: " + "; ".join(escapes[:5]) + " -- the error message prints the value "
+              "unescaped (also in 12.2.1; low risk: it can only reorder how your own terminal shows text)")
+        check("exit codes are 0, 1 or 2 only", not wrong_code, "; ".join(wrong_code[:5]))
+        if slow:
+            result("WARN", f"{len(slow)} hostile commands took over 15 s", "; ".join(slow[:5]))
+        # Parse-level fuzz for every command, including network ones: argparse rejects these
+        # before anything runs, so no network is used.
+        cases = []
+        for path, parser in tree:
+            for action in parser._actions:
+                if action.option_strings and (action.choices or action.type in (int, float)):
+                    cases.append((path, [action.option_strings[0], "zz_not_valid"]))
+                elif not action.option_strings and action.choices and \
+                        not isinstance(action, argparse._SubParsersAction):
+                    cases.append((path, ["zz_not_valid"]))
+            if path:
+                cases.append((path, ["--zz-unknown-option"]))
+        rejected_wrong, crashed = [], []
+        start = time.monotonic()
+        for path, extra in cases:
+            code, text, _ = cli(*(path.split(" ") if path else []), *extra, timeout=30)
+            if has_traceback(text):
+                crashed.append(f"{path} {extra}")
+            elif code != 2:
+                rejected_wrong.append(f"{path} {extra} -> {code}")
+        check(f"{len(cases)} invalid options/choices rejected cleanly (exit 2)",
+              not rejected_wrong and not crashed, "; ".join((crashed + rejected_wrong)[:5]),
+              time.monotonic() - start)
+        stray = sorted(set(os.listdir("/tmp")) - tmp_before - {SCRATCH.name})
+        check("no command left stray files in /tmp", not stray, ", ".join(stray[:8]))
+        blank = SCRATCH / "blank"
+        blank.mkdir()
+        code, text, secs = cli("--outdir", "   ", "queue", "list", cwd=blank)
+        made = sorted(p.name for p in blank.iterdir())
+        check("a blank --outdir is refused (not taken as the current folder)", code != 0 and not made,
+              f"exit {code}; created here: {made} -- user-error gap in library_root_from_arg() "
+              "(storage.py), also in 12.2.1: text that is only spaces becomes '.'", secs)
+
+    # ====================================================================== C
+    if section("C", "Input cleaning under fuzz"):
+        Err = YTMusicWrapperError
+        pieces = ["\x00", "\x1b[2J", "\x07", "\r", "\n", "\t", "‮", "​", "﻿", " ",
+                  "/", "\\", "..", ".", "-", "--", "~", "$", "`", "'", '"', ";", "|", "&", "%n", "%00",
+                  "名", "😀", "é", "ﬁ", "Ⅸ", " ", "http://", "https://", "youtube.com", "@", ":", "?v=",
+                  "&list=", "#", "A" * 300, "dQw4w9WgXcQ", "PLabcdefghij", "music.youtube.com"]
+
+        def hostile_text() -> str:
+            """A random mix of hostile pieces and random characters."""
+            parts = [RNG.choice(pieces) if RNG.random() < 0.7 else chr(RNG.randrange(0, 0x3000))
+                     for _ in range(RNG.randrange(0, 25))]
+            return "".join(parts)
+        samples = [hostile_text() for _ in range(REPS["fuzz"])]
+        bad_ctrl = re.compile(r"[\x00-\x08\x0b-\x1f\x7f‪-‮⁦-⁩]")
+
+        def fuzz(label, fn, verify, allowed=(Err,)):
+            """Run fn on every sample; verify(input, output) must hold; only `allowed` errors."""
+            start = time.monotonic()
+            problems = []
+            for sample in samples:
+                try:
+                    value = fn(sample)
+                except allowed:
+                    continue
+                except Exception as exc:  # noqa: BLE001
+                    problems.append(f"{type(exc).__name__} on {sample[:40]!r}")
+                    continue
+                why = verify(sample, value)
+                if why:
+                    problems.append(f"{why} for {sample[:40]!r}")
+                if len(problems) > 5:
+                    break
+            secs = time.monotonic() - start
+            rate = len(samples) / secs if secs else 0
+            check(f"{label} ({len(samples)} inputs, {rate:,.0f}/s)", not problems, "; ".join(problems[:4]), secs)
+
+        fuzz("_clamp_text: no control codes, never too long", lambda s: hardening._clamp_text(s, 200),
+             lambda s, v: ("too long" if len(v) > 200 else "control code kept" if bad_ctrl.search(v) else ""))
+        fuzz("_strip_control: no control codes left", hardening._strip_control,
+             lambda s, v: "control code kept" if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", v) else "")
+        fuzz("_safe_metadata_value: never starts with '-'", hardening._safe_metadata_value,
+             lambda s, v: "starts with -" if v.startswith("-") else "")
+        fuzz("sanitize_fs_component: one safe file name",
+             storage.sanitize_fs_component,
+             lambda s, v: ("contains /" if "/" in v else "contains NUL" if "\x00" in v else
+                           "dot name" if v in (".", "..") or v.startswith(".") else
+                           "too long" if len(v.encode()) > 180 else "empty" if not v else ""))
+        fuzz("_sanitize_query: no control codes", hardening._sanitize_query,
+             lambda s, v: "control code kept" if re.search(r"[\x00-\x1f\x7f]", v) else "")
+        id_re = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
+        fuzz("extract_id: a clean ID or a clean error", hardening.extract_id,
+             lambda s, v: "" if id_re.match(v) else f"bad id {v[:30]!r}")
+        yt_https = re.compile(r"^https://(www\.|music\.)youtube\.com(/|$)")
+        yt_any = re.compile(r"^https?://((www\.|music\.|m\.)?youtube\.com|youtu\.be)(/|$)")
+        fuzz("_mpv_safe_url: only https YouTube links or a clean error", hardening._mpv_safe_url,
+             lambda s, v: "" if (yt_https.match(v) or Path(v).is_file()) else f"let through {v[:40]!r}")
+        fuzz("_safe_remote_url: never raises, only YouTube links", hardening._safe_remote_url,
+             lambda s, v: "" if v is None or yt_any.match(v) else f"let through {v[:40]!r}", allowed=())
+        fuzz("_is_valid_id: never raises", lambda s: hardening._is_valid_id(s),
+             lambda s, v: "" if isinstance(v, bool) else "not a bool", allowed=())
+        attacks = ["http://evil.example/watch?v=dQw4w9WgXcQ", "https://youtube.com.evil.example/watch?v=x",
+                   "https://user:pw@www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com:8080/watch?v=x",
+                   "https://www.youtube.com\\@evil.example/", "https://www.youtube.com/../../etc/passwd",
+                   "javascript:alert(1)", "file:///etc/passwd", "ftp://www.youtube.com/x",
+                   "https://www.youtube.com /watch?v=x", "https://www.yоutube.com/watch?v=dQw4w9WgXcQ",
+                   "//www.youtube.com/watch?v=x", "https://evil.example#www.youtube.com"]
+        let_through = []
+        for url in attacks:
+            try:
+                hardening._validate_host(url)
+                let_through.append(url)
+            except Err:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                let_through.append(f"{url} ({type(exc).__name__})")
+        check(f"_validate_host refuses {len(attacks)} known attack links", not let_through, "; ".join(let_through))
+        good = ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://youtu.be/dQw4w9WgXcQ"]
+        refused = []
+        for url in good:
+            try:
+                hardening._validate_host(url)
+            except Exception as exc:  # noqa: BLE001
+                refused.append(f"{url} ({exc})")
+        check("_validate_host accepts normal YouTube links", not refused, "; ".join(refused))
+        long_ok = True
+        try:
+            hardening._clamp_text("x" * 5_000_000, 512)
+            storage.sanitize_fs_component("y" * 1_000_000)
+        except Exception:  # noqa: BLE001
+            long_ok = False
+        check("5 MB title and 1 MB file name are handled", long_ok)
+
+    # ====================================================================== D
+    if section("D", "Files under load"):
+        lib = SCRATCH / "lib"
+        lib.mkdir()
+        worker = textwrap.dedent(f"""
+            import sys, time
+            from pathlib import Path
+            sys.path.insert(0, {str(PROJECT)!r})
+            from ytmusic_cli.storage import PersistentQueue, LibraryIndex
+            from ytmusic_cli.models import QueueEntry
+            from ytmusic_cli.hardening import song_url
+            what, w, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+            go = Path({str(SCRATCH / 'go')!r})
+            while not go.exists():
+                time.sleep(0.005)
+            root = Path({str(lib)!r})
+            if what == "add":
+                q = PersistentQueue(root)
+                for i in range(n):
+                    vid = f"W{{w:02d}}N{{i:04d}}x"
+                    q.add([QueueEntry(video_id=vid, title=f"t{{w}}-{{i}}", target=song_url(vid), source="remote")])
+            elif what == "remove":
+                q = PersistentQueue(root)
+                for i in range(n):
+                    q.remove(1)
+            elif what == "index":
+                idx = LibraryIndex(root)
+                for i in range(n):
+                    idx.record(f"I{{w:02d}}N{{i:04d}}x", root / f"f{{w}}-{{i}}.m4a", title=f"t{{i}}")
+            """)
+        script = SCRATCH / "worker.py"
+        script.write_text(worker)
+
+        def swarm(what, workers, per):
+            """Start `workers` processes that all begin at the same moment; return failures."""
+            go = SCRATCH / "go"
+            go.unlink(missing_ok=True)
+            procs = [subprocess.Popen([sys.executable, str(script), what, str(w), str(per)],
+                                      stderr=subprocess.PIPE, text=True) for w in range(workers)]
+            time.sleep(0.5)
+            go.touch()
+            errors = []
+            for p in procs:
+                _, err = p.communicate(timeout=300)
+                if p.returncode != 0:
+                    errors.append(err.strip()[-200:])
+            return errors
+        W, N = REPS["workers"], REPS["per_worker"]
+        start = time.monotonic()
+        errors = swarm("add", W, N)
+        q = storage.PersistentQueue(lib)
+        count = len(q.entries())
+        check(f"{W} processes add {W * N} queue entries at once: none lost",
+              not errors and count == W * N, f"errors={errors[:2]} entries={count}", time.monotonic() - start)
+        ids = [e.video_id for e in q.entries()]
+        check("no entry duplicated", len(ids) == len(set(ids)), f"{len(ids) - len(set(ids))} duplicates")
+        start = time.monotonic()
+        errors = swarm("remove", W, N // 2)
+        count = len(storage.PersistentQueue(lib).entries())
+        check(f"{W} processes remove {W * (N // 2)} entries at once",
+              not errors and count == W * N - W * (N // 2), f"errors={errors[:2]} entries={count}",
+              time.monotonic() - start)
+        start = time.monotonic()
+        errors = swarm("index", W, N)
+        idx = storage.LibraryIndex(lib)
+        recorded = sum(1 for w in range(W) for i in range(N) if idx.entry(f"I{w:02d}N{i:04d}x"))
+        check(f"{W} processes write the library index at once: none lost",
+              not errors and recorded == W * N, f"errors={errors[:2]} recorded={recorded}", time.monotonic() - start)
+        temp_left = [p.name for p in lib.iterdir() if p.name.startswith((".yt-queue-", ".yt-index-"))]
+        check("no half-written temp files left behind", not temp_left, ", ".join(temp_left[:5]))
+        code, text, secs = cli("--outdir", str(lib), "queue", "list")
+        check("`queue list` reads the stressed queue", code == 0 and not has_traceback(text), text[-300:], secs)
+        # Damaged and hostile files on disk.
+        qfile = lib / ".yt-queue.json"
+        cases = {
+            "random bytes": os.urandom(4096),
+            "not JSON": b"{{{{ nope",
+            "wrong types": json.dumps({"entries": [1, "x", None, {"video_id": 5}, {"video_id": "../../etc"}]}).encode(),
+            "hostile titles": json.dumps({"entries": [{"video_id": "dQw4w9WgXcQ", "title": "\x1b[2J" * 50,
+                                                       "target": "file:///etc/passwd"}]}).encode(),
+            "too big (11 MB)": b'{"entries": [' + b'{"video_id":"dQw4w9WgXcQ"},' * 400000 + b'{}]}',
+        }
+        for label, data in cases.items():
+            qfile.write_bytes(data)
+            start = time.monotonic()
+            try:
+                entries = storage.PersistentQueue(lib).entries()
+                ok = all(e.target.startswith(BASE_URL + "/watch?v=") or e.target.startswith(str(lib))
+                         for e in entries) and all("\x1b" not in e.title for e in entries)
+                why = "" if ok else "unsafe entry kept"
+            except Exception as exc:  # noqa: BLE001
+                ok, why = False, f"{type(exc).__name__}: {exc}"
+            check(f"queue file with {label}: read safely", ok, why, time.monotonic() - start)
+        qfile.unlink()
+        qfile.symlink_to("/etc/passwd")
+        try:
+            storage.PersistentQueue(lib).add([models.QueueEntry(video_id="dQw4w9WgXcQ", title="x")])
+            check("a queue file that is a symlink is refused", False, "it was written through")
+        except YTMusicWrapperError:
+            check("a queue file that is a symlink is refused", True)
+        except Exception as exc:  # noqa: BLE001
+            check("a queue file that is a symlink is refused", False, f"{type(exc).__name__}: {exc}")
+        qfile.unlink()
+
+    # ====================================================================== E
+    if section("E", "Logins and cookies keep"):
+        if not HAS_GPG:
+            result("SKIP", "gpg tools not installed", "sudo apt install gnupg")
+        else:
+            cookies = b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tstress\n"
+            sealed = logins._gpg(["--symmetric", "--armor", "--cipher-algo", "AES256", "--s2k-mode", "3",
+                                  "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--output", "-"],
+                                 cookies, "stress-password").stdout
+            logins._secret_tool = lambda args, data=b"": subprocess.CompletedProcess(
+                args, 0, sealed if args[0] == "lookup" else b"", b"")
+            asked: list[str] = []
+            ask_lock = threading.Lock()
+            answers = {"queue": []}
+
+            def fake_ask(prompt):
+                """Counts password questions; answers from the queue, else the right password."""
+                with ask_lock:
+                    asked.append(prompt)
+                    return answers["queue"].pop(0) if answers["queue"] else "stress-password"
+            logins._ask_password = fake_ask
+
+            def set_keep(on):
+                """Turn `cookies keep` on or off in the throw-away settings."""
+                cfg = logins._load_cookie_config()
+                cfg.update(keyring_logins=["youtube"], keep_saved_login=on)
+                logins._save_cookie_config(cfg)
+            set_keep(False)
+            with timed(f"keep off: asked every time ({REPS['unlocks'] // 3} unlocks)"):
+                asked.clear()
+                for _ in range(REPS["unlocks"] // 3):
+                    assert logins._unlock_keyring_login("youtube").read_bytes() == cookies
+                assert len(asked) == REPS["unlocks"] // 3, f"asked {len(asked)} times"
+            set_keep(True)
+            logins._forget_kept_passwords()
+            times = []
+            with timed(f"keep on: asked once for {REPS['unlocks']} unlocks"):
+                asked.clear()
+                for _ in range(REPS["unlocks"]):
+                    t = time.monotonic()
+                    assert logins._unlock_keyring_login("youtube").read_bytes() == cookies
+                    times.append(time.monotonic() - t)
+                assert len(asked) == 1, f"asked {len(asked)} times"
+            if len(times) > 2:
+                out(f"                first unlock {times[0]:.2f}s, held-password unlock median "
+                    f"{statistics.median(times[1:]):.2f}s", "DIM")
+            logins._forget_kept_passwords()
+            errors, contents = [], []
+
+            def unlock_thread():
+                """One parallel unlock."""
+                try:
+                    contents.append(logins._unlock_keyring_login("youtube").read_bytes())
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{type(exc).__name__}: {exc}")
+            with timed(f"{REPS['threads']} unlocks at the same moment: all correct, no errors"):
+                asked.clear()
+                threads = [threading.Thread(target=unlock_thread) for _ in range(REPS["threads"])]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(120)
+                assert not errors, errors[:2]
+                assert contents == [cookies] * REPS["threads"], "wrong or missing content"
+                asked.clear()
+                logins._unlock_keyring_login("youtube")
+                assert not asked, "asked again after the parallel unlocks"
+            with timed("wrong, wrong, right password: asked 3 times, then opens"):
+                logins._forget_kept_passwords()
+                asked.clear()
+                answers["queue"] = ["bad1", "bad2"]
+                with contextlib.redirect_stderr(io.StringIO()):
+                    logins._unlock_keyring_login("youtube")
+                assert len(asked) == 3, f"asked {len(asked)} times"
+            with timed("three wrong passwords: stays locked with a clean error"):
+                logins._forget_kept_passwords()
+                answers["queue"] = ["x1", "x2", "x3"]
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        logins._unlock_keyring_login("youtube")
+                    raise AssertionError("it opened")
+                except YTMusicWrapperError:
+                    pass
+            with timed("opened logins are deleted at the end of a command"):
+                copies = [logins._unlock_keyring_login("youtube") for _ in range(3)]
+                logins._delete_unlocked_copies()
+                assert not any(p.exists() for p in copies), "a copy is still there"
+            with timed("a left-over 12.2.1 keep-*.txt file is deleted"):
+                old = logins._unlocked_dir() / "keep-youtube.txt"
+                old.write_bytes(cookies)
+                old.chmod(0o600)
+                logins._remove_old_kept_files()
+                assert not old.exists()
+            with timed("gpg folder 0700 and gpg-agent.conf 0600 with the 15-minute limit"):
+                home = logins._tool_gnupg_home()
+                conf = home / "gpg-agent.conf"
+                assert home.stat().st_mode & 0o777 == 0o700, oct(home.stat().st_mode)
+                assert conf.stat().st_mode & 0o777 == 0o600, oct(conf.stat().st_mode)
+                text = conf.read_text()
+                assert "default-cache-ttl 900" in text and "max-cache-ttl 900" in text
+            with timed("a tampered gpg-agent.conf is rewritten"):
+                conf.write_text("default-cache-ttl 999999\nmax-cache-ttl 999999\n")
+                logins._tool_gnupg_home()
+                assert "max-cache-ttl 900" in conf.read_text()
+            with timed("`cookies keep off` makes gpg-agent forget at once"):
+                logins._unlock_keyring_login("youtube")
+                code, text, _ = cli("cookies", "keep", "off")
+                assert code == 0, text
+                set_keep(True)
+                asked.clear()
+                logins._unlock_keyring_login("youtube")
+                assert len(asked) == 1, "the password was still held"
+            logins._stop_tool_agent(logins._tool_gnupg_home())
+            code, text, secs = cli("cookies", "keep", "test", timeout=120)
+            check("`cookies keep test` (built-in self-test) passes", code == 0,
+                  text.strip().splitlines()[-1] if text.strip() else "", secs)
+            code, text, secs = cli("cookies", "status")
+            check("`cookies status` shows the keep and browser settings",
+                  code == 0 and "15 minutes" in text and "Sign-in browsers" in text, text[-300:], secs)
+
+    # ====================================================================== F
+    if section("F", "Browser check"):
+        trust = logins._program_trust
+        check("/usr/bin/gpg is root-owned (pass)", trust("/usr/bin/gpg")[0] == "root", str(trust("/usr/bin/gpg")))
+        start = time.monotonic()
+        counts = {"root": 0, "user": 0, "no": 0}
+        crashed = []
+        system_files = [p for d in ("/usr/bin", "/snap/bin") if os.path.isdir(d) for p in Path(d).iterdir()]
+        for p in system_files:
+            try:
+                counts[trust(str(p))[0]] += 1
+            except Exception as exc:  # noqa: BLE001
+                crashed.append(f"{p}: {type(exc).__name__}")
+        check(f"judged all {len(system_files)} programs in /usr/bin and /snap/bin without an error",
+              not crashed, "; ".join(crashed[:4]), time.monotonic() - start)
+        out(f"                root-owned {counts['root']}, refused {counts['no']} "
+            f"(directories, non-executables, ...), yours {counts['user']}", "DIM")
+        mine = OWN / "mybrowser"
+        mine.write_text("#!/bin/sh\nexit 0\n")
+        mine.chmod(0o755)
+        check("a program in your own folder is 'yours' (user level)", trust(str(mine))[0] == "user",
+              str(trust(str(mine))))
+        for mode, label in ((0o757, "world-writable"), (0o644, "not executable")):
+            mine.chmod(mode)
+            check(f"{label} program is refused", trust(str(mine))[0] == "no", str(trust(str(mine))))
+        mine.chmod(0o755)
+        chain = OWN / "chain"
+        chain.mkdir()
+        previous = mine
+        for k in range(45):
+            link = chain / f"l{k}"
+            link.symlink_to(previous)
+            previous = link
+        check("a 45-link symlink chain is refused (limit 40)", trust(str(previous))[0] == "no",
+              str(trust(str(previous))))
+        check("a 10-link chain to your program is still judged 'yours'", trust(str(chain / "l9"))[0] == "user",
+              str(trust(str(chain / "l9"))))
+        loop = chain / "loop"
+        loop.symlink_to(loop)
+        check("a symlink loop is refused", trust(str(loop))[0] == "no")
+        envopt = OWN / "envopt"
+        envopt.write_text("#!/usr/bin/env -S sh -e\n")
+        envopt.chmod(0o755)
+        check("'#!/usr/bin/env -S ...' launcher is refused", trust(str(envopt))[0] == "no")
+        envok = OWN / "envok"
+        envok.write_text("#!/usr/bin/env sh\nexit 0\n")
+        envok.chmod(0o755)
+        check("'#!/usr/bin/env sh' launcher resolves sh in root folders only", trust(str(envok))[0] == "user",
+              str(trust(str(envok))))
+        bad_interp = OWN / "badinterp"
+        bad_interp.write_text(f"#!{mine}\n")
+        bad_interp.chmod(0o755)
+        check("a launcher whose interpreter is yours is only 'yours'", trust(str(bad_interp))[0] == "user")
+        with tempfile.TemporaryDirectory(dir="/tmp") as shared:
+            os.chmod(shared, 0o755)
+            in_tmp = Path(shared) / "b"
+            in_tmp.write_text("#!/bin/sh\n")
+            in_tmp.chmod(0o755)
+            check("a program under /tmp is refused", trust(str(in_tmp))[0] == "no")
+        cfg = logins._load_cookie_config()
+        cfg["allow_user_browsers"] = False
+        logins._save_cookie_config(cfg)
+        try:
+            logins._check_browser_program(str(mine), "MyBrowser")
+            check("setting off: your own browser -> UNTRUSTED-BROWSER", False, "it was allowed")
+        except UntrustedProgramError as exc:
+            check("setting off: your own browser -> UNTRUSTED-BROWSER", str(exc).startswith("UNTRUSTED-BROWSER:"),
+                  str(exc))
+        cfg["allow_user_browsers"] = True
+        logins._save_cookie_config(cfg)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            logins._check_browser_program(str(mine), "MyBrowser")
+        check("setting on: allowed, with a WARNING every time", "WARNING" in err.getvalue())
+        mine.chmod(0o757)
+        try:
+            logins._check_browser_program(str(mine), "MyBrowser")
+            check("changed to world-writable after the menu: refused at start", False, "it was allowed")
+        except UntrustedProgramError:
+            check("changed to world-writable after the menu: refused at start", True)
+        mine.chmod(0o755)
+        cfg["allow_user_browsers"] = False
+        logins._save_cookie_config(cfg)
+        saved = {k: os.environ.get(k) for k in ("LD_PRELOAD", "LD_LIBRARY_PATH", "BASH_ENV", "GTK_MODULES")}
+        os.environ.update(LD_PRELOAD="/x.so", LD_LIBRARY_PATH="/x", BASH_ENV="/x", GTK_MODULES="x")
+        env = logins._browser_launch_env()
+        for k, v in saved.items():
+            os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+        check("browser starts without LD_*, BASH_ENV, GTK_MODULES",
+              not any(k.startswith("LD_") for k in env) and "BASH_ENV" not in env and "GTK_MODULES" not in env)
+        check("browser PATH holds only root-owned folders",
+              all(logins._root_folder_ok(d) for d in env["PATH"].split(":")) and str(HOME) not in env["PATH"],
+              env["PATH"])
+        start = time.monotonic()
+        found, skipped = logins._signin_browser_scan()
+        result("PASS", f"your browsers: {len(found)} offered, {len(skipped)} refused",
+               seconds=time.monotonic() - start)
+        for _n, label, program, _c in found:
+            out(f"                offered: {label} -> {program}", "DIM")
+        for where, why in skipped:
+            out(f"                refused: {where}: {why}", "DIM")
+
+    # ====================================================================== G
+    if section("G", "mpv folders and sockets"):
+        parent = hardening._mpv_parent_dir()
+        check("mpv folders go in the runtime folder, 0700",
+              str(parent).startswith(str(RUNTIME)) and parent.stat().st_mode & 0o777 == 0o700, str(parent))
+        start = time.monotonic()
+        made, problems = [], []
+        for _ in range(REPS["mpv_dirs"]):
+            folder = Path(tempfile.mkdtemp(prefix="ytm-", dir=parent))
+            sock_path = folder / "mpv.sock"
+            s = bind_socket(sock_path)
+            made.append((folder, sock_path, s))
+            if not hardening._safe_socket_path(sock_path):
+                problems.append(f"refused {sock_path}")
+        for folder, sock_path, s in made:
+            s.close()
+            sock_path.unlink()
+            playback._remove_socket_dir(sock_path)
+            if folder.exists():
+                problems.append(f"not removed {folder}")
+        check(f"{REPS['mpv_dirs']} mpv folders: sockets accepted and folders removed", not problems,
+              "; ".join(problems[:3]), time.monotonic() - start)
+        other = Path(tempfile.mkdtemp(prefix="ytm-", dir=OWN))
+        sp = other / "mpv.sock"
+        s = bind_socket(sp)
+        check("a socket outside the allowed folders is refused", not hardening._safe_socket_path(sp))
+        s.close()
+        sp.unlink()
+        playback._remove_socket_dir(sp)
+        check("a folder outside the allowed folders is never deleted", other.exists())
+        link_dir = parent / "ytm-linked"
+        link_dir.symlink_to(other)
+        check("a ytm-* symlink to another folder is refused",
+              not hardening._safe_socket_path(link_dir / "mpv.sock"))
+        link_dir.unlink()
+        shared = Path(tempfile.mkdtemp(prefix="ytm-", dir=parent))
+        shared.chmod(0o777)
+        sp = shared / "mpv.sock"
+        s = bind_socket(sp)
+        check("a socket in a folder others can write is refused", not hardening._safe_socket_path(sp))
+        s.close()
+        group = Path(tempfile.mkdtemp(prefix="ytm-", dir=parent))
+        sp = group / "mpv.sock"
+        s = socket.socket(socket.AF_UNIX)
+        old_mask = os.umask(0o002)
+        try:
+            s.bind(str(sp))
+        finally:
+            os.umask(old_mask)
+        check("a group-writable socket is refused (mpv never makes one)", not hardening._safe_socket_path(sp))
+        s.close()
+        shutil.rmtree(group, ignore_errors=True)
+        shutil.rmtree(shared, ignore_errors=True)
+
+    # ====================================================================== H
+    if section("H", "13.0.0.py protects its code"):
+        copy = SCRATCH / "copy"
+        shutil.copytree(PROJECT / "ytmusic_cli", copy / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy2(ENTRY, copy / "13.0.0.py")
+
+        def start_copy():
+            """Run the copied 13.0.0.py --version."""
+            env = dict(os.environ)
+            env.pop("PYTHONDONTWRITEBYTECODE", None)
+            done = subprocess.run([sys.executable, str(copy / "13.0.0.py"), "--version"],
+                                  capture_output=True, text=True, timeout=60, env=env)
+            return done.returncode, done.stdout + done.stderr
+        code, text = start_copy()
+        check("starts normally (and builds its __pycache__)", code == 0 and "13.0.0" in text, text.strip())
+        pkg = copy / "ytmusic_cli"
+        pkg_mode = pkg.stat().st_mode
+        cases = [("a module others can write", lambda: (pkg / "logins.py").chmod(0o646),
+                  lambda: (pkg / "logins.py").chmod(0o644)),
+                 ("the code folder others can write", lambda: pkg.chmod(0o757), lambda: pkg.chmod(pkg_mode))]
+        pyc = sorted((pkg / "__pycache__").glob("*.pyc"))
+        if pyc:
+            cases.append(("a cached .pyc others can write", lambda: pyc[0].chmod(0o646), lambda: pyc[0].chmod(0o644)))
+            cases.append(("__pycache__ others can write", lambda: (pkg / "__pycache__").chmod(0o757),
+                          lambda: (pkg / "__pycache__").chmod(0o755)))
+        for label, break_it, fix_it in cases:
+            break_it()
+            code, text = start_copy()
+            fix_it()
+            check(f"{label}: refuses to start", code != 0 and "Refusing to start" in text, text.strip()[:200])
+        real = copy / "models.real"
+        shutil.move(pkg / "models.py", real)
+        (pkg / "models.py").symlink_to(real)
+        code, text = start_copy()
+        check("a module replaced by a symlink: refuses", code != 0 and "symlink" in text, text.strip()[:200])
+        (pkg / "models.py").unlink()
+        shutil.move(real, pkg / "models.py")
+        code, text = start_copy()
+        check("starts again once fixed", code == 0, text.strip()[:200])
+
+    # ====================================================================== I
+    if section("I", "Background downloader"):
+        import __main__
+        __main__.__file__ = str(ENTRY)
+
+        def downloader_pids():
+            """PIDs of downloader processes started from this 13.0.0.py."""
+            done = subprocess.run(["pgrep", "-f", f"{ENTRY} _downloader"], capture_output=True, text=True)
+            return done.stdout.split()
+        if not TOOLS["pgrep"]:
+            result("SKIP", "pgrep not installed")
+        else:
+            for cycle in range(1, REPS["dl_cycles"] + 1):
+                start = time.monotonic()
+                background._dl_start_session()
+                deadline = time.monotonic() + 10
+                code, text = 1, ""
+                while time.monotonic() < deadline:
+                    code, text, _ = cli("download", "--status")
+                    if "running" in text:
+                        break
+                    time.sleep(0.3)
+                check(f"cycle {cycle}: starts from 13.0.0.py and reports 'running'", "running" in text,
+                      text.strip()[:200], time.monotonic() - start)
+                if cycle == 1:
+                    results_box: list = []
+
+                    def status_call(as_json):
+                        """One parallel status call."""
+                        args = ("--json", "download", "--status") if as_json else ("download", "--status")
+                        results_box.append((as_json, *cli(*args)))
+                    start = time.monotonic()
+                    threads = [threading.Thread(target=status_call, args=(k % 2 == 0,))
+                               for k in range(REPS["status_calls"])]
+                    for t in threads:
+                        t.start()
+                    for t in threads:
+                        t.join(120)
+                    bad = []
+                    for as_json, code, text, _ in results_box:
+                        if code != 0 or has_traceback(text):
+                            bad.append(f"exit {code}: {text.strip()[:80]}")
+                        elif as_json:
+                            try:
+                                json.loads(text)
+                            except ValueError:
+                                bad.append(f"not JSON: {text.strip()[:80]}")
+                    check(f"{REPS['status_calls']} status calls at once (half --json): all answered",
+                          not bad and len(results_box) == REPS["status_calls"], "; ".join(bad[:3]),
+                          time.monotonic() - start)
+                start = time.monotonic()
+                cli("download", "--stop")
+                deadline = time.monotonic() + 15
+                while downloader_pids() and time.monotonic() < deadline:
+                    time.sleep(0.3)
+                check(f"cycle {cycle}: stops when asked, no process left", not downloader_pids(),
+                      f"still running: {downloader_pids()}", time.monotonic() - start)
+            code, text, secs = cli("download", "--status")
+            check("status when stopped: clean answer", code == 0 and not has_traceback(text), text[:200], secs)
+
+    # ====================================================================== J
+    if section("J", "Speed"):
+        commands = [["--version"], ["cookies", "status"], ["download", "--status"], ["queue", "list"],
+                    ["help", "overview"]]
+        cli("--version")
+        env_cache = dict(os.environ)
+        env_cache.pop("PYTHONDONTWRITEBYTECODE", None)
+
+        def median_ms(program, args):
+            """Median wall time of starting `program args`."""
+            times = []
+            for _ in range(REPS["timing"]):
+                t = time.monotonic()
+                subprocess.run([sys.executable, str(program), *args], capture_output=True, cwd=WORK,
+                               env=env_cache, stdin=subprocess.DEVNULL, timeout=120)
+                times.append(time.monotonic() - t)
+            return statistics.median(times) * 1000
+        for args in commands:
+            new = median_ms(ENTRY, args)
+            text = f"{' '.join(args):<18} 13.0.0 {new:5.0f} ms"
+            if OLD_PROGRAM:
+                old = median_ms(OLD_PROGRAM, args)
+                text += f"   12.2.1 {old:5.0f} ms   ({100 * (1 - new / old):+.0f}% faster)"
+            result("PASS" if new < 400 else "WARN", text,
+                   "" if new < 400 else "over 400 ms: check `python -X importtime 13.0.0.py ...`")
+        done = subprocess.run([sys.executable, "-X", "importtime", str(ENTRY), "cookies", "status"],
+                              capture_output=True, text=True, cwd=WORK, env=env_cache)
+        heavy = [m for m in ("ytmusicapi", "yt_dlp", "acoustid") if re.search(rf"\|\s+{m}$", done.stderr, re.M)]
+        check("ytmusicapi, yt-dlp, acoustid are NOT loaded by `cookies status`", not heavy, f"loaded: {heavy}")
+
+    # ====================================================================== L
+    if section("L", "Your old suites (unchanged, through the adapter)"):
+        if not LEGACY_DIR:
+            result("SKIP", "old suites not found", 'pass --legacy "/path/to/Security & Testing"')
+        elif not ADAPTER.is_file():
+            result("SKIP", "compat_single_module.py not found",
+                   "put it next to this file or in a tests folder inside the 13.0.0 folder")
+        else:
+            patch_runner = ("import os,re,sys; f=sys.argv[1]; s=open(f).read(); "
+                            "s2=re.sub(r'Path\\(__file__\\)\\.resolve\\(\\)\\.parent / \"12\\.1\\.\\d+\\.py\"', "
+                            "'os.environ[\"YTM_PROGRAM\"]', s); assert s2 != s, 'program line not found'; "
+                            "sys.argv=[f]; exec(compile(s2, f, 'exec'), {'__name__': '__main__', '__file__': f})")
+            OBSOLETE = {"A1 --version prints 12.1.10": "13.0.0 prints 13.0.0"}
+            # Crashes that only happen because a suite calls an older version's API.
+            OBSOLETE_CRASH = {
+                "test_cookies_129.py": (
+                    "_ytdl_options_arg() missing 1 required positional argument: 'private_dir'",
+                    "written for 12.1.9, before _ytdl_options_arg() took a folder (12.2.1 crashes here "
+                    "too); test_cookies_1210.py runs the same checks with the new call"),
+            }
+            suites = [
+                ("test_cookies_1210.py", "patched", None, 600),
+                ("test_cookies_129.py", "patched", None, 600),
+                ("test_login_question.py", "arg", None, 600),
+                ("test_trace_1210.py", "arg", "mpv", 600),
+                ("test_play_false_positive.py", "arg", "mpv", 600),
+                ("test_ytm_12_0_4.py", "arg", "mpv", 900),
+            ]
+            if OPT.real:
+                suites.append(("real_env_check_12_1_10.py", "real", "mpv", 1800))
+            ck = Path("/tmp/ck129")                     # fixed folder the two old cookie tests use
+            ck_blocked = ck.exists() and ck.stat().st_uid != os.getuid()
+            for name, how, needs, limit in suites:
+                path = LEGACY_DIR / name
+                if how == "patched" and ck_blocked:
+                    result("SKIP", f"{name}: /tmp/ck129 belongs to another account",
+                           "it was left by a run as another user; remove it: sudo rm -rf /tmp/ck129")
+                    continue
+                if not path.is_file():
+                    result("SKIP", f"{name}: not found in {LEGACY_DIR.name}")
+                    continue
+                if needs and not TOOLS[needs]:
+                    result("SKIP", f"{name}: needs {needs}", f"sudo apt install {needs}")
+                    continue
+                env = dict(TEST_ENV)
+                env.update(YTM_PROGRAM=str(ADAPTER), YTM_PACKAGE_DIR=str(PROJECT))
+                if how == "patched":
+                    cmd = [sys.executable, "-c", patch_runner, str(path)]
+                elif how == "arg":
+                    cmd = [sys.executable, str(path), str(ADAPTER)]
+                else:
+                    env = dict(REAL_ENV)
+                    env.update(YTM_PACKAGE_DIR=str(PROJECT))
+                    cmd = [sys.executable, str(path), "--program", str(ADAPTER)] + (["--network"] if OPT.network else [])
+                start = time.monotonic()
+                try:
+                    done = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=limit,
+                                          cwd=LEGACY_DIR, env=env, stdin=subprocess.DEVNULL)
+                    raw, code = done.stdout + done.stderr, done.returncode
+                except subprocess.TimeoutExpired as exc:
+                    raw, code = f"{exc.stdout or ''}\ntimed out after {limit}s", -999
+                secs = time.monotonic() - start
+                RAW_LOGS.append((name, raw))
+                passes, fails, skips, obsolete = 0, [], 0, []
+                for line in raw.splitlines():
+                    m = re.match(r"^(PASS|FAIL|SKIP)\s+(.*?)(\s{3}\[.*)?$", line.strip())
+                    bug = re.match(r"^\[(BUG REPRODUCED|not reproduced)\]\s+(.*)$", line.strip())
+                    if m:
+                        kind, label = m.group(1), m.group(2).strip()
+                        if kind == "PASS":
+                            passes += 1
+                        elif kind == "SKIP":
+                            skips += 1
+                        elif label in OBSOLETE:
+                            obsolete.append(label)
+                        else:
+                            fails.append(line.strip())
+                    elif bug:
+                        if bug.group(1) == "not reproduced":
+                            passes += 1
+                        else:
+                            fails.append("BUG REPRODUCED: " + bug.group(2))
+                    elif line.startswith("BUG REPRODUCED"):
+                        fails.append(line.strip())
+                crashed = has_traceback(raw) and not fails
+                missing = re.search(r"ModuleNotFoundError: No module named '(yt_dlp|ytmusicapi|acoustid)'", raw)
+                summary = f"{name}: {passes} passed, {len(fails)} failed" + (f", {skips} skipped" if skips else "")
+                if code == -999:
+                    check(summary, False, "timed out", secs)
+                elif crashed and name in OBSOLETE_CRASH and OBSOLETE_CRASH[name][0] in raw:
+                    result("PASS", summary + " (then stops: older API)", seconds=secs)
+                    result("OBSOLETE", f"{name}: the rest calls 12.1.9's API", OBSOLETE_CRASH[name][1])
+                elif crashed and missing:
+                    result("SKIP", summary + " (stopped early)",
+                           f"the rest needs the Python module {missing.group(1)}, not installed in this "
+                           f"Python: pip install {missing.group(1).replace('_', '-')}", secs)
+                elif crashed:
+                    check(summary, False, "the suite crashed: " + raw.strip().splitlines()[-1][:200], secs)
+                elif passes == 0 and not fails:
+                    check(summary, code == 0, f"no results parsed; exit {code}; last line: "
+                          + (raw.strip().splitlines()[-1][:150] if raw.strip() else "(no output)"), secs)
+                else:
+                    check(summary, not fails, " | ".join(fails[:6]), secs)
+                for label in obsolete:
+                    result("OBSOLETE", f"{name}: {label}", OBSOLETE[label])
+finally:
+    end_section()
+    with contextlib.suppress(Exception):
+        logins._stop_tool_agent(logins._tool_gnupg_home())
+    with contextlib.suppress(Exception):
+        subprocess.run([sys.executable, str(ENTRY), "download", "--stop"], capture_output=True, timeout=30)
+    shutil.rmtree(SCRATCH, ignore_errors=True)
+    shutil.rmtree(OWN, ignore_errors=True)
+
+# ---------------------------------------------------------------- summary
+out("")
+out("══ SUMMARY " + "═" * 70, "H")
+out(f"  {'section':<44}{'PASS':>6}{'FAIL':>6}{'SKIP':>6}{'WARN':>6}{'OLD':>5}{'time':>9}")
+grand = {"PASS": 0, "FAIL": 0, "SKIP": 0, "WARN": 0, "OBSOLETE": 0}
+for letter, counts in TOTALS.items():
+    for k in grand:
+        grand[k] += counts[k]
+    line = (f"  {letter}  {SECTION_NAME.get(letter, '')[:40]:<41}{counts['PASS']:>6}{counts['FAIL']:>6}"
+            f"{counts['SKIP']:>6}{counts['WARN']:>6}{counts['OBSOLETE']:>5}{SECTION_TIME.get(letter, 0):>8.1f}s")
+    out(line, "FAIL" if counts["FAIL"] else "")
+total_time = sum(SECTION_TIME.values())
+out(f"  {'TOTAL':<44}{grand['PASS']:>6}{grand['FAIL']:>6}{grand['SKIP']:>6}{grand['WARN']:>6}"
+    f"{grand['OBSOLETE']:>5}{total_time:>8.1f}s")
+out("")
+if grand["FAIL"]:
+    out(f"RESULT: {grand['FAIL']} FAILED", "FAIL")
+    for line in FAILED:
+        out(f"  - {line}")
+else:
+    out(f"RESULT: ALL {grand['PASS']} CHECKS PASSED" + (f" ({grand['WARN']} warnings)" if grand["WARN"] else ""),
+        "PASS")
+if OPT.log:
+    with open(OPT.log, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(LOG_LINES) + "\n")
+        for name, raw in RAW_LOGS:
+            fh.write(f"\n\n{'=' * 30} raw output of {name} {'=' * 30}\n{raw}")
+    print(f"Full report written to {OPT.log}")
+sys.exit(1 if grand["FAIL"] else 0)

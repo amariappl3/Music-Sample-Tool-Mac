@@ -1,0 +1,197 @@
+"""ytmusic_cli/secret_files.py: where secret files may live and how they are opened.
+
+--auth files, the AcoustID key (and finding it), and the checks that a
+secret file is private to you before it is read.
+
+Sections in this file (same numbers as in 12.2.1):
+    2. ACOUSTID KEY LOOKUP
+    5b. SECRET FILES (where --auth, the AcoustID key and cookie files may live)
+"""
+
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Optional
+
+from .constants import _DEFAULT_ACOUSTID_KEY_FILE, _MAX_INPUT, _SAFE_KEY_RE, YTMusicWrapperError
+from .hardening import _read_small_file, _strip_control, _trace
+
+
+# ============================================================================
+# 2. ACOUSTID KEY LOOKUP
+# ============================================================================
+
+# None = not looked up yet; "" = looked up, no key; otherwise the key.
+_ACOUSTID_KEY_CACHE: Optional[str] = None
+
+
+def _resolve_acoustid_key() -> str:
+    """Find the AcoustID API key and remember it for the rest of the run.
+
+    Order: the ACOUSTID_API_KEY environment variable first, then the file
+    named by YT_ACOUSTID_KEY_FILE (or the default path). The key file gets
+    the same safety checks as --auth (see _validate_private_file): inside
+    your home or private runtime folder, yours, not a symlink, made 0600.
+    A file that fails prints "Warning: AcoustID key file ignored: ...".
+    Returns "" when no usable key exists; that turns tag checking off.
+    Called by: _acoustid_api_key().
+    """
+    global _ACOUSTID_KEY_CACHE
+    if _ACOUSTID_KEY_CACHE is not None:
+        return _ACOUSTID_KEY_CACHE
+
+    env_value = os.environ.get("ACOUSTID_API_KEY", "").strip()
+    if env_value and _SAFE_KEY_RE.match(env_value):
+        _ACOUSTID_KEY_CACHE = env_value
+        return env_value
+
+    raw_path = os.environ.get("YT_ACOUSTID_KEY_FILE", str(_DEFAULT_ACOUSTID_KEY_FILE))
+    key_file: Optional[Path] = None
+    try:
+        candidate = Path(raw_path).expanduser()
+        if candidate.is_symlink() or candidate.exists():
+            key_file = Path(_validate_private_file(raw_path, "AcoustID key"))
+    except YTMusicWrapperError as exc:
+        print(f"Warning: AcoustID key file ignored: {exc}. Tag checking is off "
+              "unless ACOUSTID_API_KEY is set.", file=sys.stderr)
+    except (OSError, RuntimeError):
+        key_file = None
+    data = (_read_small_file(key_file, 4096, require_owner=True)
+            if key_file is not None else None)
+    if data is not None:
+        contents = data.decode("utf-8", "replace").strip().strip("\"' \t\r\n")
+        if _SAFE_KEY_RE.match(contents):
+            _ACOUSTID_KEY_CACHE = contents
+            return contents
+
+    _ACOUSTID_KEY_CACHE = ""
+    return ""
+
+
+def _acoustid_api_key() -> str:
+    """Return the AcoustID key, or "" if there is none.
+
+    Called by: _cmd_download() (to decide whether to verify tags) and
+    _sidecar_verify().
+    """
+    return _resolve_acoustid_key()
+
+
+# ============================================================================
+# 5b. SECRET FILES (where --auth, the AcoustID key and cookie files may live)
+# ============================================================================
+
+def _private_runtime_dir() -> Optional[Path]:
+    """Your private runtime folder (for example /run/user/1000), or None.
+
+    Linux gives every logged-in user a folder that lives in memory, that
+    only that user can open, and that is emptied at logout. Its path is in
+    the XDG_RUNTIME_DIR environment variable (or /run/user/<your uid> when
+    that variable is missing, e.g. in a cron job). It is accepted only if it
+    is a real folder owned by you with no access for anyone else (0700).
+    Called by: _secret_roots().
+    """
+    candidates = []
+    raw = os.environ.get("XDG_RUNTIME_DIR", "")
+    if raw.startswith("/"):
+        candidates.append(Path(raw))
+    candidates.append(Path(f"/run/user/{os.getuid()}"))
+    for cand in candidates:
+        try:
+            resolved = cand.resolve(strict=True)
+            st = resolved.stat()
+        except (OSError, RuntimeError):
+            continue
+        if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077:
+            return resolved
+    return None
+
+
+def _secret_roots() -> list[Path]:
+    """The folders a secret file may live in: home first, then the runtime folder.
+
+    The shared temp folder (/tmp) is NOT one of them: every account on the
+    computer can create files there, and a file saved there by a browser or
+    an editor is usually readable by everyone until it is moved.
+    Called by: _validate_private_file().
+    """
+    roots = [Path.home().resolve()]
+    runtime = _private_runtime_dir()
+    if runtime is not None and runtime not in roots:
+        roots.append(runtime)
+    return roots
+
+
+def _validate_private_file(path_str: str, what: str = "Auth") -> str:
+    """Check a file that holds a secret; return its full path or raise.
+
+    Used for the --auth file, the AcoustID key file and every cookie file.
+    The checks, in order (each one stops with YTMusicWrapperError):
+      1. the path is not empty and not a symlink;
+      2. it is an existing regular file;
+      3. it is inside your home folder or your private runtime folder
+         (_secret_roots); checked BEFORE anything is changed, so a file
+         elsewhere is never touched;
+      4. you own it;
+      5. its permissions are tightened to 0600 (only you can read it).
+    Called by: sanitize_and_validate_auth_path(), _resolve_acoustid_key(),
+    _checked_cookie_file().
+    """
+    raw = _strip_control(str(path_str or "")).strip()
+    if not raw or len(raw) > _MAX_INPUT:
+        raise YTMusicWrapperError(f"{what} path is empty or too long.")
+    path = Path(raw).expanduser()
+    if path.is_symlink():
+        raise YTMusicWrapperError(f"{what} path is a symlink: {path.name}")
+    try:
+        resolved = path.resolve(strict=True)
+    except FileNotFoundError:
+        raise YTMusicWrapperError(f"{what} file not found: {path}") from None
+    except (OSError, RuntimeError) as exc:
+        raise YTMusicWrapperError(
+            f"{what} file could not be opened ({type(exc).__name__}): {path.name}"
+        ) from exc
+    if not resolved.is_file():
+        raise YTMusicWrapperError(f"{what} path is not a regular file: {resolved.name}")
+    roots = _secret_roots()
+    if not any(resolved == root or root in resolved.parents for root in roots):
+        where = f"your home folder ({roots[0]})"
+        if len(roots) > 1:
+            where += f" or your private runtime folder ({roots[1]})"
+        raise YTMusicWrapperError(
+            f"{what} file must be inside {where}, not {resolved.parent}. "
+            "Move it there and try again."
+        )
+    if os.name == "posix":
+        try:
+            st = resolved.stat()
+            if st.st_uid != os.getuid():
+                raise YTMusicWrapperError(
+                    f"{what} file is owned by another user: {resolved.name}"
+                )
+            if st.st_mode & 0o077:
+                resolved.chmod(0o600)
+                st = resolved.stat()
+        except OSError as exc:
+            raise YTMusicWrapperError(
+                f"{what} file permissions could not be tightened: {resolved.name}"
+            ) from exc
+        if st.st_mode & 0o077:
+            raise YTMusicWrapperError(
+                f"{what} file remains group/other-readable: {resolved}"
+            )
+    _trace("_validate_private_file",
+           ("auth" if what == "Auth" else "AcoustID key" if what.startswith("AcoustID")
+            else "cookie") + " file accepted, in your "
+           + ("home folder" if roots[0] in resolved.parents else "runtime folder"))
+    return str(resolved)
+
+
+def sanitize_and_validate_auth_path(auth_path_str: str) -> str:
+    """Check the --auth file; return its full path. Raises if it is unsafe.
+
+    The rules are those of _validate_private_file().
+    Called by: main() and YouTubeMusic.__init__().
+    """
+    return _validate_private_file(auth_path_str, "Auth")

@@ -1,0 +1,20 @@
+# Written by the 13.0.0 git setup. Lines starting with # are comments.
+# Python's own files and tool caches: rebuilt automatically, never commit them.
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.mypy_cache/
+# Downloads, archives and old copies kept outside version control.
+*.zip
+*.tar.gz
+OldYTMusicAppV/
+Subprocesses/Old Subprocesses/
+# Secrets: never commit logins, cookies or auth files, even by accident.
+*cookies*.txt
+cookies*.json
+browser.json
+oauth*.json
+auth*.json
+*.gpg
+.env

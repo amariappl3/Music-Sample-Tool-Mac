@@ -1,0 +1,507 @@
+"""ytmusic_cli/constants.py: every fixed limit, name and pattern the program uses.
+
+Also, at the top: where the project folder is (_HERE), which file starts the
+background helpers (_entry_script), loading the optional yt_tracker.py, and
+the loaders that import ytmusicapi, yt-dlp and acoustid only when a command
+needs them (13.0.0). Imports nothing from the other modules.
+
+Sections in this file (same numbers as in 12.2.1):
+    1. CONSTANTS
+    (top) loading yt_tracker.py and the optional libraries
+"""
+
+import functools
+import importlib.util
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+
+# fcntl gives us file locks. It exists on Linux and macOS only, so its
+# absence means "this is Windows" and we stop with a clear message.
+
+# The three big optional libraries are imported only when a command needs
+# them (13.0.0): importing yt-dlp alone takes a large part of a second, and
+# most commands (cookies, queue, download --status, ...) never use it.
+
+def _ytmusicapi_class() -> Any:
+    """ytmusicapi's YTMusic class, imported on first use.
+
+    Raises YTMusicWrapperError (printed as a normal error) if ytmusicapi is
+    not installed. Called by: YouTubeMusic.__init__().
+    """
+    try:
+        from ytmusicapi import YTMusic
+    except ModuleNotFoundError:
+        raise YTMusicWrapperError("ytmusicapi is not installed. Run:  pip install ytmusicapi") from None
+    return YTMusic
+
+
+@functools.lru_cache(maxsize=1)
+def _yt_dlp() -> Any:
+    """yt-dlp's Python module, imported on first use; None if it is not installed.
+
+    Called by: the download, version and playlist functions that run yt-dlp
+    in this process, and _postprocessor_classes().
+    """
+    try:
+        import yt_dlp
+    except ModuleNotFoundError:
+        return None
+    return yt_dlp
+
+
+@functools.lru_cache(maxsize=1)
+def _yt_dlp_installed() -> bool:
+    """True if yt-dlp's Python module is installed, WITHOUT importing it (cheap).
+
+    Used where only a separate process will run it (mpv's yt-dlp launcher).
+    Called by: _ytdlp_for_mpv(), _ytdlp_command().
+    """
+    return importlib.util.find_spec("yt_dlp") is not None
+
+
+@functools.lru_cache(maxsize=1)
+def _acoustid() -> Any:
+    """The optional acoustid module (fingerprint checks), imported on first use; None if missing.
+
+    Called by: _harden_acoustid(), _sidecar_fingerprint_lookup().
+    """
+    try:
+        import acoustid
+    except ImportError:
+        return None
+    return acoustid
+
+# The folder this script lives in; yt_tracker.py is looked for from here.
+_PACKAGE_DIR = Path(__file__).resolve().parent   # .../ytmusic_cli (this package)
+_HERE = _PACKAGE_DIR.parent                      # the project folder: 13.0.0.py, Subprocesses/, .venv
+_ENTRY_NAME = "13.0.0.py"                 # the program file in the project folder
+
+
+def _entry_script() -> Path:
+    """The program file to start for the internal `_downloader` and `_prefetch` processes.
+
+    The file running now (__main__), if it is a .py file in the project
+    folder; otherwise _ENTRY_NAME there. (12.2.1 started its own file; in
+    13.0.0 the code lives in the ytmusic_cli package, so it is the entry file.)
+    Called by: _dl_start_session(), _spawn_prefetcher().
+    """
+    main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+    if main_file:
+        path = Path(main_file).resolve()
+        if path.parent == _HERE and path.suffix == ".py" and path.is_file():
+            return path
+    return _HERE / _ENTRY_NAME
+
+
+def _others_can_write(st: os.stat_result) -> bool:
+    """True when an account other than the owner could modify the file.
+
+    World-writable always counts. Group-writable counts unless the group
+    is private to the current user: no other member, and no other account
+    has it as its primary group. (Ubuntu gives each user such a group and
+    creates files group-writable, so a plain 0o020 test would refuse a
+    normal setup.)
+
+    Called by: _load_tracker(), _untrusted_config().
+    """
+    if st.st_mode & 0o002:
+        return True
+    if not st.st_mode & 0o020:
+        return False
+    try:
+        import grp
+        import pwd
+        me = pwd.getpwuid(os.getuid())
+        if any(member != me.pw_name for member in grp.getgrgid(st.st_gid).gr_mem):
+            return True
+        return any(acct.pw_gid == st.st_gid and acct.pw_uid != me.pw_uid
+                   for acct in pwd.getpwall())
+    except (ImportError, KeyError, OSError):
+        return True
+
+
+def _load_tracker() -> Any:
+    """Load the optional yt_tracker.py by explicit path; None if absent.
+
+    Called once, when this file is loaded (yt_tracker = _load_tracker()).
+    """
+    me = os.getuid()
+    # Look in ./Subprocesses first, then next to this script.
+    for folder in (_HERE / "Subprocesses", _HERE):
+        candidate = folder / "yt_tracker.py"
+        try:
+            st = candidate.stat()
+            folder_st = folder.stat()
+        except OSError:
+            continue
+        if (not stat.S_ISREG(st.st_mode)
+                or st.st_uid not in (0, me) or _others_can_write(st)
+                or folder_st.st_uid not in (0, me) or _others_can_write(folder_st)):
+            print(f"Warning: not loading {candidate}: it (or its folder) is "
+                  "writable by other users or owned by another user. Running untracked.",
+                  file=sys.stderr)
+            continue
+        try:
+            # Load the file by its exact path (never by searching Python's path).
+            spec = importlib.util.spec_from_file_location("yt_tracker", candidate)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["yt_tracker"] = module
+            spec.loader.exec_module(module)
+            return module
+        except Exception as exc:
+            sys.modules.pop("yt_tracker", None)
+            print(f"Warning: could not load {candidate} "
+                  f"({type(exc).__name__}: {exc}). Running untracked.",
+                  file=sys.stderr)
+    return None
+
+
+# The tracker module, or None. Code that uses it always checks for None.
+yt_tracker = _load_tracker()
+
+
+# ============================================================================
+# 1. CONSTANTS
+# ============================================================================
+
+__version__ = "13.0.0"
+
+# PROG is how the help text spells the command, e.g. "python 13.0.0.py".
+BASE_URL = "https://music.youtube.com"
+PROG = f"python {Path(sys.argv[0]).name or 'ytmusic_cli.py'}"
+
+# The words each option accepts. The *_arg functions in section 13 check
+# user input against these.
+SEARCH_KINDS = (
+    "songs", "videos", "albums", "artists", "playlists",
+    "community_playlists", "featured_playlists", "uploads",
+)
+QUEUE_KINDS = ("song", "album", "playlist")
+DOWNLOAD_KINDS = ("song", "album", "playlist")
+AUDIO_FORMATS = ("m4a", "opus", "mp3", "best")
+_BROWSERS = (
+    "brave", "chrome", "chromium", "edge", "firefox",
+    "opera", "safari", "vivaldi", "whale",
+)
+
+# File and folder names. The three .yt-*.json files live inside the
+# library folder (see section 9).
+_DEFAULT_LIBRARY = "~/Music/YTMusic"
+_INDEX_NAME = ".yt-index.json"
+_QUEUE_NAME = ".yt-queue.json"
+_LAST_SEARCH_NAME = ".yt-last-search.json"
+FALLBACK_ARTIST = "Unknown Artist"
+FALLBACK_ALBUM = "Unknown Album"
+_AUDIO_EXTS = (".m4a", ".opus", ".mp3", ".webm", ".mkv", ".mp4")
+_ALBUM_BROWSE_PREFIX = "MPREb_"
+_STATE_DIR_NAME = "ytmusic-cli"
+# The lock that lets only one copy of the tool start the kept-alive mpv at a
+# time (see _mpv_start_lock), and how long a second copy waits for it.
+_START_LOCK_NAME = "mpv-start.lock"
+_START_LOCK_WAIT = 30.0
+_MAX_FS_COMPONENT_BYTES = 180
+# Every mpv we start gets this environment variable, so _reap_orphan_mpv()
+# can tell our players from any other mpv on the machine.
+_MPV_TAG_ENV = "YTMUSIC_CLI_KEEPALIVE"
+_MPV_TAG_FG_PREFIX = "fg-"
+
+# How long a saved search stays usable: 14 days, in seconds.
+_LAST_SEARCH_TTL = 14 * 24 * 60 * 60
+
+# What mpv's yt-dlp is told when MPV_YTDL_OPTIONS is not set.
+_DEFAULT_YTDL_OPTIONS = "extractor-args=youtube:player_client=android"
+_KNOWN_CLIENTS = frozenset({
+    "web", "android", "ios", "tv", "tv_embedded",
+    "mweb", "web_safari", "web_embedded", "android_vr",
+})
+
+_DEFAULT_ACOUSTID_KEY_FILE = Path(
+    "~/Documents/Programming/Text Files/metadata_AcoustID_APIKey.txt"
+)
+
+# Saved cookie files (see the "Saved cookie files" block just above
+# _is_transient()). cookies.json and the default cookie folder live in
+# ~/.config/ytmusic-cli. Only plain NAME.txt files whose names match
+# _PROFILE_NAME_RE count as saved profiles.
+_COOKIE_DEFAULT_FOLDER = "cookies"
+_COOKIE_CONFIG_NAME = "cookies.json"
+_COOKIE_CONFIG_MAX_BYTES = 64 * 1024
+_COOKIE_MAX_BYTES = 1024 * 1024
+_COOKIE_CONTEXTS = ("download", "mpv")
+_COOKIE_DOMAINS = ("youtube.com", "google.com")
+_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+# The private copy mpv's yt-dlp reads. Each mpv gets its own, inside its
+# private ytm-* folder, so it is deleted together with that folder.
+_MPV_COOKIE_COPY = "mpv-cookies.txt"
+
+# Patterns ("regular expressions") used to check or clean text.
+#   _RAW_ID_RE        what a YouTube ID may look like
+#   _UNSAFE_FS_CHARS  characters not allowed in file names
+#   _CONTROL_RE       control characters (newline, escape ...)
+#   _INVISIBLE_RE     zero-width and text-direction characters
+_RAW_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
+_SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
+_UNSAFE_FS_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_JSON_UNSAFE_RE = re.compile(
+    "[\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]"
+)
+_INVISIBLE_RE = re.compile(
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]"
+)
+# The only web hosts a link may point to (checked by _validate_host), and
+# the standard places a trusted copy of each helper program lives
+# (checked by _resolve_tool).
+_ALLOWED_HOSTS = ("music.youtube.com", "youtube.com", "youtu.be", "www.youtube.com")
+_TRUSTED_MPV = ("/usr/bin/mpv", "/usr/local/bin/mpv", "/snap/bin/mpv")
+_TRUSTED_YTDLP = ("/usr/bin/yt-dlp", "/usr/local/bin/yt-dlp")
+_TRUSTED_FFMPEG = ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg")
+_TRUSTED_FPCALC = ("/usr/bin/fpcalc", "/usr/local/bin/fpcalc")
+_TRUSTED_NOTIFY = ("/usr/bin/notify-send", "/usr/local/bin/notify-send")
+# The only yt-dlp extractor settings MPV_YTDL_OPTIONS may set.
+_YTDL_EXTRACTOR_ARG_KEYS = frozenset({
+    "player_client", "player_skip", "skip", "lang", "formats", "po_token",
+    "visitor_data", "data_sync_id", "player_js_variant", "fetch_pot",
+    "pot_trace", "playback_wait", "webpage_skip",
+})
+_YTDL_ARG_VALUE_RE = re.compile(r"^[A-Za-z0-9_.+%,=-]{0,512}$")
+# A one-line Python program that runs yt-dlp. It first removes the
+# current folder from Python's search path, so a file named yt_dlp.py
+# lying in that folder can never be loaded instead of the real one.
+_YTDLP_BOOTSTRAP = (
+    "import sys; sys.path[:] = [p for p in sys.path if p not in ('', '.')]; "
+    "import yt_dlp; sys.exit(yt_dlp.main())"
+)
+# The text of the small program mpv runs instead of plain yt-dlp.
+# _ytdlp_for_mpv() fills in the four __NAME__ placeholders and saves it
+# as "yt-dlp" inside mpv's private folder. What it does:
+#   split()       picks the yt-dlp options and the link out of mpv's call
+#   cache_file()  where the answer for one link is kept (resolved-*.json)
+#   load_fresh()  reuse a kept answer younger than 2 hours
+#   resolve()     run the real yt-dlp (with the EXTRA isolation options)
+#                 and work out when the stream link may be opened
+#   --ytm-prefetch LINK   called by the look-ahead helper: resolve early
+#   normal call   answer from the cache or resolve now, wait until the
+#                 link is ready, then print yt-dlp's JSON for mpv
+# It is a string, not code of this file, so it has no comments inside.
+_YTDLP_LAUNCHER_FOR_MPV = """\
+import sys
+sys.path[:] = [p for p in sys.path if p not in ('', '.')]
+import hashlib, json, os, subprocess, time
+HERE = __DIR__
+FIXED_WAIT = __WAIT__
+BOOT = __BOOT__
+EXTRA = __EXTRA__
+FALLBACK_WAIT, MAX_WAIT, TTL = 5.0, 30.0, 7200.0
+ARGS_FILE = os.path.join(HERE, 'ytdl-args.json')
+
+
+def split(args):
+    if '-J' not in args:
+        return None, None
+    if '--' in args:
+        i = args.index('--')
+        if len(args) - i == 2:
+            return args[:i], args[i + 1]
+        return None, None
+    if args and args[-1].startswith(('http://', 'https://')):
+        return args[:-1], args[-1]
+    return None, None
+
+
+def cache_file(opts, url):
+    digest = hashlib.sha256(json.dumps([opts, url]).encode('utf-8')).hexdigest()
+    return os.path.join(HERE, 'resolved-' + digest + '.json')
+
+
+def save(path, obj):
+    tmp = '%s.tmp%d' % (path, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+        json.dump(obj, fh)
+    os.replace(tmp, path)
+
+
+def load_fresh(path):
+    try:
+        with open(path, encoding='utf-8') as fh:
+            entry = json.load(fh)
+        if time.time() - float(entry['created']) < TTL and isinstance(entry['text'], str):
+            return entry
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def resolve(opts, url):
+    proc = subprocess.run([sys.executable, '-c', BOOT] + EXTRA + list(opts) + ['--', url],
+                          stdout=subprocess.PIPE)
+    text = proc.stdout.decode('utf-8', 'replace')
+    now = time.time()
+    ready = now + (FALLBACK_WAIT if FIXED_WAIT is None else FIXED_WAIT)
+    if proc.returncode == 0 and FIXED_WAIT is None:
+        try:
+            info = json.loads(text)
+            formats = [info] + list(info.get('requested_formats') or [])
+            times = [f.get('available_at') for f in formats if isinstance(f, dict)]
+            times = [x for x in times if isinstance(x, (int, float)) and not isinstance(x, bool)]
+            if times:
+                ready = min(max(times) + 0.5, now + MAX_WAIT)
+        except (ValueError, AttributeError, TypeError):
+            pass
+    return proc.returncode, text, ready
+
+
+argv = sys.argv[1:]
+if len(argv) == 2 and argv[0] == '--ytm-prefetch':
+    try:
+        with open(ARGS_FILE, encoding='utf-8') as fh:
+            opts = json.load(fh)
+    except (OSError, ValueError):
+        sys.exit(3)
+    if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
+        sys.exit(3)
+    path = cache_file(opts, argv[1])
+    if load_fresh(path) is not None:
+        sys.exit(0)
+    for name in os.listdir(HERE):
+        if name.startswith('resolved-') and load_fresh(os.path.join(HERE, name)) is None:
+            try:
+                os.unlink(os.path.join(HERE, name))
+            except OSError:
+                pass
+    code, text, ready = resolve(opts, argv[1])
+    if code == 0 and text.strip():
+        save(path, {'created': time.time(), 'ready_at': ready, 'text': text})
+    sys.exit(code)
+
+opts, url = split(argv)
+if url is None:
+    sys.argv[1:1] = EXTRA
+    import yt_dlp
+    sys.exit(yt_dlp.main())
+
+try:
+    save(ARGS_FILE, opts)
+except OSError:
+    pass
+entry = load_fresh(cache_file(opts, url))
+if entry is not None:
+    text, ready = entry['text'], float(entry.get('ready_at') or 0)
+else:
+    code, text, ready = resolve(opts, url)
+    if code != 0:
+        sys.stdout.buffer.write(text.encode('utf-8'))
+        sys.exit(code)
+delay = min(ready - time.time(), MAX_WAIT)
+if delay > 0:
+    time.sleep(delay)
+sys.stdout.buffer.write(text.encode('utf-8'))
+sys.stdout.flush()
+sys.exit(0)
+"""
+# Limits for the stream pause and the look-ahead helper.
+_MAX_STREAM_WAIT = 30.0
+_PREFETCH_AHEAD = 2
+_PREFETCH_POLL = 2.0
+_ID_PREFIXES = ("MPREb_", "OLAK5uy_", "VL", "PL", "UC", "RD", "OL", "FL")
+
+# Oldest versions considered safe (see SECURITY NOTES at the top).
+_MIN_YTDLP_VERSION = "2026.06.09"
+_MIN_MPV_VERSION = (0, 42, 0)
+
+# Upper limits on input sizes and option values. They exist so a huge or
+# hostile input cannot exhaust memory or flood the screen.
+_MAX_INPUT = 2048
+_MAX_QUERY = 1000
+_MAX_METADATA = 512
+_MAX_PROMPT = 64
+_MAX_PROMPT_INVALID = 5
+_MAX_JSON_BYTES = 10 * 1024 * 1024
+_MAX_LIMIT = 500
+_MAX_PARALLEL = 16
+_MAX_INDEX = 500
+_MAX_START = 10000
+_MAX_STDERR_BYTES = 8192
+_ALBUM_FILL_MODES = ("ask", "playlist", "loose", "search", "versions", "none")
+_SEARCH_TITLE_RATIO = 0.85
+_LOOSE_TITLE_RATIO = 0.8
+
+# Network politeness, used by YouTubeMusic._call(): a random pause
+# before every call, and longer waits between retries. An error whose
+# text contains one of _TRANSIENT_MARKERS is treated as temporary.
+_JITTER_RANGE = (0.4, 1.2)
+_BACKOFF_BASE = 3.0
+_BACKOFF_JITTER = (0.5, 1.5)
+_MAX_ATTEMPTS = 3
+_TRANSIENT_MARKERS = (
+    "429", "too many requests", "rate limit", "rate-limit",
+    "temporarily unavailable", "try again", "connection reset",
+    "connection aborted", "connection refused", "name or service not known",
+    "temporary failure in name resolution", "timed out", "timeout",
+    "server error", "internal server error", "bad gateway",
+    "service unavailable", "gateway timeout", " 500", " 502", " 503", " 504",
+    "ssl", "eof occurred in violation", "ssleoferror",
+    "unexpected_eof", "ssl: unexpected_eof",
+)
+
+# Timing for playback checks, in seconds.
+_PLAYBACK_VERIFY_SECONDS = 25.0
+_PLAYBACK_RETRY_DELAY = 5.0
+_PLAYBACK_RETRY_MAX = 3
+_MPV_REPLY_TIMEOUT = 5.0
+_ORPHAN_MIN_AGE = 15.0
+_FFMPEG_TIMEOUT = 600.0
+
+# The background downloader (section 8b). Download threads 1 and 2 run the
+# normal downloads; thread 3 holds the tracks that wait for an answer from you.
+_DL_NORMAL_THREADS = 2
+_DL_SOCKET_NAME = "downloader.sock"            # how commands talk to the session
+_DL_START_LOCK_NAME = "downloader.lock"        # one copy at a time starts a session
+_DL_ATTENTION_NAME = "download-attention"      # the fixed, read-only banner file
+_DL_ALBUMFILL_NAME = "download-albumfill"      # the second banner: an album needs --album-fill
+_DL_REPORTS_NAME = "download-reports.json"     # what the last jobs did
+_DL_TRACE_NAME = "downloader.trace"            # the session's trace (YTMUSIC_TRACE=1 only)
+_DL_IDLE_EXIT = 600.0          # seconds with nothing to do before the session quits
+_DL_QUESTION_MAX_AGE = 21600.0 # an unanswered question is dropped after 6 hours
+_DL_REQUEST_MAX = 4 * 1024 * 1024  # biggest message accepted on the socket
+_DL_MAX_TRACKS = 1000          # most tracks in one queued download
+_DL_MAX_QUESTIONS = 200        # most questions waiting on thread 3 at once
+_DL_MAX_WAITING = 5000         # most tracks waiting in all queues together
+_DL_READ_TIMEOUT = 10.0        # seconds one socket message may take to arrive
+_DL_NUMBER_MAX = 100000        # largest track number / count accepted on the socket
+_DL_MAX_REPORTS = 20           # how many finished-job reports are kept
+_DL_START_WAIT = 8.0           # seconds a command waits for a new session to be ready
+_DL_STOP_WAIT = 300.0          # seconds `--stop` lets a running track finish
+_DL_SOCKET_PATH_MAX = 100      # unix socket paths must stay under about 108 bytes
+# The one sentence the banner and the desktop notice show. It is fixed: no
+# title, path, link or name is ever added to it.
+_ATTENTION_TEXT = (
+    "You have a download issue that needs resolving. Use -> download --status "
+    "to get updates about potential problems that need your input for resolution."
+)
+# The second banner: an album was queued with tracks missing and nothing
+# could ask you how to fill them. Fixed text too. Shown once, then cleared.
+_ALBUMFILL_TEXT = (
+    "An album you queued or downloaded is missing tracks and no menu could ask "
+    "you how to fill them. Run it again with --album-fill playlist, loose, "
+    "versions or search (see: help download)."
+)
+
+
+class YTMusicWrapperError(Exception):
+    """Any error the CLI should print cleanly to the user."""
+
+
+class UntrustedProgramError(YTMusicWrapperError):
+    """UNTRUSTED-BROWSER: a browser program failed the ownership check (_program_trust).
+
+    Its message starts with "UNTRUSTED-BROWSER:" so it is easy to search for.
+    """

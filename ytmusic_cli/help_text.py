@@ -1,0 +1,948 @@
+"""ytmusic_cli/help_text.py: the text of `help <topic>` (HELP_TOPICS) and how it is printed.
+
+Sections in this file (same numbers as in 12.2.1):
+    3b. HELP TOPICS
+"""
+
+import sys
+from pathlib import Path
+from typing import Optional
+
+from .constants import PROG
+
+
+# ============================================================================
+# 3b. HELP TOPICS
+# ============================================================================
+
+# The text of every `help` topic. "{prog}" is replaced by the command
+# name when printed (see _print_help). To add a topic, add a key here;
+# the parser and the topic list pick it up automatically.
+HELP_TOPICS = {
+    "overview": """\
+YouTube Music CLI (version 13.0.0)
+
+Search YouTube Music, stream or download tracks, and keep a persistent
+play queue that survives restarts. Playback runs in a background mpv
+process that later commands (skip, pause, queue ...) talk to.
+
+INSTALL (one time)
+    Needs Python 3.9+ on Linux (macOS works too, without orphan cleanup).
+
+        pip install ytmusicapi yt-dlp
+        pip install pyacoustid        # optional: AcoustID tag checking
+        sudo apt install mpv ffmpeg libchromaprint-tools
+
+QUICK START
+    {prog} search "daft punk around the world"
+    {prog} play "daft punk around the world"
+    {prog} queue add "daft punk one more time"
+    {prog} queue play
+    {prog} skip
+    {prog} pause
+    {prog} download "daft punk one more time" --format m4a
+
+PLAYBACK
+    `play` and `queue play` start (or reuse) a background mpv session
+    and return the prompt immediately. Control it with:
+
+        {prog} skip          advance
+        {prog} pause         toggle pause / play
+        {prog} skip --quit   stop and close
+
+    Pass --no-keep-alive to `play` or `queue play` to block until
+    playback ends (Ctrl-C stops it).
+
+QUEUE SEMANTICS
+    queue play         refreshes the connection to mpv (a dead or
+                       frozen session is replaced), syncs mpv's
+                       playlist to the queue, and verifies that mpv
+                       actually started playing audio. Starts at
+                       entry 1 unless you pass --start N.
+    queue sync         identical to queue play.
+    queue list --watch subscribes to mpv's playlist and reprints the
+                       queue whenever it changes. Ctrl-C stops.
+    queue clear        no prompt. deletes everything EXCEPT the track
+                       currently playing in mpv, from the queue and
+                       from mpv's playlist. That track stays as
+                       entry 1. If nothing is playing, everything is
+                       deleted and mpv's playlist is reset.
+    queue clear --all  deletes everything, the playing track too, and
+                       stops mpv. Use it for a truly empty queue.
+    queue add          appends to the queue; if mpv is playing, the
+                       new tracks are also appended to its playlist.
+    queue remove N     removes entry N (and from mpv when in sync).
+
+    The queue persists across invocations.
+    `skip` and `pause` are NOT queue commands: run `{prog} skip`,
+    not `{prog} queue skip`.
+
+    Replacing what is queued with something else:
+        {prog} queue clear --all
+        {prog} queue add LINK --kind album
+        {prog} queue play
+
+PLAYBACK-START VERIFICATION
+    After `play` / `queue play` starts mpv, the tool checks that audio
+    is actually flowing (mpv's audio-params/channel-count > 0). If it
+    isn't, it waits 5 seconds and retries up to 3 times before
+    reporting failure, with a diagnostic block on stderr (mpv state,
+    yt-dlp's error, and what to try next). A frozen mpv is also
+    detected by the socket ping and replaced once before the retry
+    loop runs, so a wedged player cannot silently block the command.
+
+ALBUMS AND PARTIAL TRACK LISTS
+    ytmusicapi sometimes returns an album's track rows without a
+    videoId. The tool then backfills those rows from the album's own
+    audio playlist, fetched once: a row is filled only when the match
+    is unambiguous (same title and, when the playlist row carries one,
+    the same track number; otherwise a title that matches exactly one
+    playlist row). Ambiguous matches are skipped, not guessed. When
+    fewer tracks resolve than the album's trackCount, `download --kind
+    album` and `queue add --kind album` print
+        album '<title>' resolved N of M tracks; the rest have no video ID from YouTube Music
+    on stderr, followed by a line saying why (for example, the album
+    has no playlist, or its playlist could not be fetched).
+
+    YOU then choose how to fill the gaps (--album-fill, or a menu when
+    run in a terminal):
+        playlist  use the album's own playlist as the whole track list
+        loose     fill just the gaps from that playlist (similar titles,
+                  then same position), with a preview before anything
+                  is changed
+        search    search YouTube Music for each missing track
+        versions  fill the gaps from another release of the album
+                  (clean / explicit / deluxe), matched by title
+        none      keep only the tracks that resolved
+    Outside a terminal, and with `download --yes`, the default is
+    `none` plus a hint; set YTMUSIC_ALBUM_FILL=playlist (for example)
+    to change it.
+    Set YTMUSIC_DEBUG=1 to see, for each candidate search result in
+    `--album-fill search`, why it was accepted or rejected.
+    When YouTube marks some rows "unavailable" to the signed-out
+    request, the tool says so and points at `--auth` and
+    `--album-fill playlist`.
+    A track filled in by `--album-fill` is tagged with the album's own
+    track number for that position, not with the number it had on the
+    playlist row it was matched against.
+
+BACKGROUND DOWNLOADS
+    `download` queues its tracks with a background downloader and
+    returns at once. Follow it with `{prog} download --status`. Add
+    --wait to download in this terminal instead, with a numbered
+    progress line ([1/18] Title) per track. See `help download`.
+
+QUERY SANITIZATION
+    Punctuation, control characters, zero-width marks and bidi
+    overrides are stripped or replaced with spaces before search.
+    Apostrophes and hyphens inside words (don't, lo-fi) are kept.
+
+CONFIGURATION (environment variables)
+    MPV_YTDL_OPTIONS    YouTube client for mpv's yt-dlp (default android;
+                        "none" = yt-dlp's choice). See `help playback`.
+    YTMUSIC_STREAM_WAIT Seconds to pause before mpv opens a resolved
+                        stream (default: automatic). See `help playback`.
+    YTMUSIC_NO_PREFETCH Set to 1 to stop resolving upcoming tracks early.
+    YTMUSIC_ALBUM_FILL  Default for --album-fill (ask, playlist, loose,
+                        search, versions, none). See `help download`.
+    MPV_YTDL_COOKIES    Login yt-dlp may use inside mpv (age-restricted
+                        tracks): a browser, a saved profile or a cookie
+                        file. See `help cookies`.
+    MPV_AUDIO_DEVICE    Force a specific mpv audio device.
+    ACOUSTID_API_KEY    AcoustID key. If unset, the tool reads the file
+                        named by $YT_ACOUSTID_KEY_FILE (default:
+                        Documents/Programming/Text Files/
+                        metadata_AcoustID_APIKey.txt in your home).
+    YTMUSIC_DEBUG       Show tracebacks and extra diagnostics.
+    YTMUSIC_TRACE       Set to 1 to print each decision a run takes as
+                        "[trace] function: decision". Safe to share: no
+                        paths, links, titles or login data.
+    YTMUSIC_NO_COOKIE_FALLBACK
+                        Set to 1 so `download` never offers to retry a
+                        403 or sign-in error (age check, bot check ...)
+                        with your Firefox cookies (default: it asks).
+    YT_TRACKER_STATE    Where the call-budget file lives (see `help tracker`).
+    YTMUSIC_YTDLP_USER_CONFIG
+                        Set to 1 to let yt-dlp read your yt-dlp config
+                        and plugins (default: ignored). See `help security`.
+    YTMUSIC_MPV_NO_CONFIG
+                        Set to 1 to start mpv without your mpv.conf and
+                        scripts.
+    YTMUSIC_STRICT      1 = both protections on, 0 = both off.
+
+CACHES
+    The last-search cache expires after 14 days. A stale cache is
+    ignored, and `--from-cache` / `--use-last` fall back to a fresh
+    search with a one-line note. The `resolved-*` launcher cache
+    (mpv's yt-dlp) keeps its own 2-hour TTL, because YouTube stream
+    URLs go stale in hours.
+
+SECURITY NOTES
+    - yt-dlp is invoked with "ignoreconfig": True, so a user config
+      file cannot smuggle --exec or other dangerous flags in.
+    - Downloads require yt-dlp >= 2026.06.09 (fixes --exec,
+      --netrc-cmd, and file-write CVEs).
+    - URLs containing newlines are rejected before reaching mpv.
+    - When mpv starts, a version below 0.42.0 is reported (CVE-2026-123095).
+    - Queue/index files are re-validated on load.
+    - yt-dlp ignores your yt-dlp config and plugins unless you allow
+      them, and your browser login is used only when you say yes.
+      See `{prog} help security`.
+
+VERIFICATION
+    Set ACOUSTID_API_KEY or point YT_ACOUSTID_KEY_FILE at a file
+    containing the key. Get one at https://acoustid.org/api-key.
+    The key file must be a regular file you own, inside your home
+    folder or your private runtime folder (`echo $XDG_RUNTIME_DIR`),
+    and not a symlink; it is made 0600. A key file in /tmp is ignored.
+""",
+    "commands": """\
+COMMAND REFERENCE   (global options go BEFORE the command)
+
+GLOBAL OPTIONS
+    --json            structured output where supported
+    --auth FILE       ytmusicapi browser auth file (needed for uploads)
+    --no-tracker      skip the local call-budget check
+    --outdir DIR      library root (default ~/Music/YTMusic)
+    --version         print the version
+
+READ-ONLY
+    {prog} search QUERY... [--kind KIND] [--limit N]
+    {prog} suggest QUERY...             autocomplete suggestions
+    {prog} song|album|artist|playlist|lyrics|related ID_OR_URL
+    {prog} charts [--country US]        ZZ = worldwide
+
+PLAY
+    {prog} play QUERY [--kind K] [--index N] [--video]
+               [--use-last | --refresh | --from-cache]
+               [--skip-current] [--pause-at-start] [--no-keep-alive]
+               [--cookies SOURCE]
+    {prog} skip [--status | --quit]
+    {prog} pause [--on | --off | --status]
+
+QUEUE
+    {prog} queue add TARGET [--kind song|album|playlist] [--index N]
+                            [--limit N] [--use-last | --refresh | --from-cache]
+                            [--album-fill ask|playlist|loose|search|versions|none]
+    {prog} queue list|show [--watch]
+    {prog} queue remove N | clear [--all]
+    {prog} queue play|sync [--start N] [--no-clear] [--video]
+                           [--no-keep-alive]
+                           [--cookies SOURCE]
+
+DOWNLOAD
+    {prog} download TARGET [--kind song|album|playlist] [--index N]
+               [--format m4a|opus|mp3|best] [--parallel N] [--video]
+               [--limit N] [--skip-existing | --no-skip-existing] [--yes]
+               [--wait] [-q | --quiet] [--cookies SOURCE]
+               [--use-last | --refresh | --from-cache]
+               [--album-fill ask|playlist|loose|search|versions|none]
+    {prog} download --status     the background downloader, its waiting
+                                 questions and the latest reports
+    {prog} download --stop       end the background downloader
+
+COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
+    {prog} cookies [status]                  folder, profiles, defaults
+    {prog} cookies import FILE [--name NAME] [--force]
+                              [--for download|mpv|both]
+    {prog} cookies use SOURCE [--for download|mpv|both]
+    {prog} cookies choose [--for download|mpv|both]
+    {prog} cookies folder [PATH | default]
+    {prog} cookies remove NAME [--yes]
+    {prog} cookies login                     sign in with a browser
+    {prog} cookies logout NAME | --all [--yes]
+
+WHAT THE OPTIONS MEAN
+    --kind            what to look for. search/play: songs, videos,
+                      albums, artists, playlists ... ; queue add and
+                      download: song, album or playlist.
+    --index N         use the Nth search result (1 = the first).
+    --limit N         how many results to fetch, or playlist tracks to take.
+    --use-last        reuse the results of your last `search`.
+    --from-cache      same, and --index must refer to that saved list.
+    --refresh         ignore the saved list and search again.
+    --video           show the picture too (default is audio only).
+    --keep-alive      leave mpv running in the background (the default).
+    --no-keep-alive   stay in the foreground until playback ends.
+    --cookies SOURCE  a browser, a saved profile, a cookie file, or none,
+                      for this run only. See `help cookies`.
+    --cookies-from-browser BROWSER
+                      let yt-dlp use that browser's YouTube login.
+    --album-fill MODE how to fill album tracks YouTube gave no ID for.
+    --skip-existing   (download, the default) ask what to do with a track
+                      that is already in the library.
+    --no-skip-existing  (download) download it again and replace it.
+    --yes             (download) never ask and never park a question; see
+                      `help download`. (cookies remove) delete without asking.
+    --wait            (download) download in this terminal and wait.
+    --status          (download) show the background downloader and answer
+                      its waiting questions.
+    --stop            (download) end the background downloader.
+    --parallel N      (download --wait) downloads at once in this terminal.
+    -q, --quiet       (download --wait) hide the [i/N] progress lines.
+    --name NAME       (cookies import) the profile name to save it under.
+    --force           (cookies import) replace a profile with that name.
+    --for WHERE       (cookies import/use/choose) download, mpv or both.
+
+More detail: `{prog} help playback`, `help queue`, `help download`,
+`help security`.
+""",
+    "playback": """\
+PLAYBACK
+
+START
+    {prog} play QUERY [--index N]
+    {prog} queue play [--start N]
+
+    `play` APPENDS the track to the kept-alive session's playlist. If
+    something is already playing, the new track plays after it and the
+    tool prints "Another track is playing, so this one is queued after
+    it"; use `skip` to jump ahead, or `queue play` to replace the
+    playlist with the stored queue. `play` does not touch the stored
+    queue.
+
+    `play` checks the track it added, not just "is mpv making sound".
+    If that track fails, only that track is retried; the rest of mpv's
+    playlist is left alone.
+
+    If the current mpv is frozen (a ping times out), `play` replaces
+    it with a fresh one and then appends, so it never hangs for 25 s
+    against a wedged player. The stored queue is NOT modified.
+
+    --skip-current means "advance past the track that was playing
+    when I ran the command." If nothing was playing, it does nothing
+    and a note on stderr explains why.
+
+CONTROL
+    {prog} skip                       next track
+    {prog} skip --status              is a session running?
+    {prog} skip --quit                stop and close
+    {prog} pause / --on / --off / --status
+
+    These are top-level commands. There is no `queue skip` or
+    `queue pause`; the queue commands only edit the stored list.
+
+STALE OR FROZEN SESSION
+    `queue play` tests the saved mpv session before using it. If mpv
+    has died or stopped answering, it starts a fresh one and tells you.
+    To force a restart yourself: `{prog} skip --quit`, then
+    `{prog} queue play`.
+
+PLAYBACK-START VERIFICATION
+    After starting mpv, `play` and `queue play` poll mpv's audio-params
+    to confirm that sound is actually flowing. If it isn't, the tool
+    waits 5 seconds and retries, up to 3 times, before reporting
+    failure with a diagnostic block on stderr (mpv state, yt-dlp's
+    error, and what to try next). A frozen mpv is also replaced once
+    before the retry loop, so a wedged player cannot silently hang
+    the command.
+
+CACHED SEARCHES
+    Add --from-cache to `play`/`download`/`queue add` so --index
+    refers to the exact list a prior `search` produced. Without it, a
+    stored list is reused only if query and kind match; add --refresh
+    to force a fresh search.
+
+    The cache expires after 14 days. A stale cache is ignored, and
+    `--from-cache` / `--use-last` fall back to a fresh search when a
+    query is available; with no query, they report that the cache has
+    expired and ask you to run `search ...` first.
+
+BLOCKING MODE
+    Add --no-keep-alive to run mpv in the foreground. Works for both
+    `play` and `queue play`; Ctrl-C stops playback. The blocking
+    session is a private mpv: it never reuses, replaces, or shuts
+    down the kept-alive one.
+
+AUDIO DEVICE
+    If mpv plays but you hear nothing:
+
+        mpv --audio-device=help
+
+    Then export the one you want:
+
+        export MPV_AUDIO_DEVICE="pipewire/alsa_output.pci-...analog-stereo"
+
+AGE-RESTRICTED / EXPLICIT TRACKS
+    If tracks from an album (explicit ones especially) never start while
+    others play fine, YouTube wants a signed-in session. When playback
+    fails the tool asks yt-dlp why and prints "yt-dlp says: ...". Fix:
+
+        {prog} skip --quit
+        {prog} queue play --cookies firefox
+
+    or save a default with `{prog} cookies choose` (see `help cookies`).
+    Browsers that also work: brave, chrome, chromium, edge, opera, vivaldi.
+    Be logged in to YouTube in that browser.
+
+403 ERRORS FROM GOOGLEVIDEO
+    "[ffmpeg] https: HTTP error 403 Forbidden" means YouTube's CDN
+    is refusing the stream link. Two settings matter, and both are read
+    only when mpv STARTS, so run `{prog} skip --quit` before changing them:
+
+    1. Timing. YouTube refuses a link opened right after it was issued,
+       so the tool pauses first (as long as yt-dlp says, else 5 s). To
+       force a longer pause:
+
+        export YTMUSIC_STREAM_WAIT=10
+
+       Upcoming tracks are resolved in the background while the current
+       one plays, so this pause is normally only felt on the first track
+       (YTMUSIC_NO_PREFETCH=1 turns that off).
+
+    2. Client. The tool asks for the android client. To force others, or
+       to let yt-dlp choose for itself:
+
+        export MPV_YTDL_OPTIONS="extractor-args=youtube:player_client=ios,web"
+        export MPV_YTDL_OPTIONS=none
+
+    Known values: android, android_vr, ios, mweb, tv, tv_embedded,
+    web, web_embedded, web_safari.
+
+YT-DLP CONFIG, PLUGINS AND MPV SETTINGS
+    yt-dlp does not read your yt-dlp config file or plugins when this
+    tool runs it. If playback needs one of them (a proxy, a token
+    plugin), allow them again, then restart mpv:
+
+        export YTMUSIC_YTDLP_USER_CONFIG=1
+        {prog} skip --quit
+
+    mpv still reads your mpv.conf and scripts. To leave them out too:
+
+        export YTMUSIC_MPV_NO_CONFIG=1
+
+    See `{prog} help security` for the reasons.
+
+QUOTING
+    Wrap the whole query in double quotes whenever it contains an
+    apostrophe, dollar sign, backtick, exclamation point, or ampersand.
+""",
+    "download": """\
+download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
+
+    {prog} download TARGET [--kind song|album|playlist] [--format m4a]
+    {prog} download --status          threads, waiting questions, reports
+    {prog} download --stop            end the background downloader
+    {prog} download TARGET --wait     download here instead and wait
+
+    TARGET is a search phrase, an ID, or a URL. Files are saved as
+    <library>/<Artist>/<Album>/<title> [<id>].<ext>.
+
+BACKGROUND DOWNLOADS
+    `download` hands its tracks to a small background downloader (it is
+    started by your first download and ends after 10 idle minutes) and
+    returns at once. Every track is its own queue entry:
+      - download thread 1 takes a track if it is idle, else thread 2,
+        else the track goes to the end of the shorter queue; with equal
+        queues it is held until one gets shorter. The tracks of one
+        album can download on both threads at once.
+      - download thread 3 holds the tracks that need YOUR answer. The
+        other threads park such a track there and go on with the next.
+    A track is parked when it is already in your library (replace,
+    re-tag or skip?), when YouTube wants a sign-in (retry with your
+    Firefox login?), or when AcoustID names different tags (keep
+    YouTube's or use AcoustID's?). Nothing is decided for you.
+    While a question waits, the next command you run prints a one-line
+    banner, and one desktop notification is sent if a desktop is
+    available. Run `{prog} download --status` to see the threads, the
+    waiting questions and the latest reports; in a terminal it asks the
+    questions, and thread 3 carries out the answers (answered questions
+    first, unanswered ones are skipped). Unanswered questions are
+    dropped after 6 hours.
+    After each answer you are asked whether to use it for EVERY question
+    with the same problem (already in the library; AcoustID tags; a
+    sign-in error of the same kind), now and later in this session.
+    Thread 3 then answers those itself. If such a saved answer does not
+    work for a track (a different problem comes up, or it fails), that
+    track goes back to the end of the queue and waits for your own answer:
+    saved answers are not tried on it again.
+    `--status` is kept short: the last 3 jobs, one line each, and each
+    kind of failure once, with a count (`{prog} --json download --status`
+    shows everything). In a terminal it then asks the waiting questions
+    one after another, checking before each one, so questions that come
+    up while you answer are asked too and those your saved answer covers
+    are skipped. The album length check is shown only when tracks are
+    missing.
+    --yes never asks and never parks: existing tracks are skipped, YouTube's
+    tags are kept, and no browser login is used. --wait downloads in this
+    terminal with the old prompts and the [i/N] progress lines.
+    If an album has missing tracks and no menu could ask how to fill them
+    (no terminal, or --yes), the next command prints a banner once;
+    rerun with --album-fill (see below). Playlists have no such step.
+    With YTMUSIC_TRACE=1 the downloader's trace goes to
+    <runtime>/ytmusic-cli/downloader.trace.
+
+ALBUMS AND PARTIAL TRACK LISTS
+    ytmusicapi sometimes returns an album's track rows without a
+    videoId. The tool then backfills those rows from the album's own
+    audio playlist, fetched once: a row is filled only when the match
+    is unambiguous (same title and, when the playlist row carries one,
+    the same track number; otherwise a title that matches exactly one
+    playlist row). Ambiguous matches are skipped, not guessed. When
+    fewer tracks resolve than the album's trackCount, `download --kind
+    album` and `queue add --kind album` print
+        album '<title>' resolved N of M tracks; the rest have no video ID from YouTube Music
+    on stderr, followed by a line saying why (for example, the album
+    has no playlist, or its playlist could not be fetched).
+
+    YOU then choose how to fill the gaps (--album-fill, or a menu when
+    run in a terminal):
+        playlist  use the album's own playlist as the whole track list
+        loose     fill just the gaps from that playlist (similar titles,
+                  then same position), with a preview before anything
+                  is changed
+        search    search YouTube Music for each missing track
+        versions  fill the gaps from another release of the album
+                  (clean / explicit / deluxe), matched by title
+        none      keep only the tracks that resolved
+    Outside a terminal, and with `download --yes`, the default is
+    `none` plus a hint; set YTMUSIC_ALBUM_FILL=playlist (for example)
+    to change it.
+    With YTMUSIC_DEBUG=1, `--album-fill search` prints, for each
+    candidate result, the artist and title checks that were applied
+    and whether the result was accepted.
+    When YouTube marks some rows "unavailable" to the signed-out
+    request, one line on stderr recommends `--auth` and
+    `--album-fill playlist`.
+    A track filled in by `--album-fill` is tagged with the album's own
+    track number for that position, not with the number it had on the
+    playlist row it was matched against.
+
+TAGGING
+    Titles keep their original punctuation in the file's tags. The
+    filename uses a sanitized form. Tags are written with ffmpeg.
+    `--retag` (in the "already downloaded" prompt) rewrites the file's
+    tags in place using the true metadata from ytmusicapi, not the
+    filesystem-sanitized names, so a misclassified artist does not
+    become literal "Unknown Artist" in the file.
+
+ALREADY DOWNLOADED
+    A track already in the library asks: replace / re-tag only / skip.
+    In the background that question is parked on thread 3 (see above);
+    with --wait it is asked right away. --yes never asks: existing
+    tracks are skipped and AcoustID mismatches keep YouTube's tags.
+    --no-skip-existing re-downloads without asking and replaces the old
+    file once the new one arrives. Piped (non-interactive) input answers
+    "skip" with --wait. Five invalid answers in a row cancel a prompt
+    with a one-line note.
+
+SIDECAR
+    Set ACOUSTID_API_KEY (or place the key in $YT_ACOUSTID_KEY_FILE;
+    default Documents/Programming/Text Files/metadata_AcoustID_APIKey.txt
+    under your home) to fingerprint the written file and compare
+    artist, album, and title (case-insensitively). Mismatches ask for a
+    choice (parked on thread 3 in the background; asked at once with
+    --wait).
+
+CACHED SEARCHES
+    `download QUERY --index N` re-searches by default. Add
+    --from-cache to make the index refer to a prior `search` list.
+    The cache expires after 14 days; a stale cache is ignored and the
+    tool re-searches with a one-line note (or, with no query, asks
+    you to run `search ...` first).
+
+COOKIES
+    No login is used unless you choose one: `cookies choose` saves a
+    default for download and/or mpv, and --cookies SOURCE picks one
+    for a single run. Full guide: `help cookies`.
+    If YouTube refuses a download (403) or asks for a sign-in (age
+    check, bot check, members- or Premium-only, private video), the
+    tool asks whether to retry with your Firefox cookies. In the
+    background the question is parked on thread 3: retry for that track,
+    or no. With --wait: yes for this track, yes for the rest of this
+    run, or no. With --yes the answer is no. YTMUSIC_NO_COOKIE_FALLBACK=1
+    turns the question off.
+
+SECURITY
+    Downloads require yt-dlp >= 2026.06.09. Older versions have
+    known command-injection and file-write CVEs and are refused.
+
+    yt-dlp is invoked with "ignoreconfig": True, so any user
+    config file (~/.config/yt-dlp/config) is ignored. This prevents
+    a config-level --exec from being exploited by malicious titles.
+""",
+    "queue": """\
+queue - persistent editable queue backed by mpv's playlist
+
+    {prog} queue add TARGET [--kind song|album|playlist]
+    {prog} queue list [--watch]     numbered; '>' marks the playing track
+    {prog} queue remove N           also removes it from a running mpv
+    {prog} queue clear              no prompt; keeps the current track, in
+                                    the stored queue AND in mpv's playlist
+    {prog} queue clear --all        no prompt; removes everything and stops mpv
+    {prog} queue play [--start N]   refreshes the mpv session; syncs playlist
+    {prog} queue sync               alias for queue play (same options)
+
+    Queue state lives in <library>/.yt-queue.json (default
+    ~/Music/YTMusic). It persists across invocations and survives mpv
+    dying. Downloaded tracks are played from disk; if a downloaded file
+    is later deleted the entry falls back to streaming.
+
+    --start N        begin at entry N (1-based); earlier entries stay
+                     in the playlist.
+    --no-clear       append to a running playlist instead of replacing.
+    --no-keep-alive  block until the queue finishes, then close mpv.
+
+--watch (queue list)
+    Prints the queue, then subscribes to mpv's `playlist-pos` and
+    `playlist-count` properties. Whenever they change, the queue is
+    reprinted with the playing track marked '>'. Ctrl-C stops.
+    If no mpv session is running, the queue is printed once and the
+    command exits.
+
+ALBUMS AND PARTIAL TRACK LISTS
+    `queue add --kind album` uses the same backfill described in
+    `help download`, prints the same "resolved N of M tracks" line when
+    tracks are missing, and offers the same --album-fill choices.
+
+WHAT `queue clear` DOES IN EACH SITUATION
+    A track is playing or paused   that one track is kept, as entry 1;
+                                   everything else is removed.
+    Nothing is playing (mpv idle)  everything is removed and mpv's
+                                   leftover playlist is reset.
+    No mpv session at all          everything is removed.
+    You passed --all               everything is removed and mpv is
+                                   stopped, whatever it was doing.
+
+"AN OLD TRACK PLAYS BEFORE MY ALBUM"
+    Plain `queue clear` kept the track that was playing, so it is
+    still entry 1, and `queue play` starts at entry 1. Check with
+    `{prog} queue list`, then pick one:
+
+        {prog} queue clear --all      start over with an empty queue
+        {prog} queue remove 1         drop just the leftover track
+        {prog} queue play --start 2   keep it, but begin after it
+
+SKIP AND PAUSE
+    They are top-level commands (`{prog} skip`, `{prog} pause`), not
+    queue subcommands.
+""",
+    "options": """\
+GLOBAL OPTIONS (give them before the command, e.g. `{prog} --json search ...`;
+most commands also accept --json/--auth after the command name)
+
+    --json              Output structured JSON
+    --auth FILE         ytmusicapi browser auth file (a regular file you
+                        own, inside your home folder or your private
+                        runtime folder, not in /tmp, not a symlink; its
+                        permissions are made 0600)
+    --no-tracker        Disable the budget tracker
+    --outdir DIR        Local library root (default: ~/Music/YTMusic;
+                        must be at least /home/<you>/<dir> deep)
+    --version           Print the version and exit
+
+See `{prog} help commands` for per-command options.
+""",
+    "tracker": """\
+CALL BUDGET (yt_tracker.py)
+
+The tracker is a LOCAL rate limiter, not a Google quota: it counts the
+API calls made in the last 60 minutes and refuses new ones past a limit,
+so a runaway loop can't get you throttled. It is used automatically when
+yt_tracker.py sits next to this script (or in ./Subprocesses/).
+
+    - searches: 100 per rolling hour (a refusal starts at 95)
+    - everything else: 10,000 units per rolling hour
+    - state is saved in ~/.local/state/yt_tracker/quota.json
+      (override with $YT_TRACKER_STATE)
+
+When a limit is hit the command fails with "call not made"; nothing was
+sent to YouTube. Old calls age out after 60 minutes. Inspect or reset:
+
+    python yt_tracker.py status
+    python yt_tracker.py reset
+    {prog} --no-tracker search ...      skip the check for one command
+
+The tracker stores only the times of your calls. It never sees your
+login and makes no network connections.
+
+"not loading .../yt_tracker.py" means the file or its folder is owned
+by another user, or another account could change it. The tool then
+runs untracked. Fix the permissions, for example:
+
+    chmod go-w yt_tracker.py
+""",
+    "cookies": """\
+COOKIES: SAVED LOGINS, CHOSEN FOR EACH JOB
+
+Some YouTube tracks need a signed-in session (age-restricted ones, for
+example). You can give the tool a login four ways. It never uses one
+unless you choose it.
+
+    a saved login     keyring:youtube       made by `cookies login` (below)
+    a browser name    firefox, chrome ...   yt-dlp reads that browser
+    a saved profile   work                  a cookies.txt you imported
+    a file path       ~/Downloads/x.txt     any Netscape cookies.txt
+
+SIGN IN WITH A BROWSER (easiest)
+    {prog} cookies login
+
+    You choose an installed browser. Firefox is recommended; Google
+    Chrome is NOT recommended for privacy and security. A NEW, EMPTY
+    browser profile opens at the Google sign-in page (your normal
+    browser is not touched). Sign in with an account made just for this
+    tool (a throwaway), wait until YouTube Music shows your account
+    picture, then close the window. The tool reads the YouTube/Google
+    cookies and deletes that profile. Then you choose:
+      [1] use once   for your next download or play command; nothing kept
+      [2] save       encrypted with a password you choose (gpg, AES-256),
+                     stored in your desktop keyring, and made the default
+                     for downloads and playback
+      [3] clear      delete EVERY login this tool keeps, sign in again,
+                     then choose [1] or [2]
+    A download or play command with no login asks, in a terminal,
+    whether to sign in. Answer [3] there to turn that question off.
+
+    A SAVED LOGIN asks its password EVERY time it is used; the password
+    is never stored. Without it the saved login cannot be read: not by
+    you, another program, or an administrator (root) account. (Someone
+    with root access can still watch what you type, so only trusted
+    people should have admin rights on this computer.) An opened login
+    lives only in your in-memory runtime folder and is deleted when its
+    command (or its background download) is done.
+    Needs gpg (part of Ubuntu) and secret-tool:
+        sudo apt install libsecret-tools
+
+        {prog} cookies status                what is used where
+        {prog} cookies use keyring:NAME      use a saved login (add --for)
+        {prog} cookies use none --for both   stop using any login
+        {prog} cookies logout NAME           delete one saved login
+        {prog} cookies logout --all          delete every login of this tool
+
+WHERE A COOKIE FILE MAY BE
+    Inside your home folder (e.g. ~/Downloads), or inside your private
+    runtime folder: run `echo $XDG_RUNTIME_DIR` to see it (usually
+    /run/user/1000). That folder is in memory, only you can open it, and
+    it is emptied when you log out: a good place for a short-lived export.
+    The shared /tmp folder is refused. If your browser saved the export
+    to /tmp, move it first:
+        mv /tmp/cookies.txt ~/Downloads/
+
+STEP 1  Export cookies.txt
+    While signed in to YouTube, export your cookies with a "Netscape
+    cookies.txt" export from a cookie extension. The file must hold
+    YouTube or Google cookies.
+
+STEP 2  Import it
+    {prog} cookies import ~/Downloads/cookies.txt --name work --for both
+
+    The file is copied into your cookie folder with permissions 0600.
+    Your original file is not deleted. Delete it yourself when done.
+
+STEP 3  Choose a default for each job
+    {prog} cookies choose                   numbered menu
+    {prog} cookies use work --for download
+    {prog} cookies use none --for mpv
+
+    download  the login used by `download`
+    mpv       the login used by `play` and by `queue play` / `queue sync`
+
+ONE RUN ONLY
+    {prog} download QUERY --cookies work
+    {prog} queue play --cookies firefox
+    {prog} play QUERY --cookies none        ignore the saved default
+
+    --cookies-from-browser still works for browsers.
+
+THE COOKIE FOLDER
+    {prog} cookies status                   folder, profiles, defaults
+    {prog} cookies folder ~/Private/yt      use another folder
+    {prog} cookies folder default           back to ~/.config/ytmusic-cli/cookies
+    {prog} cookies remove work              delete a profile (asks first)
+
+    The folder must be inside your home folder, owned by you, and not
+    writable by other accounts. (Unlike a single file, the folder cannot
+    be in the runtime folder: saved profiles would vanish at logout.)
+    Profiles in an old folder are not moved.
+
+WHAT HAPPENS TO THE COOKIES
+    - Each download works on a private copy of the file, deleted when
+      the download ends. yt-dlp may save new cookies into that copy;
+      your saved profile is never rewritten that way.
+    - Each mpv works on its own private copy, kept in that mpv's private
+      folder (0700) and deleted with it when the mpv closes.
+    - Before every use the file is checked again: inside your home or
+      private runtime folder, a regular file, not a symlink, owned by
+      you, at most 1 MB.
+    - Cookie names and values are never printed.
+""",
+    "security": """\
+SECURITY AND YOUR LOGIN
+
+WHAT COUNTS AS A LOGIN HERE
+    --auth FILE              a ytmusicapi browser-auth file. It holds your
+                             Google session cookies in plain text.
+    --cookies-from-browser   lets yt-dlp read a browser's YouTube cookies.
+    MPV_YTDL_COOKIES         the same, for yt-dlp inside mpv.
+    saved cookie files       a cookies.txt you imported or chose (see
+                             `help cookies`), used one run at a time.
+
+WHAT THE TOOL DOES TO PROTECT THEM
+    - The auth file, the AcoustID key file and every cookie file must
+      be regular files that you own, inside your home folder or your
+      private runtime folder (`echo $XDG_RUNTIME_DIR`, usually
+      /run/user/<uid>: in memory, only you can open it, emptied at
+      logout). The shared /tmp folder is refused: every account can
+      write there, and files saved there are often readable by all.
+      Each file is made 0600 (only you can read it). A refused file is
+      not touched.
+    - The auth file's contents are never printed, logged, or handed to
+      mpv or yt-dlp. They are sent to YouTube Music over HTTPS only.
+    - Saved cookie files live in a cookie folder inside your home folder
+      that only you can change (the default one is 0700), and each file
+      is 0600. Cookie values are never printed or logged. Each file is
+      checked before every use. yt-dlp and mpv only get a private copy,
+      deleted when they finish, so yt-dlp cannot rewrite the file you
+      saved.
+    - Your browser login is never used unless you allow it. After a
+      403 or a sign-in error (age check, bot check, members- or
+      Premium-only, private video), `download` asks:
+          [1] Yes, for this track
+          [2] Yes, for the rest of this run
+          [3] No
+      "Yes, for the rest of this run" covers all of those errors.
+      The login is the Google account signed in to YouTube in the
+      Firefox profile you used last.
+      Without a terminal, or with --yes, the answer is No.
+      YTMUSIC_NO_COOKIE_FALLBACK=1 turns the question off.
+    - yt-dlp does not read your yt-dlp config file or plugins. Both
+      can run code as you. YTMUSIC_YTDLP_USER_CONFIG=1 allows them.
+    - A yt-dlp or mpv config folder that another account can change is
+      never read. A warning names the path.
+    - YTMUSIC_MPV_NO_CONFIG=1 starts mpv without your mpv.conf and
+      scripts. YTMUSIC_STRICT=1 turns on every protection at once.
+    - mpv is controlled through a socket in a private folder; the tool
+      checks who owns it before connecting.
+    - yt_tracker.py and the AcoustID key file are refused when another
+      account owns them or could change them.
+
+WHAT NO TOOL CAN PROTECT
+    - A program already running as you can read the auth file and can
+      change this tool. Keep the auth file out of synced folders,
+      backups you do not control, and git repositories.
+    - Saved cookie files are as sensitive as the auth file: anyone who
+      has one can sign in as you. Keep them out of synced folders.
+    - The Python packages in your virtual environment (ytmusicapi,
+      yt-dlp ...) run with your full access. Install them from PyPI by
+      their exact names and keep them updated.
+    - Google sees every request. With --auth or browser cookies the
+      activity is tied to your account, and using account cookies in
+      an unofficial client can put that account at risk. A second
+      account limits the damage.
+    - AcoustID receives a fingerprint of each downloaded track and
+      your IP address when a key is set.
+
+QUICK SETTINGS
+    Most protective:      export YTMUSIC_STRICT=1
+    Never ask to use your Firefox login:
+                          export YTMUSIC_NO_COOKIE_FALLBACK=1
+    Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
+""",
+    "troubleshooting": """\
+TROUBLESHOOTING
+
+"mpv is not playing audio"     see `help playback` (403 errors, audio device).
+                               The tool retries the verification every 5 s
+                               (3 tries) before failing, with a diagnostic
+                               block printed to stderr.
+"Budget ... call not made"     see `help tracker`.
+"yt-dlp ... older than"        pip install -U yt-dlp
+"retag failed"                 is ffmpeg installed?  (sudo apt install ffmpeg)
+No results for a search        try a shorter query; suggestions are printed.
+Stuck/orphaned mpv             `{prog} skip --quit`; stale ones are reaped
+                               automatically on the next command.
+                               `queue play` also replaces a session that
+                               has died or stopped answering.
+An old track plays first       plain `queue clear` keeps the playing track
+                               as entry 1. Run `{prog} queue list`, then
+                               `{prog} queue clear --all` (or `queue remove 1`).
+"invalid choice: 'skip'"       skip/pause are not queue commands: run
+                               `{prog} skip` or `{prog} pause`.
+Queue and player disagree      `{prog} queue play` copies the stored queue
+                               into mpv again.
+--skip-current did nothing     nothing was playing when the command started.
+                               Start playback, then run `play --skip-current`
+                               again.
+Stale cache + no query         `--from-cache` / `--use-last` refuse to run
+                               `search("")`; run `search QUERY` first, or
+                               pass a target to the command.
+"resolved N of M tracks"       YouTube Music gave no video ID for some album
+                               tracks, and the album's own playlist could not
+                               identify them unambiguously. The N that did
+                               resolve are downloaded / queued as usual.
+--album-fill search finds      Run with YTMUSIC_DEBUG=1 to see, for each
+  nothing                       result, why it was rejected (artist check,
+                               title check, album check, or score). If the
+                               album rows are marked "unavailable", the
+                               cause is YouTube, not the checks: try
+                               `--auth FILE` or `--album-fill playlist`.
+Wrong track number on a        The album's own number is used for the
+  track filled by                position; a `--album-fill` replacement
+  --album-fill                   inherits that number, not its own.
+"Another track is playing,     `play` adds to the end of mpv's playlist.
+  so this one is queued"       Run `{prog} skip` to jump to it.
+Playback or a download broke   yt-dlp no longer reads your yt-dlp config or
+  after moving to 12.1.1       plugins. If you rely on one, set
+                               YTMUSIC_YTDLP_USER_CONFIG=1, then run
+                               `{prog} skip --quit` and try again.
+mpv ignores my mpv.conf        YTMUSIC_MPV_NO_CONFIG or YTMUSIC_STRICT is
+                               set, or the tool warned that your mpv folder
+                               can be changed by another account.
+"YOUTUBE REFUSED THE           YouTube needs a login for this track (403,
+  DOWNLOAD (403)", "YOUTUBE    age check, bot check, members- or Premium-
+  WANTS TO CONFIRM YOUR AGE"   only, private). Answer 1 or 2 to retry with
+  and similar headings         your Firefox login, 3 to skip. An age check
+                               only passes if that account is accepted as
+                               an adult. See `help security`.
+"AcoustID key file ignored"    the key file is a symlink, not yours, not a
+                               regular file, or outside your home and runtime
+                               folders (e.g. in /tmp). The message names the
+                               reason.
+"... must be inside your home  a --auth, key or cookie file is in /tmp or
+  folder"                      another shared place. Move it into your home
+                               folder or into $XDG_RUNTIME_DIR.
+"Cannot use the folder ..."    a settings or cache folder is missing, is a
+                               file, or belongs to another user. The message
+                               names the folder.
+Odd behaviour / tracebacks     rerun with YTMUSIC_DEBUG=1.
+A loop / keep-open setting     the tool's own mpv always runs with
+  in mpv.conf is ignored       --keep-open=no --loop-file=no --loop-playlist=no,
+                               because the queue and --no-keep-alive need
+                               tracks to end (_mpv_common_args).
+"... file not found: PATH"     the --auth, key or cookie file is not where
+                               you said. Check the path with `ls -l PATH`.
+Which path did it take?        rerun with YTMUSIC_TRACE=1: each [trace] line
+                               names the function that decided, e.g.
+                               "[trace] MpvSession.refresh: ... reusing it".
+
+FINDING THE CODE BEHIND A MESSAGE
+    Search the program for a few words of the message:
+        grep -n "not playing audio" {prog_file}
+    The top of the file also has a MESSAGE INDEX and a table WHERE THE
+    TOOL KEEPS FILES (library, queue, cookies, mpv's private folder).
+
+WHERE THINGS ARE STORED
+    ~/Music/YTMusic (or --outdir)      tracks, .yt-queue.json, .yt-index.json,
+                                       .yt-last-search.json
+    ~/.config/ytmusic-cli/             cookies.json, cookies/ (saved profiles)
+    $XDG_RUNTIME_DIR/ytmusic-cli/      which mpv is running; download cookie
+                                       copies (deleted after each download)
+    $XDG_RUNTIME_DIR/ytmusic-cli/mpv/ytm-XXXX/  one running mpv: socket, mpv.log, its
+                                       cookie copy (deleted when it closes)
+    ~/.local/state/yt_tracker/         the call budget
+""",
+}
+
+
+def _print_help(topic: Optional[str] = None) -> None:
+    """Print one help topic (default: overview).
+
+    "{prog}" in the text becomes how you run the program ("python 13.0.0.py")
+    and "{prog_file}" just the file name. Called by: main().
+    """
+    key = topic or "overview"
+    text = HELP_TOPICS.get(key, HELP_TOPICS["overview"])
+    print(text.replace("{prog_file}", Path(sys.argv[0]).name or "ytmusic_cli.py")
+          .replace("{prog}", PROG))
+    if key == "overview":
+        print("TOPICS:  " + ", ".join(HELP_TOPICS))
