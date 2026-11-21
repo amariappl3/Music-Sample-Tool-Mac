@@ -598,8 +598,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure:
-            with contextlib.suppress(Exception):
+            try:
                 reconfigure(encoding="utf-8", errors="replace")
+            except Exception as exc:  # noqa: BLE001 - output then keeps the terminal's own encoding; traced, not hidden
+                _trace("main", f"switching output to UTF-8 failed: {type(exc).__name__}")
     # getattr(args, "x", default) is used because not every command defines
     # every option.
     debug = bool(os.environ.get("YTMUSIC_DEBUG"))
@@ -861,14 +863,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     # Output was piped into a program that stopped reading (e.g. `| head`).
     # Not an error: point stdout at nothing so Python exits quietly.
     except BrokenPipeError:
-        with contextlib.suppress(Exception):
+        try:
             sys.stdout.flush()
-        with contextlib.suppress(Exception):
+        except Exception as exc:  # noqa: BLE001 - the reader of the output went away; traced, not hidden
+            _trace("main", f"flushing output failed: {type(exc).__name__}")
+        try:
             devnull_fd = os.open(os.devnull, os.O_WRONLY)
             try:
                 os.dup2(devnull_fd, sys.stdout.fileno())
             finally:
                 os.close(devnull_fd)
+        except Exception as exc:  # noqa: BLE001 - the reader of the output went away; traced, not hidden
+            _trace("main", f"redirecting output to /dev/null failed: {type(exc).__name__}")
         return 0
     except Exception as exc:
         if debug:

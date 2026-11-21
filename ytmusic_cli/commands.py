@@ -944,8 +944,10 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
                     if playing:
                         _block_until_idle(session)
                 finally:
-                    with contextlib.suppress(Exception):
+                    try:
                         session.quit()
+                    except Exception as exc:  # noqa: BLE001 - mpv may already be gone; it is closed next; traced, not hidden
+                        _trace("_cmd_queue", f"quit of the temporary mpv failed: {type(exc).__name__}")
                     session.close()
                     pid = getattr(session, "_pid", None)
                     if pid is not None:

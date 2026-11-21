@@ -458,9 +458,11 @@ class MpvSession:
             session._pid = proc.pid
         except BaseException:
             if proc is not None and proc.poll() is None:
-                with contextlib.suppress(Exception):
+                try:
                     proc.kill()
                     proc.wait(timeout=1.0)
+                except Exception as exc:  # noqa: BLE001 - its folder is removed next; traced, not hidden
+                    _trace("_open_persistent_now", f"stopping an mpv that failed to start failed: {type(exc).__name__}")
             shutil.rmtree(sock_dir, ignore_errors=True)
             raise
         if not foreground:
@@ -1027,8 +1029,10 @@ def play_with_mpv(url: str, audio_only: bool = True) -> None:
         print("\nCancelled.", file=sys.stderr)
         raise
     finally:
-        with contextlib.suppress(Exception):
+        try:
             session.quit()
+        except Exception as exc:  # noqa: BLE001 - mpv may already be gone; it is closed next; traced, not hidden
+            _trace("play_with_mpv", f"quit of mpv failed: {type(exc).__name__}")
         session.close()
         if proc_pid is not None:
             gone = _wait_for_process_exit(proc_pid, timeout=2.0)

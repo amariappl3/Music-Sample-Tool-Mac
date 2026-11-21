@@ -610,6 +610,12 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+    - FIX  Errors that cleanup code ignores on purpose (mpv
+           already gone, a closed connection, a closed output
+           pipe) now leave a trace line with YTMUSIC_TRACE=1
+           instead of vanishing: 10 places in cli, commands,
+           hardening and playback. The one left is inside _trace
+           itself.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,

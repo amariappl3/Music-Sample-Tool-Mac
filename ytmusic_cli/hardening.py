@@ -912,16 +912,22 @@ def _reset_requests_session(session: Any) -> bool:
     for adapter in adapters.values():
         poolmanager = getattr(adapter, "poolmanager", None)
         if poolmanager is not None:
-            with contextlib.suppress(Exception):
+            try:
                 poolmanager.clear()
+            except Exception as exc:  # noqa: BLE001 - a fresh session is made anyway; traced, not hidden
+                _trace("_reset_requests_session", f"clearing the connection pool failed: {type(exc).__name__}")
         close = getattr(adapter, "close", None)
         if callable(close):
-            with contextlib.suppress(Exception):
+            try:
                 close()
+            except Exception as exc:  # noqa: BLE001 - a fresh session is made anyway; traced, not hidden
+                _trace("_reset_requests_session", f"closing an adapter failed: {type(exc).__name__}")
     close_session = getattr(session, "close", None)
     if callable(close_session):
-        with contextlib.suppress(Exception):
+        try:
             close_session()
+        except Exception as exc:  # noqa: BLE001 - a fresh session is made anyway; traced, not hidden
+            _trace("_reset_requests_session", f"closing the session failed: {type(exc).__name__}")
     return True
 
 
