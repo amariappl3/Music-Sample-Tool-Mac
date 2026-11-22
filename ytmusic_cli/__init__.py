@@ -332,7 +332,7 @@ FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
-        [trace] _cmd_queue: replacing mpv's playlist with the queue
+        [trace] queue_start: replacing mpv's playlist with the queue
     The word after [trace] is the function to read in this file. Trace
     lines go to stderr and change nothing else. They never contain a path,
     a link, an ID, a title, a profile name or a cookie value; _trace()

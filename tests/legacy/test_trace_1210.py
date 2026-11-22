@@ -75,7 +75,7 @@ def scenario(trace):
 
         def boom():
             raise ConnectionError(f"https://secret.example/x?token={SECRET_TOKEN}")
-        fake = types.SimpleNamespace(_use_tracker=False, _yt=None)
+        fake = types.SimpleNamespace(_use_tracker=False, _yt=None, _yt_tracker=None)
         with contextlib.suppress(m.YTMusicWrapperError):
             m.YouTubeMusic._call(fake, boom, "search.list")
         rep = m.AlbumResolution(title="Secret Album Title", track_count=2, slots=["abcdefghijk", None],
@@ -110,7 +110,7 @@ text_on = scenario(trace=True)
 lines = [ln for ln in text_on.splitlines() if ln.startswith("[trace]")]
 where = sorted({re.match(r"\[trace\] ([^:]+):", ln).group(1) for ln in lines})
 expected = {"main", "_cookie_default", "_validate_private_file", "_run_ytdlp", "YouTubeMusic._call",
-            "_complete_album", "_cmd_queue", "MpvSession.refresh", "MpvSession.open_persistent",
+            "_complete_album", "queue_start", "MpvSession.refresh", "MpvSession.open_persistent",
             "_mpv_cookie_entry", "_ytdlp_isolated", "_mpv_no_config", "guard"}
 check("trace covers the main decision points", expected <= set(where),
       f"missing: {sorted(expected - set(where))}")
