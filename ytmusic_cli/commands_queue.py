@@ -178,6 +178,16 @@ def _watch_queue(args: argparse.Namespace) -> int:
         session.close()
 
 
+def _say_library_fill(report: AlbumResolution, filled: int) -> None:
+    """Say how many album tracks came from your library (_fill_from_library), if any.
+
+    Called by: _album_report().
+    """
+    if filled:
+        get_ui().say(f"  album '{report.title}': {filled} track(s) YouTube Music gave no "
+                     "video ID for are in your library; using your downloaded file(s).")
+
+
 def _report_album_shortfall(report: AlbumResolution) -> None:
     """Print the "resolved N of M tracks" line when tracks are missing.
 
@@ -218,12 +228,78 @@ def _album_login() -> tuple[str, str, Optional[str]]:
     return "", "", None
 
 
+def _artist_matches(wanted: list[str], have: str) -> bool:
+    """True if the downloaded track's artist is one of the album's artists.
+
+    `wanted` are the names YouTube Music gave (the track's, the album's).
+    Names are compared like titles, as whole words: "J. Cole" also matches
+    a download credited "J. Cole, Kendrick Lamar", but "Cole" never
+    matches "Coleman". An empty name matches nothing.
+    Called by: _fill_from_library().
+    """
+    have_norm = f" {_normalize_title_for_match(have)} "
+    for name in wanted:
+        norm = _normalize_title_for_match(name)
+        if norm and f" {norm} " in have_norm:
+            return True
+    return False
+
+
+def _fill_from_library(yt: YouTubeMusic, report: AlbumResolution) -> int:
+    """Fill missing album tracks with files you already downloaded. -> how many (14.1.2)
+
+    YouTube Music sometimes lists a track but gives no video ID for it
+    (Premium-only, or hidden from a signed-out lookup). A file in your
+    library is used when the library's record of it has the same album,
+    the same title, and one of the album's artists (_artist_matches). This
+    needs no network and opens no login, so it runs before any sign-in is
+    offered. Each file is checked with LibraryIndex.lookup (inside your
+    library, still on disk) and used once; with several copies of one
+    title, the newest download wins. Called by: _album_report().
+    """
+    missing = report.missing_slots()
+    if not missing or not report.title:
+        return 0
+    library = LibraryIndex(Path(yt.library_root))
+    candidates = library.album_entries(report.title)
+    if not candidates:
+        return 0
+    used = {vid for vid in report.slots if vid is not None}
+    filled = 0
+    for i in missing:
+        title = report.slot_titles[i] if i < len(report.slot_titles) else ""
+        want_title = _normalize_title_for_match(title)
+        if not want_title:
+            continue
+        artist = report.slot_artists[i] if i < len(report.slot_artists) else ""
+        wanted = [name for name in (artist, report.album_artist) if name]
+        for vid, entry in candidates:
+            if (vid in used or _normalize_title_for_match(entry.get("title")) != want_title
+                    or not _artist_matches(wanted, entry.get("artist") or "")):
+                continue
+            if library.lookup(vid) is None:        # outside the library, or the file is gone
+                continue
+            report.slots[i] = vid
+            used.add(vid)
+            filled += 1
+            break
+    if filled:
+        yt._rebuild_album_rows(report)
+        # Rows YouTube hides that a local file now covers are no longer "hidden".
+        report.unavailable_rows = min(report.unavailable_rows, len(report.missing_slots()))
+    _trace("_fill_from_library", f"'{report.title}': {filled} of {len(missing)} missing track(s) "
+                                 f"from {len(candidates)} library record(s) of this album")
+    return filled
+
+
 def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumResolution]:
     """Look an album up signed out; if YouTube Music hides tracks from that, offer a signed-in lookup.
 
-    Anonymous first: the lookup is signed out, and the "resolved N of M
-    tracks" line is shown (_report_album_shortfall). Only when YouTube Music
-    marks rows unavailable to that signed-out request, a sign-in is saved
+    Anonymous first: the lookup is signed out. Tracks it gives no video ID
+    for are then looked for in your library (_fill_from_library, 14.1.2),
+    and the "resolved N of M tracks" line is shown for what is still
+    missing (_report_album_shortfall). Only when YouTube Music marks rows
+    unavailable to that signed-out request, some are still missing, a sign-in is saved
     (_album_login: your saved login, else your auth file) and a person can
     answer, you are asked whether to look the album up again signed in. A
     saved keyring login asks its password then; its cookies become
@@ -235,8 +311,9 @@ def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumRes
     Called by: _resolve_queue_target(), _collect_download() (commands_download).
     """
     report = yt.resolve_album_report(target)
+    _say_library_fill(report, _fill_from_library(yt, report))
     _report_album_shortfall(report)
-    if not report.unavailable_rows or getattr(yt, "_authed", False):
+    if not report.unavailable_rows or not report.missing_slots() or getattr(yt, "_authed", False):
         return yt, report
     kind, words, value = _album_login()
     ui = get_ui()
@@ -260,6 +337,7 @@ def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumRes
             signed_in = YouTubeMusic(auth=value, use_tracker=yt._use_tracker,
                                      library_root=str(yt.library_root))
         again = signed_in.resolve_album_report(target)
+        from_library = _fill_from_library(signed_in, again)   # compared on equal terms
     except YTMusicWrapperError as exc:
         ui.say(f"  The signed-in lookup failed: {exc} Keeping the signed-out result.", error=True)
         return yt, report
@@ -271,6 +349,7 @@ def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumRes
         return yt, report
     ui.say(f"  Signed in: {len(again.rows)} of {total} tracks resolved "
            f"(signed out: {len(report.rows)}).", error=True)
+    _say_library_fill(again, from_library)
     _report_album_shortfall(again)
     _trace("_album_report", "signed-in lookup found more tracks: using it")
     return signed_in, again

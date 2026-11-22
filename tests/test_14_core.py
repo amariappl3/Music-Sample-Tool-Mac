@@ -20,6 +20,8 @@ What it checks:
      `download --status` in a terminal
  11. every terminal option the window offers reaches the same code as the
      command line, checked the same way (14.1.0)
+ 12. album tracks YouTube Music gives no video ID for are taken from your
+     library when you downloaded them before (14.1.2)
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import ast
@@ -390,6 +392,132 @@ try:
     check("an unknown help topic is refused", False)
 except services.YTMusicWrapperError:
     check("an unknown help topic is refused", True)
+
+print("12. album tracks with no video ID come from your library (14.1.2)")
+import json as _json  # noqa: E402
+from ytmusic_cli.models import AlbumResolution  # noqa: E402
+from ytmusic_cli.storage import LibraryIndex  # noqa: E402
+
+_lib = _home / "lib12"
+_lib.mkdir()
+_outside = _home / "outside12"
+_outside.mkdir()
+_records = {}
+
+
+def _record(vid, title, *, artist="J. Cole", album="4 Your Eyez Only", when=1000, exists=True, where=None):
+    """One download in the test library's index (the file is made unless exists=False)."""
+    path = (where or _lib) / f"{title} [{vid}].m4a"
+    if exists:
+        path.write_text("audio")
+    _records[vid] = {"path": str(path), "artist": artist, "album": album, "title": title,
+                     "downloaded_at": when}
+
+
+_record("LIBTRACK001", "For Whom The Bell Tolls")
+_record("LIBTRACK002", "She's Mine, Pt. 1")                     # punctuation differs
+_record("LIBTRACK003", "Immortal", artist="Nat King Cole")      # another artist
+_record("LIBTRACK004", "Deja Vu", exists=False)                 # file deleted since
+_record("LIBTRACK005", "Change", album="KOD")                   # another album
+_record("LIBTRACK006", "Ville Mentality", where=_outside)       # outside the library
+_record("LIBTRACK007", "Foldin Clothes", artist="J. Cole, Kendrick Lamar", when=1000)
+_record("LIBTRACK008", "foldin clothes", when=2000)             # the same title, newer
+_record("LIBTRACK009", "4 Your Eyez Only", artist="Coleman")    # "Cole" is not a whole word
+(_lib / ".yt-index.json").write_text(_json.dumps(_records))
+_TITLES = ["For Whom The Bell Tolls", "Immortal", "Deja Vu", "Ville Mentality", "She's Mine Pt. 1",
+           "Change", "Neighbors", "Foldin Clothes", "She's Mine Pt. 2", "4 Your Eyez Only"]
+
+
+def _eyez(album_artist="J. Cole", title="4 Your Eyez Only"):
+    """The album as YouTube Music gives it without Premium: only #7 has a video ID."""
+    rep = AlbumResolution(title=title, track_count=10, unavailable_rows=9, album_artist=album_artist)
+    rep.slot_titles, rep.slot_artists = list(_TITLES), [""] * 10
+    rep.slot_numbers = list(range(1, 11))
+    rep.slots = [None] * 6 + ["NEIGHBORS01"] + [None] * 3
+    return rep
+
+
+class _LibYT:
+    """Just enough of YouTubeMusic: the library folder, rows rebuilt like the real one."""
+    _authed = False
+    library_root = str(_lib)
+
+    def __init__(self, report=None):
+        self.report = report
+
+    def resolve_album_report(self, target):
+        return self.report
+
+    def _rebuild_album_rows(self, report):
+        lib = LibraryIndex(_lib)
+        report.rows = []
+        for i, vid in enumerate(report.slots):
+            if vid is not None:
+                local = lib.lookup(vid)
+                report.rows.append((vid, str(local) if local else f"https://x/{vid}",
+                                    report.slot_titles[i], report.album_artist, report.title))
+
+
+rep = _eyez(title="4 your eyez only!")
+filled = commands_queue._fill_from_library(_LibYT(), rep)
+check("same album (case and punctuation ignored), same title, same artist: filled from the library",
+      rep.slots[0] == "LIBTRACK001" and rep.slots[4] == "LIBTRACK002", str(rep.slots))
+check("... another artist, another album, a deleted file, a file outside the library, and a "
+      "part-word artist ('Coleman') are never used",
+      rep.slots[1] is None and rep.slots[5] is None and rep.slots[2] is None
+      and rep.slots[3] is None and rep.slots[9] is None, str(rep.slots))
+check("... two copies of one title: the newest download is used", rep.slots[7] == "LIBTRACK008",
+      str(rep.slots))
+check("... the rows point at the local files; the hidden count drops to what is still missing",
+      filled == 3 and len(rep.rows) == 4 and all(not r[1].startswith("https") for r in rep.rows
+                                                   if r[0] != "NEIGHBORS01")
+      and rep.unavailable_rows == 6, f"{filled} {rep.rows} {rep.unavailable_rows}")
+rep = _eyez(album_artist="")
+check("no artist known for the album: nothing is filled (a title alone is not enough)",
+      commands_queue._fill_from_library(_LibYT(), rep) == 0 and rep.slots.count(None) == 9)
+check("a damaged library index fills nothing and does not crash",
+      (_home / "lib12b").mkdir() is None
+      and ((_home / "lib12b" / ".yt-index.json").write_text("{not json") or True)
+      and commands_queue._fill_from_library(type("Y", (_LibYT,), {"library_root": str(_home / "lib12b")})(),
+                                            _eyez()) == 0)
+
+# Through _album_report: the library comes first; the sign-in is offered only for what is left.
+for vid, title in (("LIBTRACK010", "Immortal"), ("LIBTRACK011", "Deja Vu"),
+                   ("LIBTRACK012", "Ville Mentality"), ("LIBTRACK013", "Change"),
+                   ("LIBTRACK014", "She's Mine Pt. 2"), ("LIBTRACK015", "4 Your Eyez Only")):
+    _record(vid, title, when=3000)
+(_lib / ".yt-index.json").write_text(_json.dumps(_records))
+_asked: list = []
+
+
+class _AskUI(Recorder):
+    """Records whether the signed-in lookup is offered."""
+    def interactive(self):
+        return True
+
+    def choose(self, question, options, **kwargs):
+        _asked.append(question)
+        return 1
+
+
+_saved_album_login = commands_queue._album_login
+commands_queue._album_login = lambda: ("login", "your saved login 'x'", "keyring:x")
+ui12 = _AskUI()
+set_ui(ui12)
+yt12, rep = commands_queue._album_report(_LibYT(_eyez()), "album")
+said = " ".join(text for text, _err in ui12.said)
+check("every missing track is in your library: all 10 queued, no sign-in offered, no "
+      "'resolved 1 of 10' warning", len(rep.rows) == 10 and not _asked
+      and "9 track(s) YouTube Music gave no video ID for are in your library" in said
+      and "resolved" not in said, f"{len(rep.rows)} {_asked} {said[:200]}")
+del _records["LIBTRACK015"]
+(_lib / ".yt-index.json").write_text(_json.dumps(_records))
+_asked.clear()
+yt12, rep = commands_queue._album_report(_LibYT(_eyez()), "album")
+check("one still missing: the sign-in is offered for 1 hidden track, not 9",
+      len(rep.rows) == 9 and len(_asked) == 1 and "hides 1 track(s)" in _asked[0], str(_asked))
+commands_queue._album_login = _saved_album_login
+set_ui(TerminalUI())
 
 print("10. no terminal reads outside ui.py")
 offenders = []

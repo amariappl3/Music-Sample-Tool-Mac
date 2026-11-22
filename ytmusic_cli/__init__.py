@@ -174,7 +174,9 @@ WHERE EACH COMMAND IS HANDLED
                          login()            error _login_after_sign_in_error()
                                             -> _open_login() (a saved login), or
                                             _offer_signin_after_error() (none saved)
-    (an album lookup)    _album_report()    resolve_album_report() signed out; after
+    (an album lookup)    _album_report()    resolve_album_report() signed out; missing
+                                            tracks from your library (_fill_from_library,
+                                            LibraryIndex.album_entries); after still
                                             hidden tracks, if you say yes: your saved
                                             login (_ytmusic_login_headers, in memory),
                                             else your auth file (_album_login)

@@ -125,8 +125,11 @@ ALBUMS AND PARTIAL TRACK LISTS
     is unambiguous (same title and, when the playlist row carries one,
     the same track number; otherwise a title that matches exactly one
     playlist row). Ambiguous matches are skipped, not guessed. When
-    fewer tracks resolve than the album's trackCount, `download --kind
-    album` and `queue add --kind album` print
+    fewer tracks resolve than the album's trackCount, the tool first
+    looks in YOUR LIBRARY (14.1.2): a track you downloaded before is used
+    when its record has the same album, the same title and one of the
+    album's artists (no network, no login). Only what is still missing
+    makes `download --kind album` and `queue add --kind album` print
         album '<title>' resolved N of M tracks; the rest have no video ID from YouTube Music
     on stderr, followed by a line saying why (for example, the album
     has no playlist, or its playlist could not be fetched).
@@ -509,8 +512,11 @@ ALBUMS AND PARTIAL TRACK LISTS
     is unambiguous (same title and, when the playlist row carries one,
     the same track number; otherwise a title that matches exactly one
     playlist row). Ambiguous matches are skipped, not guessed. When
-    fewer tracks resolve than the album's trackCount, `download --kind
-    album` and `queue add --kind album` print
+    fewer tracks resolve than the album's trackCount, the tool first
+    looks in YOUR LIBRARY (14.1.2): a track you downloaded before is used
+    when its record has the same album, the same title and one of the
+    album's artists (no network, no login). Only what is still missing
+    makes `download --kind album` and `queue add --kind album` print
         album '<title>' resolved N of M tracks; the rest have no video ID from YouTube Music
     on stderr, followed by a line saying why (for example, the album
     has no playlist, or its playlist could not be fetched).
@@ -747,10 +753,13 @@ SIGN IN WITH A BROWSER (easiest)
     then, as before. The window can also sign in from its Logins tab.
 
 ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
-    YouTube Music hides some albums' tracks from signed-out lookups. Album
-    lookups stay signed out; only when YouTube Music marks tracks of an
-    album unavailable to that lookup are you asked whether to look it up
-    again signed in (the result is kept only if it finds more tracks).
+    YouTube Music hides some albums' tracks from signed-out lookups (and
+    some only from accounts without Premium). Album lookups stay signed
+    out; tracks you downloaded before are taken from your library first;
+    only when YouTube Music marks tracks of an album unavailable to that
+    lookup, and some are still missing, are you asked whether to look it
+    up again signed in (the result is kept only if it finds more tracks).
+    Premium-only tracks stay hidden unless the saved login is Premium.
     The sign-in used is your SAVED LOGIN (`cookies login`, above): its
     cookies are turned into ytmusicapi's sign-in in memory, never written
     to a file, and a keyring login asks its password then. No separate
@@ -935,9 +944,12 @@ Stale cache + no query         `--from-cache` / `--use-last` refuse to run
                                `search("")`; run `search QUERY` first, or
                                pass a target to the command.
 "resolved N of M tracks"       YouTube Music gave no video ID for some album
-                               tracks, and the album's own playlist could not
-                               identify them unambiguously. The N that did
-                               resolve are downloaded / queued as usual.
+                               tracks (often Premium-only), they are not in
+                               your library, and the album's own playlist
+                               could not identify them unambiguously. The N
+                               that did resolve are downloaded / queued as
+                               usual. A track you download later is used from
+                               your library next time.
 --album-fill search finds      Run with YTMUSIC_DEBUG=1 to see, for each
   nothing                       result, why it was rejected (artist check,
                                title check, album check, or score). If the

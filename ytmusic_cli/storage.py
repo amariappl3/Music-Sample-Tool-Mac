@@ -559,6 +559,24 @@ class LibraryIndex:
                     continue
         return None
 
+    def album_entries(self, album: str) -> list[tuple[str, dict[str, Any]]]:
+        """Every download recorded for this album: [(video ID, its details)], newest first.
+
+        Albums are compared like titles (_normalize_title_for_match), so case
+        and punctuation do not matter. Only the index is read here; the
+        caller checks each file with lookup() before using it.
+        Called by: _fill_from_library() (commands_queue).
+        """
+        want = _normalize_title_for_match(album)
+        if not want:
+            return []
+        with self._lock:
+            self._load_locked()
+            found = [(vid, dict(entry)) for vid, entry in self._data.items()
+                     if _normalize_title_for_match(entry.get("album")) == want]
+        found.sort(key=lambda item: item[1].get("downloaded_at") or 0, reverse=True)
+        return found
+
     def entry(self, video_id: str) -> Optional[dict[str, Any]]:
         """The stored details (artist, album, title ...) for a video ID.
 
