@@ -222,7 +222,7 @@ def _others_can_write(st: os.stat_result) -> bool:
 def _load_tracker() -> Any:
     """Load the optional yt_tracker.py by explicit path; None if absent.
 
-    Called once, when this file is loaded (yt_tracker = _load_tracker()).
+    Called once, by _tracker(), the first time the YouTube Music client is made.
     """
     me = os.getuid()
     # Look in ./Subprocesses first, then next to this script.
@@ -257,8 +257,16 @@ def _load_tracker() -> Any:
     return None
 
 
-# The tracker module, or None. Code that uses it always checks for None.
-yt_tracker = _load_tracker()
+@functools.lru_cache(maxsize=1)
+def _tracker() -> Any:
+    """The optional yt_tracker module, or None; loaded on first use, then kept.
+
+    Loading it costs a few milliseconds (it imports logging, json, ...), so
+    since 13.0.0 only commands that talk to YouTube Music load it, and not
+    at all with --no-tracker. Code that uses it always checks for None.
+    Called by: YouTubeMusic.__init__().
+    """
+    return _load_tracker()
 
 
 # ============================================================================

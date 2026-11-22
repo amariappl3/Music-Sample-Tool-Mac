@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from .constants import (
     _BACKOFF_BASE, _BACKOFF_JITTER, _JITTER_RANGE, _MAX_ATTEMPTS, _MAX_LIMIT, _MAX_QUERY,
-    _RAW_ID_RE, _SEARCH_TITLE_RATIO, _ytmusicapi_class, yt_tracker, YTMusicWrapperError,
+    _RAW_ID_RE, _SEARCH_TITLE_RATIO, _tracker, _ytmusicapi_class, YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _extract_ssl_eof, _is_valid_id, _reset_requests_session, _sanitize_query,
@@ -65,6 +65,9 @@ class YouTubeMusic:
             kwargs["location"] = _clamp_text(location, 64)
         self._authed = bool(auth)
         sanitized_auth = sanitize_and_validate_auth_path(auth) if auth else None
+        # yt_tracker.py is loaded here, on first use (13.0.0); not at all with --no-tracker.
+        yt_tracker = _tracker() if use_tracker is not False else None
+        self._yt_tracker = yt_tracker
         self._use_tracker = bool(yt_tracker) if use_tracker is None else bool(use_tracker)
         if self._use_tracker and yt_tracker is not None:
             try:
@@ -124,6 +127,7 @@ class YouTubeMusic:
         YouTubeMusic.get_album(), YouTubeMusic.get_artist().
         """
         name = endpoint_key or getattr(func, "__name__", "request")
+        yt_tracker = self._yt_tracker
         reserved = False
         # Budget check first. If the tracker refuses, nothing is sent.
         if self._use_tracker and yt_tracker is not None:

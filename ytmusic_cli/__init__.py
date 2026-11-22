@@ -653,6 +653,11 @@ password; root-owned browsers only; faster start
            loads only for parallel downloads. Measured: --version,
            help and cookies status start 13-14% faster, queue list
            8%, download --status 5%.
+    - PERF yt_tracker.py (the call budget) is loaded the first
+           time a command talks to YouTube Music, not when the
+           program starts, and not at all with --no-tracker. It
+           imports logging and json, which cost every other
+           command a few milliseconds.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,
