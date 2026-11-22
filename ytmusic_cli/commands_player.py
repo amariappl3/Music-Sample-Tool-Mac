@@ -296,25 +296,41 @@ def _mpv_login_env(text: Optional[str]) -> Iterator[None]:
         _delete_unlocked_copies()
 
 
-def _login_after_sign_in_error(why: str, *, explicit: Optional[str]) -> Optional[str]:
+def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
+                               explicit: Optional[str]) -> Optional[str]:
     """After a stream failed: offer to restart the player with your saved login.
 
-        why       what mpv and yt-dlp said (stderr tail and probe message)
-        explicit  the login chosen for this command, if any
+        probe        what yt-dlp said when asked directly (_probe_stream_error);
+                     "" for a local file, or when yt-dlp could read the link
+        stderr_tail  the end of what mpv printed
+        explicit     the login chosen for, or already used by, this command
+                     (a login, or "none"); then nothing is offered, but an
+                     unrecognised error is still warned about
 
-    Asked only when all of these hold: the failure is one a login can fix
-    (download._login_problem: age check, bot check, members-only ...), no
-    login was chosen for this command, you have a saved login for mpv, and
-    a person can answer (get_ui().interactive()). Returns the opened login
-    (its password is asked now), or None. A login that cannot be opened is
+    yt-dlp's answer decides (download._classify_error). When it had none,
+    only a sign-in wording in mpv's own output counts (e.g. a 403 from
+    YouTube's servers), so a local file that fails is never a login matter.
+    An unrecognised answer is warned about loudly (_warn_unrecognised) and
+    then treated as a possible sign-in error.
+    Asked only when all of these hold: a login might fix it, no login was
+    chosen for this command, you have a saved login for mpv, and a person
+    can answer (get_ui().interactive()). Returns the opened login (its
+    password is asked now), or None. A login that cannot be opened is
     reported and None returned.
     Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
     """
     from .cookie_files import _describe_cookie_text
-    from .download import _login_problem
+    from .download import _classify_error, _warn_unrecognised
     from .signin import _open_login, _saved_login
-    problem = _login_problem(why)
-    if problem is None or explicit:
+    if probe:
+        kind, reason, note = _classify_error(probe)
+    else:
+        kind, reason, note = _classify_error(stderr_tail)
+        if kind != "login":
+            kind = "other"
+    if kind == "unknown":
+        _warn_unrecognised(probe)
+    if kind == "other" or explicit:
         return None
     saved = _saved_login("mpv")
     ui = get_ui()
@@ -324,7 +340,6 @@ def _login_after_sign_in_error(why: str, *, explicit: Optional[str]) -> Optional
                    "playback starts without a login, and there is no one here to ask.",
                    error=True)
         return None
-    reason, note = problem
     question = (f"{reason[:1].upper()}{reason[1:]}. Playback started without a login.\n"
                 + (f"{note}\n" if note else "")
                 + f"Restart the player with your saved login ({_describe_cookie_text(saved)})? "
@@ -366,10 +381,10 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
     with _mpv_login_env(text):
         outcome = play_kept_alive(target, video=video, skip_current=skip_current,
                                   pause_at_start=pause_at_start, cookies_given=cookies_given)
-    if outcome.playing or text:
+    if outcome.playing:
         return outcome
-    retry = _login_after_sign_in_error(f"{outcome.probe_msg} {outcome.stderr_tail}",
-                                       explicit=explicit)
+    retry = _login_after_sign_in_error(outcome.probe_msg, outcome.stderr_tail,
+                                       explicit=explicit or text)
     if retry is None:
         return outcome
     player_quit()
@@ -395,8 +410,8 @@ def play_private(target: str, *, video: bool = False, explicit: Optional[str] = 
             play_with_mpv(target, audio_only=not video, report=False)
         return
     except ForegroundStartFailed as failed:
-        retry = None if text else _login_after_sign_in_error(
-            f"{failed.probe} {failed.stderr_tail}", explicit=explicit)
+        retry = _login_after_sign_in_error(failed.probe, failed.stderr_tail,
+                                           explicit=explicit or text)
         if retry is None:
             failed.report()
             raise

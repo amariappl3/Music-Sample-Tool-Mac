@@ -795,10 +795,10 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
     with _mpv_login_env(text):
         result = queue_start(root, start=start, video=video, no_clear=no_clear, block=block,
                              cookies_given=cookies_given and bool(text))
-    if result.playing or text:
+    if result.playing:
         return result
-    retry = _login_after_sign_in_error(f"{result.probe_msg} {result.stderr_tail}",
-                                       explicit=explicit)
+    retry = _login_after_sign_in_error(result.probe_msg, result.stderr_tail,
+                                       explicit=explicit or text)
     if retry is None:
         return result
     if result.session is not None:            # the private mpv that failed

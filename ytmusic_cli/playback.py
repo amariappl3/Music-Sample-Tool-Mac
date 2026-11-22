@@ -34,7 +34,8 @@ from .constants import (
 from .hardening import (
     _clamp_text, _mpv_common_args, _mpv_parent_dir, _mpv_safe_url, _peer_credentials_ok,
     _resolve_tool, _resolve_ytdlp, _safe_mpv_ytdl_option, _safe_remote_url, _safe_socket_path,
-    _trace, _validate_host, _ytdlp_binary_version, _ytdlp_command, _ytdlp_for_mpv,
+    _ToolMessage, _trace, _validate_host, _ytdlp_binary_version, _ytdlp_command,
+    _ytdlp_for_mpv,
 )
 from .storage import (
     _clear_last_socket, _mpv_start_lock, _read_last_socket, _read_last_socket_text,
@@ -1087,4 +1088,4 @@ def _probe_stream_error(url: str) -> str:
         text = " ".join(err[-2:]) if err else f"yt-dlp exited with code {result.returncode}"
         return _clamp_text(re.sub(r"\x1b\[[0-9;]*m", "", text), 400)
     except (YTMusicWrapperError, OSError, subprocess.TimeoutExpired) as exc:
-        return _clamp_text(f"probe could not run: {exc}", 200)
+        return _ToolMessage(_clamp_text(f"probe could not run: {exc}", 200))

@@ -402,6 +402,7 @@ MESSAGE INDEX (what printed a line you saw)
     [login] ..., or a heading like  _ask_cookie_fallback(), _download_one()
       YOUTUBE WANTS TO CONFIRM      (which errors: _LOGIN_ERRORS)
       YOUR AGE
+    !! UNRECOGNISED ERROR ...       _warn_unrecognised() (sorting: _classify_error)
     [i/N] <title>                   download_tracks() (--wait only)
     TRACK ALREADY DOWNLOADED        _prompt_redownload_action_locked() (--wait only)
     METADATA CONFLICT DETECTED      _prompt_conflict_resolution_locked() (--wait only)
@@ -671,12 +672,30 @@ CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
     - SEC  A new .venv comes with whatever pip Python shipped, which can
            have known holes (pip-audit found 12 in pip 25.1.1). Upgrade it
            first: python -m pip install --upgrade pip (the setup script,
-           requirements.in and the help's INSTALL now say so). With
-           --network, stress H14 names this fix when pip is the only
-           package flagged.
+           requirements.in and the help's INSTALL now say so). Stress
+           H14 (pip-audit) now runs on every run that can reach pypi.org
+           (the one network use allowed without --network; --offline
+           skips it), and names this fix when pip is the only package
+           flagged.
+    - FIX  A download or stream error the tool did not recognise used to
+           fail quietly as "a login cannot help", so a sign-in message
+           YouTube reworded would never offer your login. Every error is
+           now sorted (_classify_error): a sign-in error (_LOGIN_ERRORS),
+           one a login cannot fix (_OTHER_ERRORS, or the tool's own
+           message, _ToolMessage), or UNRECOGNISED. An unrecognised one,
+           including a crash inside yt-dlp, prints a loud "!!" warning
+           with the error and the fix (update yt-dlp, else add the
+           wording to a table), once per wording per run; the track's
+           failure is tagged [unrecognised error: update yt-dlp]; and
+           your saved login is still offered, in case it was a reworded
+           sign-in message ("for the rest of this run" does not cover
+           these: each is asked).
     - TEST tests/test_14_logins.py: the anonymous-first rules for play,
            queue play, --no-keep-alive, download --wait, the background
-           downloader and download --status (stress U2). The old trace
+           downloader and download --status (stress U2), and real error
+           wordings that must keep sorting right (section 8). With
+           --network, stress H15 fetches an age-restricted video without
+           a login and FAILs if its error is not recognised. The old trace
            suite now expects _stream_login where a local queue used to
            reach _mpv_cookie_entry (local files get no login any more).
     - TEST tests/test_14_core.py (27 checks) and tests/test_14_gui.py

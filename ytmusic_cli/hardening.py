@@ -109,6 +109,22 @@ def _clamp_text(value: str, limit: int = _MAX_METADATA) -> str:
     return _strip_control(_strip_invisible(str(value or ""))).strip()[:limit]
 
 
+class _ToolMessage(str):
+    """A failure message written by this tool itself, not by yt-dlp or YouTube.
+
+    It behaves exactly like a normal string (printed, stored, compared).
+    Only its type differs, and download._classify_error() checks that type,
+    so the tool's own messages ("refusing a file outside the staging
+    folder", a cookie file that cannot be read, ...) are never mistaken for
+    an unrecognised YouTube error. Rebuilding the text (an f-string,
+    .strip()) gives a plain str again; such a message is then sorted by its
+    wording, so at worst it is reported loudly, never hidden.
+    Used by: download._run_ytdlp(), _download_once(), _download_one(),
+    playback._probe_stream_error().
+    """
+    __slots__ = ()
+
+
 def _safe_metadata_value(value: str) -> str:
     """Clean a tag value and make sure it cannot start with "-".
 

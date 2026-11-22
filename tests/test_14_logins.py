@@ -22,6 +22,10 @@ What it checks (a saved login is set up for every check unless it says otherwise
      while a saved answer may need it, and deleted when the session ends
   7. download --status: answering "login" opens the saved login in the terminal
      and sends only the opened copy, which the downloader then owns
+  8. real error wordings sort as login / other / unrecognised; an unrecognised
+     one is warned about loudly (once per wording, never in the trace), tagged
+     in failure lists, and still offers the login (download --wait, background,
+     play); the tool's own messages and mpv-only failures never do
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import builtins
@@ -470,6 +474,144 @@ check("the answer carries the OPENED copy, never the keyring name",
 check("the downloader owns it now: this command will not delete it at exit",
       Path(OPENED[0]) not in keyring_logins._UNLOCKED_COPIES)
 Path(OPENED[0]).unlink()
+
+print("8. errors are sorted, and an unrecognised one is never quiet")
+from ytmusic_cli.hardening import _ToolMessage  # noqa: E402
+from ytmusic_cli.storage import LibraryIndex  # noqa: E402
+# Real wordings from yt-dlp and YouTube. If one stops sorting as listed,
+# a table in download.py was broken by an edit.
+WORDINGS = [
+    ("login", AGE),
+    ("login", "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser "
+              "or --cookies for the authentication."),
+    ("login", "ERROR: [youtube] abc: Join this channel to get access to members-only content like this video."),
+    ("login", "ERROR: [youtube] abc: This video is available to this channel's members on level: Fan "
+              "(or any higher level)."),
+    ("login", "ERROR: [youtube] abc: This video is only available to Music Premium members"),
+    ("login", "ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video"),
+    ("login", "ERROR: unable to download video data: HTTP Error 403: Forbidden"),
+    ("other", GONE),
+    ("other", "ERROR: [youtube] abc: Video unavailable. The uploader has not made this video available "
+              "in your country"),
+    ("other", "ERROR: [youtube] abc: Video unavailable. This video is no longer available because the "
+              "YouTube account associated with this video has been terminated."),
+    ("other", "ERROR: [youtube] abc: This live event will begin in 3 hours."),
+    ("other", "ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list"),
+    ("other", "ERROR: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in "
+              "name resolution>"),
+    ("other", "ERROR: unable to download video data: HTTP Error 429: Too Many Requests"),
+    ("other", "ERROR: Postprocessing: audio conversion failed: Conversion failed!"),
+    ("other", _ToolMessage("Cookie file not found: sign in to.txt (403)")),
+    ("unknown", "ERROR: [youtube] abc: Something new happened on YouTube's side"),
+    ("unknown", "KeyError: 'formats'"),
+    ("unknown", "yt-dlp failed without saying why"),
+    ("other", ""),
+]
+wrong = [(want, text[:60]) for want, text in WORDINGS if download._classify_error(text)[0] != want]
+check(f"all {len(WORDINGS)} wordings sort as login / other / unknown", not wrong, str(wrong))
+
+rec = Recorder()
+set_ui(rec)
+download._warned_unrecognised.clear()
+os.environ["YTMUSIC_TRACE"] = "1"
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    first = download._login_problem("ERROR: [youtube] abc: Something new happened on YouTube's side")
+    download._login_problem("ERROR: [youtube] xyz: Something new happened on YouTube's side")
+    download._login_problem("ERROR: [youtube] abc: A different new thing")
+os.environ.pop("YTMUSIC_TRACE")
+loud = [s for s in rec.said if "UNRECOGNISED ERROR" in s]
+check("an unrecognised error still offers the login (returns a reason)", first == download._UNRECOGNISED)
+check("... with a loud warning naming the error and the fix",
+      bool(loud) and "Something new happened" in loud[0] and "--upgrade yt-dlp" in loud[0], str(rec.said))
+check("... once per wording: the same error for another video is not repeated; a new wording is",
+      len(loud) == 2, str(len(loud)))
+check("... the trace records the fact, never the error text",
+      "_warn_unrecognised" in err.getvalue() and "Something new" not in err.getvalue(), err.getvalue())
+rec.said.clear()
+check("a recognised error gives no warning", download._login_problem(AGE) is not None and not rec.said)
+
+UNKNOWN = "ERROR: [youtube] abc: Yet another new wording"
+
+
+def odd_ytdlp(url, outdir, fmt, *, cookie_source=None, **kw):
+    """Fail with an unrecognised error unless a login is given."""
+    calls.append(cookie_source)
+    if cookie_source and cookie_source != "none":
+        return True, Path("/x.m4a"), "ok", {}
+    return False, Path(), UNKNOWN, {}
+
+
+download._run_ytdlp = odd_ytdlp
+new_run()
+download._warned_unrecognised.clear()
+ok, out, _err = wait_download(["1"])
+check("download --wait, unrecognised error: warned, asked, and Yes retries with the saved login",
+      ok and calls[1] == str(OPENED[-1]) and "RECOGNISE" in out.upper()
+      and any("UNRECOGNISED ERROR" in s for s in rec.said), out[-300:])
+download._run_ytdlp = fake_ytdlp
+new_run()
+wait_download(["2"])
+download._run_ytdlp = odd_ytdlp
+ok, out, _err = wait_download(["3"])
+check("'yes for the rest of this run' (given for an age check) does not cover an unrecognised error",
+      not ok and "RECOGNISE" in out.upper() and calls == [None], str(calls))
+download._run_ytdlp = lambda *a, **k: (False, Path(), "", {})
+rec.said.clear()
+ok, out, _err = wait_download(["3"])
+check("a failure with no error text at all is reported loudly, not passed over",
+      not ok and any("failed without saying why" in s for s in rec.said), str(rec.said))
+download._run_ytdlp = fake_ytdlp
+
+real_one = download._download_one
+download._download_one = lambda *a, **k: (False, Path(), UNKNOWN, {})
+lib = LibraryIndex(root)
+task8 = TrackTask(video_id="CCCCCCCCCCC", url=STREAM, title="T", library_root=str(root))
+_url, ok, msg, q = download._download_track(task8, lib, _home, mode="yes")
+check("a track that failed with an unrecognised error is tagged in its failure message",
+      not ok and msg.startswith(download._UNRECOGNISED_TAG) and q is None, msg)
+_url, ok, msg, q = download._download_track(task8, lib, _home, mode="park")
+check("a background track with an unrecognised error parks a login question naming it",
+      q is not None and q.kind == "login" and q.detail["reason"] == download._UNRECOGNISED[0], repr(q))
+download._download_one = lambda *a, **k: (False, Path(), _ToolMessage("refusing a file outside the staging folder"), {})
+_url, ok, msg, q = download._download_track(task8, lib, _home, mode="park")
+check("the tool's own message is not tagged and parks no question", not ok and q is None
+      and not msg.startswith(download._UNRECOGNISED_TAG), msg)
+download._download_one = real_one
+
+download._warned_unrecognised.clear()
+OPENED.clear()
+rec = Recorder(choices=[0])
+set_ui(rec)
+simulate(needs_login=True, why=UNKNOWN)
+out = commands_player.play_target(STREAM)
+check("a stream with an unrecognised yt-dlp error: loud warning, then the login is offered",
+      out.login_retry and len(rec.asked) == 1 and any("UNRECOGNISED ERROR" in s for s in rec.said),
+      str(rec.said))
+rec = Recorder(choices=[0])
+set_ui(rec)
+download._warned_unrecognised.clear()
+simulate(needs_login=True, why=UNKNOWN)
+commands_player.play_target(STREAM, explicit="none")
+check("--cookies none: still warned, never asked", not rec.asked
+      and any("UNRECOGNISED ERROR" in s for s in rec.said), str(rec.said))
+rec = Recorder(choices=[0])
+set_ui(rec)
+simulate(needs_login=True, why=_ToolMessage("probe could not run: timed out"))
+commands_player.play_target(STREAM)
+check("a probe that could not run: no warning, no question", not rec.asked and not rec.said, str(rec.said))
+FakeSession.stderr_tail = lambda self: "[ffmpeg] https: HTTP error 403 Forbidden"
+simulate(needs_login=True, why="")
+out = commands_player.play_target(STREAM)
+check("yt-dlp had no complaint but mpv got a 403: the login is offered", len(rec.asked) == 1)
+rec = Recorder(choices=[0])
+set_ui(rec)
+FakeSession.stderr_tail = lambda self: "Failed to recognize file format."
+simulate(needs_login=True, why="")
+commands_player.play_target(STREAM)
+check("yt-dlp had no complaint and mpv's own error is not a sign-in one: no warning, no question",
+      not rec.asked and not rec.said, str(rec.said))
+FakeSession.stderr_tail = lambda self: ""
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)

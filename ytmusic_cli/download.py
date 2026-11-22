@@ -32,8 +32,8 @@ from .constants import (
 )
 from .hardening import (
     _clamp_text, _ensure_not_symlink, _env_flag, _is_valid_id, _new_staging_dir, _resolve_tool,
-    _safe_metadata_value, _trace, _validate_prompt_input, _version_tuple, _ytdlp_isolated,
-    extract_id,
+    _safe_metadata_value, _ToolMessage, _trace, _validate_prompt_input, _version_tuple,
+    _ytdlp_isolated, extract_id,
 )
 from .ui import get_ui
 from .secret_files import _acoustid_api_key
@@ -442,8 +442,8 @@ def _run_ytdlp(url: str, outdir: Path, audio_format: str, *,
                                   chosen=chosen, artist=artist, album=album,
                                   title=title, track_number=track_number,
                                   track_total=track_total)
-    except YTMusicWrapperError as exc:
-        return False, Path(), str(exc), {}
+    except YTMusicWrapperError as exc:            # the chosen login cannot be used
+        return False, Path(), _ToolMessage(exc), {}
 
 
 def _download_once(url: str, outdir: Path, audio_format: str, *,
@@ -464,7 +464,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
     """
     yt_dlp = _yt_dlp()
     if yt_dlp is None:
-        return False, Path(), "yt-dlp Python module not available", {}
+        return False, Path(), _ToolMessage("yt-dlp Python module not available"), {}
     _check_ytdlp_version(enforce=True)
     _ytdlp_isolated()
     # Options for yt-dlp. "ignoreconfig" means your yt-dlp config is not read.
@@ -517,7 +517,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                 ydl.add_post_processor(literal_pp(ydl, values), when="pre_process")
             info = ydl.extract_info(url, download=True)
             if not isinstance(info, dict):
-                return False, Path(), "yt-dlp returned no info", {}
+                return False, Path(), _ToolMessage("yt-dlp returned no info"), {}
             # Work out which file yt-dlp produced: what it reported, else the name
             # it would have used, else any file in the folder carrying this video ID.
             final_path = Path()
@@ -534,28 +534,35 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                 try:
                     vid = extract_id(url, prefer="v")
                 except YTMusicWrapperError:
-                    return False, Path(), "yt-dlp produced no file", info
+                    return False, Path(), _ToolMessage("yt-dlp produced no file"), info
                 for candidate in outdir.glob(f"*[[]{vid}[]]*"):
                     if candidate.suffix.lower() in _AUDIO_EXTS:
                         final_path = candidate
                         break
             if not final_path.is_file():
-                return False, Path(), "yt-dlp produced no file", info
+                return False, Path(), _ToolMessage("yt-dlp produced no file"), info
             # Last safety checks: an audio file, and inside the staging folder.
             if final_path.suffix.lower() not in _AUDIO_EXTS:
-                return False, Path(), (
-                    f"refusing unexpected extension: {final_path.suffix}"
-                ), {}
+                return False, Path(), _ToolMessage(
+                    f"refusing unexpected extension: {final_path.suffix}"), {}
             try:
                 inside = (not final_path.is_symlink()
                           and final_path.resolve().parent == outdir.resolve())
             except (OSError, RuntimeError):
                 inside = False
             if not inside:
-                return False, Path(), "refusing a file outside the staging folder", {}
+                return False, Path(), _ToolMessage("refusing a file outside the staging folder"), {}
             return True, final_path, "ok", info
-    except Exception as exc:
-        return False, Path(), _clamp_text(str(exc), 500), {}
+    except YTMusicWrapperError as exc:            # this tool's own checks (yt-dlp too old, ...)
+        return False, Path(), _ToolMessage(_clamp_text(str(exc), 500)), {}
+    except Exception as exc:  # noqa: BLE001 - yt-dlp's errors and its crashes; sorted by _classify_error
+        # yt-dlp's own errors read "ERROR: ...". Anything else is an
+        # unexpected crash inside yt-dlp: its type is kept in the message,
+        # so _classify_error() reports it loudly as unrecognised.
+        text = str(exc)
+        if not text.lstrip().upper().startswith("ERROR"):
+            text = f"{type(exc).__name__}: {text}"
+        return False, Path(), _clamp_text(text, 500), {}
 
 
 # State for the sign-in question. _cookie_fallback_for_run becomes True when
@@ -570,18 +577,30 @@ _cookie_hint_shown = False
 _fallback_opened: Optional[str] = None
 _fallback_open_failed = False
 
-# yt-dlp errors where signing in can help, checked in order (first match
-# wins, case ignored). Each entry: (regular expression, the reason the
-# question shows, a note on when a login really helps, or "").
-# Errors a login cannot fix (blocked in your country, removed, unavailable)
-# are deliberately not here: they fail without a question.
+# Every download or stream error is sorted into one of three kinds
+# (_classify_error):
+#   login    a YouTube login can fix it (_LOGIN_ERRORS): you may be offered one
+#   other    a login cannot fix it (_OTHER_ERRORS, or the tool's own message)
+#   unknown  in neither table. YouTube may have reworded a message, or yt-dlp
+#            may have broken. It is reported LOUDLY (_warn_unrecognised) and
+#            then treated like a sign-in error, so you are still offered your
+#            login, in case it was a reworded sign-in message.
+# Both tables are checked in order (first match wins, case ignored):
+# _LOGIN_ERRORS first, so "Video unavailable ... sign in to confirm you're
+# not a bot" counts as a sign-in error.
+# tests/test_14_logins.py (section 8) holds real error wordings that must
+# keep sorting correctly; with --network, the stress test (H15) checks that
+# a real age-restricted video still gives a wording found here.
+
+# Errors where signing in can help. Each entry: (regular expression, the
+# reason the question shows, a note on when a login really helps, or "").
 _LOGIN_ERRORS: tuple[tuple[str, str, str], ...] = (
     (r"\b403\b", "YouTube refused the download (403)", ""),
     (r"confirm your age|inappropriate for some users",
      "YouTube wants to confirm your age",
      "This only works if that account is accepted by YouTube as an adult."),
     (r"confirm you.?re not a bot", "YouTube wants to check that you are not a bot", ""),
-    (r"members[- ]only|join this channel",
+    (r"members[- ]only|join this channel|channel.?s members",
      "this track is for channel members only",
      "This only works if that account is a member of the channel."),
     (r"music premium", "this track needs YouTube Music Premium",
@@ -592,20 +611,111 @@ _LOGIN_ERRORS: tuple[tuple[str, str, str], ...] = (
      "YouTube says this needs a signed-in account", ""),
 )
 
+# Errors a login cannot fix. Each entry: (regular expression, what went wrong).
+_OTHER_ERRORS: tuple[tuple[str, str], ...] = (
+    (r"in your country|geo.?restrict", "blocked in your country"),
+    (r"requested format is not available|unable to extract|signature|\bnsig\b"
+     r"|js.?runtime|player response",
+     "yt-dlp could not read YouTube's page (update yt-dlp)"),
+    (r"video unavailable|no longer available|has been removed|been terminated"
+     r"|not available|copyright|http error 404",
+     "the video is removed or unavailable"),
+    (r"live event will begin|premieres? in|is_upcoming|live stream recording",
+     "the video is not out yet, or is a live stream"),
+    (r"timed? ?out|name resolution|name or service not known|connection (reset|refused|aborted)"
+     r"|network is unreachable|getaddrinfo|ssl|certificate|remote end closed|incompleteread"
+     r"|http error 5\d\d|http error 429|too many requests|unable to download webpage"
+     r"|did not get any data|fragment",
+     "a network problem, or YouTube is limiting requests"),
+    (r"ffmpeg|ffprobe|postprocess|conversion failed",
+     "converting the audio failed (ffmpeg)"),
+    (r"no space left|read-only file system|permission denied",
+     "the file could not be written"),
+    (r"unsupported url|not a valid url|incomplete youtube id",
+     "the link is not one yt-dlp can use"),
+)
+
+# The reason and note shown for an unknown error.
+_UNRECOGNISED = ("YouTube or yt-dlp gave an error this tool does not recognise",
+                 "A login helps only if this was a reworded sign-in message.")
+# Put in front of the message of a track that failed with an unknown error,
+# so a failure list (and `download --status`) shows it too.
+_UNRECOGNISED_TAG = "[unrecognised error: update yt-dlp]"
+_warned_unrecognised: set[str] = set()     # wordings already warned about this run
+_WARN_LOCK = threading.Lock()              # tracks download in parallel: one warning each
+
+
+def _classify_error(message: str) -> tuple[str, str, str]:
+    """Sort a download or stream error: (kind, reason, note). Prints nothing.
+
+        kind     "login", "other" or "unknown" (see the tables above)
+        reason   e.g. "YouTube wants to confirm your age"
+        note     when a login really helps, or ""
+    Example: "ERROR: [youtube] x: Video unavailable" -> ("other", "the video
+    is removed or unavailable", ""). A _ToolMessage (written by this tool,
+    not YouTube) is always "other". Empty text is no error at all, so
+    "other" too; a failure without text is reported by _download_one() as
+    "yt-dlp failed without saying why", which is "unknown".
+    Called by: _login_problem(), _download_track(),
+    commands_player._login_after_sign_in_error().
+    """
+    if isinstance(message, _ToolMessage):
+        return "other", "this tool stopped the download", ""
+    text = str(message or "")
+    if not text.strip():
+        return "other", "no error was given", ""
+    for pattern, reason, note in _LOGIN_ERRORS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return "login", reason, note
+    for pattern, reason in _OTHER_ERRORS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return "other", reason, ""
+    return "unknown", *_UNRECOGNISED
+
+
+def _warn_unrecognised(message: str) -> None:
+    """Say LOUDLY that an error was not recognised, and what to do. Once per wording per run.
+
+    The message itself is shown (cleaned and cut short) so you can see
+    what changed; the trace gets only the fact, never the text.
+    "Wording" ignores the video ID, links and numbers, so a whole album
+    failing the same way gives one warning, not one per track.
+    Called by: _login_problem(), commands_player._login_after_sign_in_error().
+    """
+    text = _clamp_text(str(message or ""), 300) or "(yt-dlp gave no error text)"
+    key = re.sub(r"https?://\S+|\[[^\]]*\]\s*[\w-]+:|\d+", "#", text.lower())[:120]
+    with _WARN_LOCK:
+        if key in _warned_unrecognised:
+            return
+        _warned_unrecognised.add(key)
+    _trace("_warn_unrecognised", "an error this tool does not recognise (see the warning)")
+    get_ui().say(
+        "\n!! UNRECOGNISED ERROR from YouTube or yt-dlp:\n"
+        f"!!   {text}\n"
+        "!! This tool cannot tell whether signing in would help. YouTube may have\n"
+        "!! reworded a message, or yt-dlp may be out of date. What to do:\n"
+        "!!   1. Update yt-dlp:  python -m pip install --upgrade yt-dlp\n"
+        "!!      then re-lock:   python tools/lock_dependencies.py\n"
+        "!!   2. If it happens again, add the wording to ytmusic_cli/download.py:\n"
+        "!!      _LOGIN_ERRORS if a login fixes it, else _OTHER_ERRORS.\n", error=True)
+
 
 def _login_problem(message: str) -> Optional[tuple[str, str]]:
-    """If a yt-dlp error is one a YouTube login can fix: (reason, note). Else None.
+    """If a login might fix this error: (reason, note). If a login cannot: None.
 
     Example: "Sign in to confirm your age" -> ("YouTube wants to confirm your
     age", "This only works if that account is accepted ... as an adult.").
     "not available in your country" -> None (a login does not help there).
-    Called by: _download_one(), _download_track(), _login_after_sign_in_error().
+    An unrecognised error is warned about loudly (_warn_unrecognised) and
+    returns _UNRECOGNISED, so the login is still offered.
+    Called by: _download_one(), _download_track().
     """
-    text = str(message or "")
-    for pattern, reason, note in _LOGIN_ERRORS:
-        if re.search(pattern, text, re.IGNORECASE):
-            return reason, note
-    return None
+    kind, reason, note = _classify_error(message)
+    if kind == "other":
+        return None
+    if kind == "unknown":
+        _warn_unrecognised(message)
+    return reason, note
 
 
 def _ask_cookie_fallback(interactive: bool,
@@ -620,8 +730,9 @@ def _ask_cookie_fallback(interactive: bool,
         saved         your saved login for downloads, or None; when given it
                       is the login offered, else the Firefox login is
     A login is never used unasked. Three answers: yes for this track, yes
-    for the rest of this run (every later sign-in error is then retried
-    without asking), no. Without a terminal (or with --yes) the answer is
+    for the rest of this run (every later recognised sign-in error is then
+    retried without asking; an unrecognised error is still asked about
+    each time, as it may not need a login at all), no. Without a terminal (or with --yes) the answer is
     no, and a one-time hint says how to allow it.
 
     Called by: _download_one().
@@ -636,7 +747,7 @@ def _ask_cookie_fallback(interactive: bool,
     else:
         which, allow = f"your {browser} login", f"--cookies {browser} (or a saved cookie profile)"
     with _PROMPT_LOCK:
-        if _cookie_fallback_for_run:
+        if _cookie_fallback_for_run and problem != _UNRECOGNISED:
             return True
         if not interactive:
             if not _cookie_hint_shown:
@@ -723,7 +834,7 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     try:
         outdir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        return False, Path(), f"cannot create {outdir}: {exc}", {}
+        return False, Path(), _ToolMessage(f"cannot create {outdir}: {exc}"), {}
     ok, path, msg, info = _run_ytdlp(
         url, outdir, audio_format, keep_video=keep_video,
         cookie_source=cookie_source,
@@ -732,6 +843,8 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     )
     if ok:
         return ok, path, msg, info
+    if not str(msg).strip():      # a failure must never pass unexplained (reported as unrecognised)
+        msg = "yt-dlp failed without saying why"
     problem = _login_problem(msg)
     if problem is None or cookie_source or _env_flag("YTMUSIC_NO_COOKIE_FALLBACK"):
         return ok, path, msg, info
@@ -975,8 +1088,10 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
         ask_cookies=(mode == "ask" and sys.stdin.isatty()),
     )
     if not ok or not produced.is_file():
-        msg = msg or "yt-dlp produced no file"
-        # A sign-in error a login could fix: park it instead of failing.
+        if ok:                    # yt-dlp said "ok", yet there is no file
+            msg = _ToolMessage("yt-dlp produced no file")
+        # A sign-in error a login could fix (or an unrecognised one, which
+        # might be): park it instead of failing.
         if (mode == "park" and answer is None and not task.cookie_source
                 and not _env_flag("YTMUSIC_NO_COOKIE_FALLBACK")):
             problem = _login_problem(msg)
@@ -984,6 +1099,8 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
                 _trace("_download_track", f"track {task.number} of {task.total}: sign-in error, question parked")
                 return url, False, msg, Question(
                     "login", {"reason": problem[0], "note": problem[1]})
+        if _classify_error(msg)[0] == "unknown":
+            msg = f"{_UNRECOGNISED_TAG} {msg}"   # so failure lists show it too
         return url, False, msg, None
 
     # Step 3: move the finished file to <library>/<Artist>/<Album>/ and

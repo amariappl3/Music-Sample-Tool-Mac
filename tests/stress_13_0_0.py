@@ -8,6 +8,9 @@ RUN (as your normal account, in the venv you use for the tool):
                                             (real mpv, your runtime folder)
     python tests/stress_13_0_0.py --real --network   ... plus real YouTube: search,
                                             play and one download
+    python tests/stress_13_0_0.py --network       also H15: YouTube's sign-in wording
+                                            is still one the tool recognises
+    python tests/stress_13_0_0.py --offline       use no network at all (skips H14)
     python tests/stress_13_0_0.py --only C,D      just some sections (letters below)
     python tests/stress_13_0_0.py --log out.txt   also save the full report and every
                                             old suite's raw output to a file
@@ -23,7 +26,10 @@ SAFE TO RUN
     and your own gpg-agent are never touched. One short-lived folder,
     .t13-XXXX, is made inside 14.0.0/ for the checks that need a folder of
     yours outside /tmp. All are deleted at the end. No network is used
-    unless you pass --network.
+    unless you pass --network, with ONE exception: H14 (pip-audit, known
+    holes in your libraries) runs whenever pypi.org can be reached, because
+    a security check that is skipped by default is easy to forget.
+    --offline turns that off too.
 
 SECTIONS (each result line starts with its letter and number)
     S  Setup: what is installed (mpv, yt-dlp, gpg, ...)
@@ -41,7 +47,9 @@ SECTIONS (each result line starts with its letter and number)
        symlink chains, the browser start environment
     G  mpv's private folders and sockets, many at once
     H  14.0.0.py refusing code another account could change; libraries
-       checked before loading; installed libraries match requirements.lock
+       checked before loading; installed libraries match requirements.lock;
+       H14 known holes in them (pip-audit, whenever pypi.org is reachable);
+       H15 YouTube's sign-in wording still recognised (with --network)
     I  Background downloader: start/stop cycles, many status calls at once
     J  Speed: start-up time per command (and against 12.2.1 if found), and
        that a command loads only the modules it needs
@@ -91,7 +99,10 @@ ap.add_argument("project", nargs="?", help="folder holding 14.0.0.py and ytmusic
                 "(default: one folder up from this file)")
 ap.add_argument("--quick", action="store_true", help="fewer repetitions")
 ap.add_argument("--real", action="store_true", help="also run the old real-environment check")
-ap.add_argument("--network", action="store_true", help="with --real: also real YouTube checks")
+ap.add_argument("--network", action="store_true",
+                help="also real YouTube checks (H15; with --real, the old suites' too)")
+ap.add_argument("--offline", action="store_true",
+                help="no network at all: also skip H14 (pip-audit), which otherwise runs when it can")
 ap.add_argument("--legacy", help="folder with the old tests (default: tests/legacy)")
 ap.add_argument("--only", help="comma-separated section letters, e.g. C,D,L")
 ap.add_argument("--log", help="also write the full report (and raw old-suite output) here")
@@ -335,6 +346,35 @@ def audit_summary(stdout: str, stderr: str) -> str:
         fix = ("python -m pip install --upgrade " + " ".join(names)
                + "  then  python tools/lock_dependencies.py")
     return "; ".join(parts) + " -- fix: " + fix
+
+
+def internet_reachable(host: str = "pypi.org", port: int = 443, timeout: float = 3.0) -> bool:
+    """True if a connection to `host` opens within `timeout` seconds (through your proxy if set).
+
+    Only opens and closes a connection: nothing is sent. With HTTPS_PROXY
+    set, the proxy is tried instead, since that is the way pip-audit goes
+    out. Used to decide whether H14 can run; any failure just means "no".
+    Called by: section H (H14).
+    """
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if proxy:
+        from urllib.parse import urlsplit
+        parts = urlsplit(proxy if "://" in proxy else "http://" + proxy)
+        try:
+            host, port = parts.hostname or host, parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError:                  # a port that is not a number
+            return False
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+# H15's test video: age-restricted, so YouTube refuses it without a login.
+# If H15 says it plays without a login or is gone, put another
+# age-restricted video here.
+CANARY_URL = "https://www.youtube.com/watch?v=HtVdAasjOgU"
 
 
 def call_problems(project: Path) -> tuple[list[str], int]:
@@ -1196,16 +1236,53 @@ try:
                   + " -- if you upgraded on purpose: python tools/lock_dependencies.py",
                   time.monotonic() - start)
         auditor = checker_command("pip_audit") or ([shutil.which("pip-audit")] if shutil.which("pip-audit") else None)
-        if not OPT.network:
-            result("SKIP", "pip-audit (known vulnerabilities in your libraries)", "runs with --network")
+        # H14 runs whenever it can (the one network use allowed by default).
+        audit_label = "pip-audit (known vulnerabilities in your libraries)"
+        if OPT.offline:
+            result("SKIP", audit_label, "--offline was given")
         elif auditor is None:
-            result("SKIP", "pip-audit is not installed", "install it with:  pip install pip-audit")
+            result("SKIP", audit_label, "pip-audit is not installed; install it (in your venv) with:  "
+                   "python -m pip install pip-audit")
+        elif not internet_reachable():
+            result("SKIP", audit_label, "no internet: pypi.org could not be reached. It runs on its own "
+                   "the next time it can.")
         else:
             start = time.monotonic()
             done = subprocess.run([*auditor, "--progress-spinner", "off", "--format", "json"],
                                   capture_output=True, text=True, timeout=900, cwd=PROJECT, env=REAL_ENV)
             check("pip-audit: no known vulnerabilities in the installed libraries", done.returncode == 0,
                   audit_summary(done.stdout, done.stderr), time.monotonic() - start)
+        # H15: does YouTube still word its sign-in refusal in a way the tool knows?
+        canary_label = "YouTube's sign-in error for an age-restricted video is still recognised"
+        if not OPT.network:
+            result("SKIP", canary_label, "runs with --network")
+        else:
+            from ytmusic_cli.download import _classify_error
+            from ytmusic_cli.hardening import _ToolMessage
+            from ytmusic_cli.playback import _probe_stream_error
+            start = time.monotonic()
+            yours = os.environ.pop("MPV_YTDL_COOKIES", None)      # without a login, always
+            try:
+                said = _probe_stream_error(CANARY_URL)
+            finally:
+                if yours is not None:
+                    os.environ["MPV_YTDL_COOKIES"] = yours
+            kind, reason, _note = _classify_error(said)
+            took = time.monotonic() - start
+            if not said:
+                result("WARN", canary_label, "the test video now plays without a login, so it tests "
+                       "nothing: put another age-restricted video in CANARY_URL", took)
+            elif kind == "unknown":
+                check(canary_label, False, f"yt-dlp said: {said[:300]} -- update yt-dlp (python -m pip "
+                      "install --upgrade yt-dlp); if this stays, add the wording to _LOGIN_ERRORS in "
+                      "ytmusic_cli/download.py", took)
+            elif isinstance(said, _ToolMessage):
+                result("WARN", canary_label, f"the check could not run: {said[:300]}", took)
+            elif kind == "other":
+                result("WARN", canary_label, f"yt-dlp gave another kind of error: {reason} ({said[:200]}). "
+                       "If the video is gone, put another age-restricted one in CANARY_URL", took)
+            else:
+                check(canary_label, True, "", took)
 
     # ====================================================================== I
     if section("I", "Background downloader"):

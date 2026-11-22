@@ -697,6 +697,9 @@ ANONYMOUS FIRST
         with the same problem in that session).
     --cookies NAME uses a login from the start for one command;
     --cookies none never uses one, and does not ask.
+    An error the tool does not recognise (YouTube may have reworded it)
+    prints a loud "!! UNRECOGNISED ERROR" with what to do, and your saved
+    login is still offered in case it was a sign-in error.
 
     a saved login     keyring:youtube       made by `cookies login` (below)
     a browser name    firefox, chrome ...   yt-dlp reads that browser
