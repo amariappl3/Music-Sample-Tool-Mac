@@ -17,14 +17,19 @@ a window is in front of it. It calls:
     get_ui().choose(question, options, on_no_answer="...")
                                            pick one of several options; returns
                                            the 0-based index, or None for "no answer"
+    get_ui().pick(intro, options, default=2)
+                                           a numbered menu where no answer CANCELS
+                                           the whole action (logins, sign-in)
+    get_ui().can_show_menus()              True if a menu like `cookies login`'s
+                                           can be shown (a full terminal, or a window)
 
 Imports nothing from the other modules except hardening (for the answer
 check) and constants, so every module may use it.
 
-Not covered yet: the questions asked while downloading (download.py,
-commands_download.py) and by the `cookies` command still use the terminal
-directly; the window answers download questions through the background
-downloader instead (`download --status` does the same).
+Still terminal-only: the questions of `download --wait` (tagging.py,
+login_errors.py, download.py) and of `download --status` in a terminal
+(commands_download.py). The window answers the background downloader's
+questions in its Downloads tab instead (services.answer_download_question).
 """
 
 import getpass
@@ -32,7 +37,7 @@ import sys
 import threading
 from typing import Optional
 
-from .constants import _MAX_PROMPT_INVALID
+from .constants import _MAX_PROMPT_INVALID, YTMusicWrapperError
 from .hardening import _validate_prompt_input
 
 
@@ -60,6 +65,13 @@ class TerminalUI:
         """
         print(text, file=sys.stderr if error else sys.stdout)
 
+    def can_show_menus(self) -> bool:
+        """True when a numbered menu can be shown and answered: stdin AND stdout are a terminal.
+
+        Called by: _cookies_login(), _login_after_sign_in_error().
+        """
+        return sys.stdin.isatty() and sys.stdout.isatty()
+
     def ask_line(self, prompt: str) -> str:
         """Ask for one line of text. Raises EOFError when there is no answer (Ctrl-D).
 
@@ -73,6 +85,41 @@ class TerminalUI:
         Called by: _ask_password().
         """
         return getpass.getpass(prompt)
+
+    def pick(self, intro: str, options: list[str], *, default: Optional[int] = None,
+             notes: str = "") -> int:
+        """A numbered menu for an action that is cancelled without an answer. Returns the 0-based index.
+
+            intro    the lines above the menu ("" for none)
+            options  one line each, shown as "  [1] text"
+            default  the 1-based number Enter picks, or None (Enter is then invalid)
+            notes    lines shown under the menu ("" for none)
+        Unlike choose(), no answer is not a choice: Ctrl-D raises
+        YTMusicWrapperError("No answer given; nothing was changed."), and so
+        do five invalid answers in a row. Printed to stdout, as the `cookies`
+        menus always were (14.0.1: was _pick_number in cookie_files.py).
+        Called by: _choose_signin_browser(), _signin_flow() (signin).
+        """
+        if intro:
+            print(intro)
+        for number, text in enumerate(options, 1):
+            print(f"  [{number}] {text}")
+        if notes:
+            print(notes)
+        count = len(options)
+        hint = f"[1-{count}" + (f", Enter = {default}]" if default else "]")
+        for _ in range(_MAX_PROMPT_INVALID):
+            try:
+                raw = self.ask_line(f"Choice {hint}: ").strip()
+            except EOFError:
+                print(file=sys.stderr)
+                raise YTMusicWrapperError("No answer given; nothing was changed.") from None
+            if not raw and default:
+                return default - 1
+            if raw.isdigit() and 1 <= int(raw) <= count:
+                return int(raw) - 1
+            print(f"Please enter a number from 1 to {count}.")
+        raise YTMusicWrapperError("Too many invalid answers; nothing was changed.")
 
     def choose(self, question: str, options: list[str], *, on_no_answer: str) -> Optional[int]:
         """Show `question` and the numbered `options`; return the 0-based index chosen.
@@ -109,13 +156,13 @@ class TerminalUI:
             print(f"Please enter one of {', '.join(keys)}.", file=sys.stderr)
 
 
-# The interface in use. One per process: the command line never changes it;
-# the window replaces it once, at start, before any work begins.
 # Only one terminal question may be on screen at a time, even when tracks
 # download in parallel or the queue watcher runs (14.0.1: moved here from
 # download.py, so every module that asks can share it).
 _PROMPT_LOCK = threading.Lock()
 
+# The interface in use. One per process: the command line never changes it;
+# the window replaces it once, at start, before any work begins.
 _current: TerminalUI = TerminalUI()
 _current_lock = threading.Lock()
 

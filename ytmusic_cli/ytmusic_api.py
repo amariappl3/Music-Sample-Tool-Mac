@@ -56,7 +56,8 @@ class YouTubeMusic:
             use_tracker    False for --no-tracker
             library_root   the --outdir value
 
-        Called by: main(), _cmd_queue(), _cmd_download().
+        Called by: main(), _cmd_queue(), _cmd_download(), _album_report() (the
+        signed-in lookup), services.make_client().
         """
         if not isinstance(language, str) or not language.strip():
             raise YTMusicWrapperError("Language must be a non-empty string.")

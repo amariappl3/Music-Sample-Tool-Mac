@@ -29,7 +29,7 @@ from .login_errors import _COOKIE_FALLBACK_BROWSER
 from .ytmusic_api import YouTubeMusic
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .commands_player import _print_json, _print_partial_matches
-from .commands_queue import _complete_album, _report_album_shortfall
+from .commands_queue import _album_report, _complete_album
 
 
 def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
@@ -112,8 +112,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
             album_map[chosen.id] = chosen.album or ""
     # Step 1b: an album. Missing tracks are handled by _complete_album().
     elif kind == "album":
-        report = yt.resolve_album_report(target)
-        _report_album_shortfall(report)
+        yt, report = _album_report(yt, target)
         report = _complete_album(
             yt, report, getattr(args, "album_fill", None),
             interactive=sys.stdin.isatty() and not getattr(args, "yes", False),

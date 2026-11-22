@@ -14,7 +14,6 @@ import re
 import secrets
 import stat
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Optional
@@ -35,8 +34,9 @@ from .cookie_files import (
 # 5c-2. SIGN IN WITH A BROWSER, AND LOGINS SAVED IN THE KEYRING
 # ============================================================================
 #
-# `cookies login` (and the question at the start of a command that has no
-# login) opens a NEW, EMPTY browser profile used only for this. You sign in
+# `cookies login` (and "sign in now?" after a sign-in error, when no login
+# is saved; or the window's Logins tab) opens a NEW, EMPTY browser profile
+# used only for this. You sign in
 # to YouTube there yourself: the tool never sees your Google password. When
 # you close that browser, its YouTube/Google cookies are read (with
 # yt-dlp's own cookie reader) and the profile folder is deleted.
@@ -256,10 +256,10 @@ def _ask_new_password() -> str:
     for _ in range(_PASSWORD_TRIES):
         first = _ask_password(f"New password (at least {_PASSWORD_MIN} characters): ")
         if len(first) < _PASSWORD_MIN:
-            print(f"Too short: use at least {_PASSWORD_MIN} characters.")
+            get_ui().say(f"Too short: use at least {_PASSWORD_MIN} characters.")
             continue
         if _ask_password("Type it again: ") != first:
-            print("The two passwords are different.")
+            get_ui().say("The two passwords are different.")
             continue
         return first
     raise YTMusicWrapperError("No usable password was given; nothing was saved.")
@@ -410,8 +410,8 @@ def _agent_hold_password(salt: str, password: str, home: Optional[Path] = None) 
     held = _agent_command(_tool_gnupg_home(home),
                           f"PRESET_PASSPHRASE S{salt} -1 {password.encode('utf-8').hex().upper()}")
     if not held and home is None:
-        print("Note: gpg-agent did not take the password, so it will be asked again next "
-              f"time. Check with: {PROG} cookies keep test", file=sys.stderr)
+        get_ui().say("Note: gpg-agent did not take the password, so it will be asked again next "
+              f"time. Check with: {PROG} cookies keep test", error=True)
     return held
 
 
@@ -442,11 +442,11 @@ def _forget_kept_passwords() -> None:
     try:
         home = _tool_gnupg_home()
     except YTMusicWrapperError as exc:
-        print(f"Note: could not reach this tool's gpg folder ({exc}).", file=sys.stderr)
+        get_ui().say(f"Note: could not reach this tool's gpg folder ({exc}).", error=True)
         return
     if not _stop_tool_agent(home):
-        print("Note: could not stop this tool's gpg-agent; a held password expires within "
-              f"15 minutes, or run: gpgconf --homedir '{home}' --kill gpg-agent", file=sys.stderr)
+        get_ui().say("Note: could not stop this tool's gpg-agent; a held password expires within "
+              f"15 minutes, or run: gpgconf --homedir '{home}' --kill gpg-agent", error=True)
 
 
 def _remove_old_kept_files() -> None:
@@ -496,7 +496,7 @@ def _save_keyring_login(data: bytes) -> str:
     for _ in range(_MAX_PROMPT_INVALID):
         name = _cookie_question("Name for this saved login [youtube]: ") or "youtube"
         if not _PROFILE_NAME_RE.match(name) or name.lower() in _BROWSERS + ("none",):
-            print("Use 1-40 letters, digits, _ or - (not a browser name or 'none').")
+            get_ui().say("Use 1-40 letters, digits, _ or - (not a browser name or 'none').")
             continue
         if name in names and _cookie_question(
                 f"A saved login '{name}' exists. Replace it? [y/N] ").lower() not in ("y", "yes"):
@@ -504,7 +504,7 @@ def _save_keyring_login(data: bytes) -> str:
         break
     else:
         raise YTMusicWrapperError("Too many invalid names; nothing was saved.")
-    print("Choose a password for this saved login. It is asked every time the login is used\n"
+    get_ui().say("Choose a password for this saved login. It is asked every time the login is used\n"
           "(or once every 15 minutes with `cookies keep on`) and is never saved to disk.\n"
           "Use a new one, not your Google or computer password.")
     password = _ask_new_password()
@@ -556,8 +556,8 @@ def _unlock_keyring_login(name: str) -> Path:
     if _keep_saved_login_enabled():
         salt = _saved_login_salt(found.stdout)
         if salt is None:
-            print(f"Note: gpg-agent cannot hold the password of '{name}' (unexpected format); "
-                  "it is asked every time.", file=sys.stderr)
+            get_ui().say(f"Note: gpg-agent cannot hold the password of '{name}' (unexpected format); "
+                  "it is asked every time.", error=True)
         else:
             held = _gpg_cached_decrypt(found.stdout)
             if held is not None:
@@ -573,7 +573,7 @@ def _unlock_keyring_login(name: str) -> Path:
                 _trace("_unlock_keyring_login", "password handed to gpg-agent for 15 minutes")
             _trace("_unlock_keyring_login", "a saved login was opened for this command")
             return _write_unlocked(opened.stdout)
-        print("Wrong password (or the saved login is damaged).", file=sys.stderr)
+        get_ui().say("Wrong password (or the saved login is damaged).", error=True)
     raise YTMusicWrapperError("Three wrong passwords; the saved login stays locked.")
 
 

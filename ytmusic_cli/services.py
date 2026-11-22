@@ -140,11 +140,12 @@ def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False) 
     add them to the queue instead. Another track already playing means the
     new one is queued after it (outcome "queued"). Logins as on the command
     line (play_target): none for a local file or a running player; your
-    saved login only after a sign-in error, if you say yes in a dialog.
+    saved login only after a sign-in error, if you say yes in a dialog
+    (with no saved login: "sign in now?" there instead).
     Called by: the window's Play button.
     """
     target, _local = playable_target(yt, result, f"'{result.title}'")
-    return play_target(target, video=video, explicit=_your_mpv_login())
+    return play_target(target, video=video, explicit=_your_mpv_login(), may_offer=True)
 
 
 def start_queue(root: Path, start: int = 1, *, video: bool = False) -> QueueStartResult:
@@ -154,4 +155,4 @@ def start_queue(root: Path, start: int = 1, *, video: bool = False) -> QueueStar
     Called by: the window's "Play queue".
     """
     return start_queue_with_login(root, start=start, video=video,
-                                  explicit=_your_mpv_login())
+                                  explicit=_your_mpv_login(), may_offer=True)

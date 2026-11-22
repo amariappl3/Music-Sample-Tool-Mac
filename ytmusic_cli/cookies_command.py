@@ -1,8 +1,9 @@
 """ytmusic_cli/cookies_command.py: the `cookies` command (section 14b).
 
 One _cookies_* function per subcommand (status, import, use, choose,
-folder, remove, login, keep, user-browsers, logout); _cmd_cookies() picks
-the right one. The work itself is done by cookie_files.py,
+folder, remove, login, keep, user-browsers, logout, auth); _cmd_cookies()
+picks the right one. Every message goes through get_ui().say (14.0.1), so
+the window's Logins tab shows the same text as the terminal. The work itself is done by cookie_files.py,
 keyring_logins.py and signin.py.
 """
 
@@ -19,12 +20,13 @@ from typing import Optional
 from .constants import (
     _BROWSERS, _COOKIE_CONTEXTS, _COOKIE_MAX_BYTES, _PROFILE_NAME_RE, PROG, YTMusicWrapperError,
 )
+from .ui import get_ui
 from .hardening import _ensure_private_dir, _read_small_file
 from .cookie_files import (
     _atomic_write_private, _checked_cookie_file, _checked_cookie_folder, _contexts_for,
     _cookie_defaults, _cookie_folder, _cookie_question, _describe_cookie_text, _keyring_names,
-    _KEYRING_PREFIX, _list_profiles, _load_cookie_config, _save_cookie_config,
-    _store_cookie_default,
+    _KEYRING_PREFIX, _list_profiles, _load_cookie_config, _saved_auth_file, _save_cookie_config,
+    _store_auth_file, _store_cookie_default,
 )
 from .keyring_logins import (
     _agent_hold_password, _delete_keyring_login, _forget_kept_passwords, _gpg, _GPG_AGENT_CONF,
@@ -54,6 +56,7 @@ def _cmd_cookies(args: argparse.Namespace, use_json: bool) -> int:
         "logout": _cookies_logout,
         "user-browsers": _cookies_user_browsers,
         "keep": _cookies_keep,
+        "auth": _cookies_auth,
     }
     action = getattr(args, "cookies_cmd", None) or "status"
     return actions[action](args)
@@ -65,39 +68,44 @@ def _cookies_status(args: argparse.Namespace) -> int:
     Called by: _cmd_cookies().
     """
     folder = _cookie_folder(create=False)
-    print(f"Cookie folder: {folder}")
+    get_ui().say(f"Cookie folder: {folder}")
     names = _list_profiles(folder)
     if not names:
-        print(f"Saved profiles: none yet. Add one with: {PROG} cookies import FILE")
+        get_ui().say(f"Saved profiles: none yet. Add one with: {PROG} cookies import FILE")
     else:
-        print("Saved profiles:")
+        get_ui().say("Saved profiles:")
         for name in names:
             try:
                 _path, total, ours = _checked_cookie_file(
                     str(folder / f"{name}.txt"), f"Profile '{name}'")
-                print(f"  {name:<20} {total} cookies, {ours} for YouTube/Google")
+                get_ui().say(f"  {name:<20} {total} cookies, {ours} for YouTube/Google")
             except YTMusicWrapperError as exc:
-                print(f"  {name:<20} NOT USABLE: {exc}")
+                get_ui().say(f"  {name:<20} NOT USABLE: {exc}")
     cfg = _load_cookie_config()
     saved = _keyring_names(cfg)
-    print("Saved logins (keyring, encrypted): " + (", ".join(saved) if saved else
+    get_ui().say("Saved logins (keyring, encrypted): " + (", ".join(saved) if saved else
           f"none yet. Sign in with: {PROG} cookies login"))
     defaults = _cookie_defaults(cfg)
     for context in _COOKIE_CONTEXTS:
         value = defaults.get(context)
         text = value if isinstance(value, str) else None
-        print(f"Default for {context:<9}: {_describe_cookie_text(text)}")
-    print("Sign-in browsers owned by you (not root): " + ("allowed, with a warning (cookies user-browsers)"
+        get_ui().say(f"Default for {context:<9}: {_describe_cookie_text(text)}")
+    get_ui().say("Sign-in browsers owned by you (not root): " + ("allowed, with a warning (cookies user-browsers)"
           if _user_browsers_allowed() else "not allowed (root-owned browsers only)"))
-    print("Saved login password: " + ("held by this tool's gpg-agent for 15 minutes (cookies keep)"
+    get_ui().say("Saved login password: " + ("held by this tool's gpg-agent for 15 minutes (cookies keep)"
           if _keep_saved_login_enabled() else f"asked every time (set {PROG} cookies keep on to change)"))
     if cfg.get("ask_signin", True) is False:
-        print(f"The sign-in question at the start of a command is off ({PROG} cookies login still works).")
-    print("Browsers you can use: " + ", ".join(_BROWSERS))
-    print("Anonymous first: a default above is used only when YouTube asks for a sign-in "
+        get_ui().say("The \"sign in now?\" question after a sign-in error is off "
+                     f"({PROG} cookies login still works, and turns it back on).")
+    auth = _saved_auth_file()
+    get_ui().say("Auth file for album lookups: " + (
+        f"{auth} (offered only when YouTube Music hides album tracks from a signed-out lookup)"
+        if auth else f"none (set one with: {PROG} cookies auth FILE)"))
+    get_ui().say("Browsers you can use: " + ", ".join(_BROWSERS))
+    get_ui().say("Anonymous first: a default above is used only when YouTube asks for a sign-in "
           "and you say yes (--cookies NAME uses one from the start).")
-    print("Nothing is read from a browser or a file until a command needs it.")
-    print("Downloads and mpv get private copies of a cookie file, deleted when they finish.")
+    get_ui().say("Nothing is read from a browser or a file until a command needs it.")
+    get_ui().say("Downloads and mpv get private copies of a cookie file, deleted when they finish.")
     return 0
 
 
@@ -124,11 +132,11 @@ def _cookies_import(args: argparse.Namespace) -> int:
             f"A profile named '{name}' already exists. Add --force to replace it."
         )
     _atomic_write_private(dest, data)
-    print(f"Saved profile '{name}' in {folder}: {total} cookies, "
+    get_ui().say(f"Saved profile '{name}' in {folder}: {total} cookies, "
           f"{ours} for YouTube/Google.")
-    print("Your original file was not deleted. Delete it yourself once you no longer need it.")
+    get_ui().say("Your original file was not deleted. Delete it yourself once you no longer need it.")
     if args.use_for:
-        print(_store_cookie_default(name, _contexts_for(args.use_for)))
+        get_ui().say(_store_cookie_default(name, _contexts_for(args.use_for)))
     return 0
 
 
@@ -137,7 +145,7 @@ def _cookies_use(args: argparse.Namespace) -> int:
 
     Called by: _cmd_cookies().
     """
-    print(_store_cookie_default(args.source, _contexts_for(args.use_for)))
+    get_ui().say(_store_cookie_default(args.source, _contexts_for(args.use_for)))
     return 0
 
 
@@ -158,9 +166,9 @@ def _cookies_choose(args: argparse.Namespace) -> int:
     for browser in _BROWSERS:
         options.append((f"browser: {browser}", browser))
     options.append(("a cookies.txt file (you type its path)", None))
-    print("Choose a login:")
+    get_ui().say("Choose a login:")
     for number, (label, _text) in enumerate(options, 1):
-        print(f"  {number:>2}) {label}")
+        get_ui().say(f"  {number:>2}) {label}")
     raw = _cookie_question(f"Number [1-{len(options)}]: ")
     if not raw.isdigit() or not 1 <= int(raw) <= len(options):
         raise YTMusicWrapperError("That is not a number from the list.")
@@ -173,7 +181,7 @@ def _cookies_choose(args: argparse.Namespace) -> int:
         choice = {"1": "download", "2": "mpv", "3": "both"}.get(answer)
         if choice is None:
             raise YTMusicWrapperError("Answer 1, 2 or 3.")
-    print(_store_cookie_default(text, _contexts_for(choice)))
+    get_ui().say(_store_cookie_default(text, _contexts_for(choice)))
     return 0
 
 
@@ -186,20 +194,20 @@ def _cookies_folder(args: argparse.Namespace) -> int:
     if args.path is None:
         folder = _cookie_folder(create=False)
         kind = "set by you" if cfg.get("folder") else "default"
-        print(f"Cookie folder ({kind}): {folder}")
+        get_ui().say(f"Cookie folder ({kind}): {folder}")
         if not folder.is_dir():
-            print("  (not created yet; `cookies import` creates it)")
+            get_ui().say("  (not created yet; `cookies import` creates it)")
         return 0
     if args.path.strip().lower() == "default":
         cfg.pop("folder", None)
         _save_cookie_config(cfg)
-        print(f"Cookie folder reset to the default: {_cookie_folder(create=False)}")
+        get_ui().say(f"Cookie folder reset to the default: {_cookie_folder(create=False)}")
         return 0
     folder = _checked_cookie_folder(args.path, create=True)
     cfg["folder"] = str(folder)
     _save_cookie_config(cfg)
-    print(f"Cookie folder set to {folder}.")
-    print("Profiles in the previous folder were not moved. Copy any you want here.")
+    get_ui().say(f"Cookie folder set to {folder}.")
+    get_ui().say("Profiles in the previous folder were not moved. Copy any you want here.")
     return 0
 
 
@@ -220,7 +228,7 @@ def _cookies_remove(args: argparse.Namespace) -> int:
             raise YTMusicWrapperError("Add --yes to delete without a question.")
         answer = _cookie_question(f"Delete the saved cookie profile '{name}'? [y/N] ").lower()
         if answer not in ("y", "yes"):
-            print("Kept.")
+            get_ui().say("Kept.")
             return 0
     path.unlink()
     cfg = _load_cookie_config()
@@ -233,7 +241,7 @@ def _cookies_remove(args: argparse.Namespace) -> int:
     message = f"Deleted '{name}'."
     if cleared:
         message += f" It was the default for {', '.join(cleared)}; those are now off."
-    print(message)
+    get_ui().say(message)
     return 0
 
 
@@ -264,7 +272,7 @@ def _cookies_keep(args: argparse.Namespace) -> int:
     if state == "test":
         return _keep_self_test()
     if state is None:
-        print("gpg-agent holds a saved login's password for 15 minutes: "
+        get_ui().say("gpg-agent holds a saved login's password for 15 minutes: "
               + ("on" if _keep_saved_login_enabled() else "off (the password is asked every time)"))
         return 0
     cfg = _load_cookie_config()
@@ -272,14 +280,32 @@ def _cookies_keep(args: argparse.Namespace) -> int:
     _save_cookie_config(cfg)
     if state == "off":
         _forget_kept_passwords()
-        print("Off: a saved login's password is asked every time; gpg-agent forgot any it held.")
+        get_ui().say("Off: a saved login's password is asked every time; gpg-agent forgot any it held.")
     else:
         home = _tool_gnupg_home()
-        print("On: after a saved login's password is typed, this tool's own gpg-agent holds it\n"
+        get_ui().say("On: after a saved login's password is typed, this tool's own gpg-agent holds it\n"
               f"in memory for up to 15 minutes (settings: {home}/gpg-agent.conf).\n"
               "Opened logins are still deleted when each command ends. Any program running as\n"
               "you could ask that gpg-agent for the password during those 15 minutes.\n"
               f"Check it works here with: {PROG} cookies keep test")
+    return 0
+
+
+def _cookies_auth(args: argparse.Namespace) -> int:
+    """`cookies auth [FILE|none]`: show, save or forget the ytmusicapi auth file for album lookups.
+
+    Made with `ytmusicapi browser` (signed in to an account made just for
+    this tool). Anonymous first: album lookups start signed out; this file
+    is offered only when YouTube Music hides tracks from that lookup.
+    --auth FILE on a command still uses a file from the start.
+    Called by: _cmd_cookies().
+    """
+    path = getattr(args, "path", None)
+    if path is None:
+        auth = _saved_auth_file()
+        get_ui().say("Auth file for album lookups: " + (auth or "none"))
+        return 0
+    get_ui().say(_store_auth_file(path))
     return 0
 
 
@@ -304,9 +330,9 @@ def _keep_self_test() -> int:
     def check(label: str, ok: bool, detail: str = "") -> bool:
         """Record and print one step's PASS/FAIL; return `ok`."""
         results.append((label, ok, detail))
-        print(f"  [{'PASS' if ok else 'FAIL'}] {label}" + (f" ({detail})" if detail else ""))
+        get_ui().say(f"  [{'PASS' if ok else 'FAIL'}] {label}" + (f" ({detail})" if detail else ""))
         return ok
-    print("Checking that gpg-agent can hold a saved login's password (about 6 seconds) ...")
+    get_ui().say("Checking that gpg-agent can hold a saved login's password (about 6 seconds) ...")
     test_ttl = 3
     test_home = _ensure_private_dir(_unlocked_dir() / f"keeptest-{secrets.token_hex(6)}")
     try:
@@ -348,9 +374,9 @@ def _keep_self_test() -> int:
         shutil.rmtree(test_home, ignore_errors=True)
     failed = [label for label, ok, _ in results if not ok]
     if failed:
-        print(f"{len(failed)} step(s) FAILED. Keep `cookies keep off` until this passes.")
+        get_ui().say(f"{len(failed)} step(s) FAILED. Keep `cookies keep off` until this passes.")
         return 1
-    print("All steps passed: `cookies keep on` works on this computer.")
+    get_ui().say("All steps passed: `cookies keep on` works on this computer.")
     return 0
 
 
@@ -364,18 +390,18 @@ def _cookies_user_browsers(args: argparse.Namespace) -> int:
     """
     state = getattr(args, "state", None)
     if state is None:
-        print("Sign-in browsers owned by you (not root): "
+        get_ui().say("Sign-in browsers owned by you (not root): "
               + ("allowed, with a warning" if _user_browsers_allowed() else "not allowed"))
         return 0
     cfg = _load_cookie_config()
     cfg["allow_user_browsers"] = state == "on"
     _save_cookie_config(cfg)
     if state == "on":
-        print("On: browsers installed as you (for example in your home folder) are offered.\n"
+        get_ui().say("On: browsers installed as you (for example in your home folder) are offered.\n"
               "WARNING: any program running as you could replace such a browser and see the\n"
               "Google sign-in. Root-owned browsers (apt, snap, /opt) do not have this risk.")
     else:
-        print("Off: only browsers that root alone can change are offered.")
+        get_ui().say("Off: only browsers that root alone can change are offered.")
     return 0
 
 
@@ -397,13 +423,13 @@ def _cookies_logout(args: argparse.Namespace) -> int:
         if not sys.stdin.isatty():
             raise YTMusicWrapperError("Add --yes to delete without a question.")
         if _cookie_question(f"Delete {what}? [y/N] ").lower() not in ("y", "yes"):
-            print("Kept.")
+            get_ui().say("Kept.")
             return 0
     if args.all:
         removed = _clear_all_logins()
-        print("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
+        get_ui().say("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
     else:
         _delete_keyring_login(args.name)
-        print(f"Deleted the saved login '{args.name}'. Defaults that used it are now off.")
-    print("Your normal browsers' own logins were not touched.")
+        get_ui().say(f"Deleted the saved login '{args.name}'. Defaults that used it are now off.")
+    get_ui().say("Your normal browsers' own logins were not touched.")
     return 0

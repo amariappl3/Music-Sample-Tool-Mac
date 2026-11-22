@@ -244,13 +244,11 @@ def _streams(targets: list[str]) -> bool:
     return any(t.startswith(("http://", "https://")) for t in targets)
 
 
-def _stream_login(targets: list[str], *, explicit: Optional[str], may_offer: bool,
-                  new_mpv: bool) -> Optional[str]:
+def _stream_login(targets: list[str], *, explicit: Optional[str], new_mpv: bool) -> Optional[str]:
     """The login to give the mpv about to start, opened and ready; None = anonymous.
 
         targets    what will play (local file paths or links)
         explicit   --cookies, or MPV_YTDL_COOKIES you set yourself
-        may_offer  with no login at all, "sign in now?" may be asked
         new_mpv    True when a new mpv will start (none is running, or it
                    is about to be restarted)
 
@@ -265,7 +263,7 @@ def _stream_login(targets: list[str], *, explicit: Optional[str], may_offer: boo
             "nothing streams" if new_mpv else "the running player keeps its own"))
         return None
     from .signin import _resolve_login
-    return _resolve_login("mpv", explicit, may_offer=may_offer)
+    return _resolve_login("mpv", explicit)
 
 
 @contextlib.contextmanager
@@ -296,8 +294,8 @@ def _mpv_login_env(text: Optional[str]) -> Iterator[None]:
         _delete_unlocked_copies()
 
 
-def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
-                               explicit: Optional[str]) -> Optional[str]:
+def _login_after_sign_in_error(probe: str, stderr_tail: str, *, explicit: Optional[str],
+                               may_offer: bool = False) -> Optional[str]:
     """After a stream failed: offer to restart the player with your saved login.
 
         probe        what yt-dlp said when asked directly (_probe_stream_error);
@@ -306,6 +304,9 @@ def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
         explicit     the login chosen for, or already used by, this command
                      (a login, or "none"); then nothing is offered, but an
                      unrecognised error is still warned about
+        may_offer    with NO saved login: "sign in now?" may be asked
+                     (_offer_signin_after_error; False for --json, --yes,
+                     and without a full terminal or the window)
 
     yt-dlp's answer decides (login_errors._classify_error). When it had none,
     only a sign-in wording in mpv's own output counts (e.g. a 403 from
@@ -313,15 +314,16 @@ def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
     An unrecognised answer is warned about loudly (_warn_unrecognised) and
     then treated as a possible sign-in error.
     Asked only when all of these hold: a login might fix it, no login was
-    chosen for this command, you have a saved login for mpv, and a person
-    can answer (get_ui().interactive()). Returns the opened login (its
-    password is asked now), or None. A login that cannot be opened is
-    reported and None returned.
+    chosen for this command, and a person can answer (get_ui().interactive()).
+    With a saved login for mpv: restart with it? With none (and may_offer):
+    sign in now? Returns the opened login (a saved one asks its password
+    now), or None. A login that cannot be opened, or a sign-in that is
+    cancelled, is reported and None returned.
     Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
     """
     from .cookie_files import _describe_cookie_text
     from .login_errors import _classify_error, _warn_unrecognised
-    from .signin import _open_login, _saved_login
+    from .signin import _offer_signin_after_error, _open_login, _saved_login
     if probe:
         kind, reason, note = _classify_error(probe)
     else:
@@ -334,6 +336,15 @@ def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
         return None
     saved = _saved_login("mpv")
     ui = get_ui()
+    if saved is None and may_offer and ui.interactive():
+        try:
+            text = _offer_signin_after_error("mpv", reason)
+        except YTMusicWrapperError as exc:
+            ui.say(f"Not signed in: {exc}", error=True)
+            return None
+        if text:
+            _trace("_login_after_sign_in_error", "sign-in error: you signed in; restarting the player")
+        return text
     if saved is None or not ui.interactive():
         if saved is not None:
             ui.say(f"Your saved login ({_describe_cookie_text(saved)}) was not used: "
@@ -364,7 +375,8 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
     """Play `target` in the kept-alive mpv with the right login: anonymous first.
 
         explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
-        may_offer      "sign in now?" may be asked when you have no login at all
+        may_offer      with NO saved login, "sign in now?" may be asked after a
+                       sign-in error (14.0.1: no longer at the start)
         cookies_given  --cookies was given (as in play_kept_alive: a note
                        says a running mpv keeps its own login)
         (the rest as in play_kept_alive)
@@ -377,14 +389,14 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
     Called by: main() (`play`), services.play_result() (the window).
     """
     new_mpv = not player_status(details=False).running
-    text = _stream_login([target], explicit=explicit, may_offer=may_offer, new_mpv=new_mpv)
+    text = _stream_login([target], explicit=explicit, new_mpv=new_mpv)
     with _mpv_login_env(text):
         outcome = play_kept_alive(target, video=video, skip_current=skip_current,
                                   pause_at_start=pause_at_start, cookies_given=cookies_given)
     if outcome.playing:
         return outcome
     retry = _login_after_sign_in_error(outcome.probe_msg, outcome.stderr_tail,
-                                       explicit=explicit or text)
+                                       explicit=explicit or text, may_offer=may_offer)
     if retry is None:
         return outcome
     player_quit()
@@ -404,14 +416,14 @@ def play_private(target: str, *, video: bool = False, explicit: Optional[str] = 
     is printed and ForegroundStartFailed (a YTMusicWrapperError) raised.
     Called by: main() (`play --no-keep-alive`).
     """
-    text = _stream_login([target], explicit=explicit, may_offer=may_offer, new_mpv=True)
+    text = _stream_login([target], explicit=explicit, new_mpv=True)
     try:
         with _mpv_login_env(text):
             play_with_mpv(target, audio_only=not video, report=False)
         return
     except ForegroundStartFailed as failed:
         retry = _login_after_sign_in_error(failed.probe, failed.stderr_tail,
-                                           explicit=explicit or text)
+                                           explicit=explicit or text, may_offer=may_offer)
         if retry is None:
             failed.report()
             raise

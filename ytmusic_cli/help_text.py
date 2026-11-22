@@ -723,9 +723,21 @@ SIGN IN WITH A BROWSER (easiest)
                      sign-in (see ANONYMOUS FIRST)
       [3] clear      delete EVERY login this tool keeps, sign in again,
                      then choose [1] or [2]
-    With no login at all (none saved), a download, or a play that
-    streams in a new player, asks in a terminal whether to sign in.
-    Answer [3] there to turn that question off.
+    With no login saved, nothing is asked when a command starts. Only
+    when YouTube refuses a stream with a sign-in error does playback (in
+    a terminal or the window) ask whether to sign in now; answer [3]
+    there to turn that question off. Downloads offer your Firefox login
+    then, as before. The window can also sign in from its Logins tab.
+
+AUTH FILE FOR ALBUM LOOKUPS
+    {prog} cookies auth FILE     save one (made with `ytmusicapi browser`)
+    {prog} cookies auth none     forget it
+    {prog} cookies auth          show it
+    YouTube Music hides some albums' tracks from signed-out lookups. Album
+    lookups stay signed out; only when YouTube Music marks tracks of an
+    album unavailable to that lookup are you asked whether to look it up
+    again with this file (the result is kept only if it finds more).
+    --auth FILE on a command uses a file from the start instead.
 
     A SAVED LOGIN asks its password EVERY time it is used; the password
     is never stored. Without it the saved login cannot be read: not by

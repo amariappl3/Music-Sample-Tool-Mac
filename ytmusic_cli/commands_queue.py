@@ -32,6 +32,7 @@ from .storage import (
 )
 from .mpv_cleanup import _remove_socket_dir
 from .downloader_state import _notice_set
+from .cookie_files import _saved_auth_file
 from .ui import _PROMPT_LOCK
 from .ytmusic_api import YouTubeMusic
 from .playback import (
@@ -180,11 +181,61 @@ def _watch_queue(args: argparse.Namespace) -> int:
 def _report_album_shortfall(report: AlbumResolution) -> None:
     """Print the "resolved N of M tracks" line when tracks are missing.
 
-    Called by: _cmd_download(), _resolve_queue_target().
+    Called by: _album_report().
     """
     message = report.shortfall_message()
     if message:
         get_ui().say(message, error=True)
+
+
+def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumResolution]:
+    """Look an album up signed out; if YouTube Music hides tracks from that, offer your auth file.
+
+    Anonymous first (14.0.1): the lookup is signed out, and the "resolved N
+    of M tracks" line is shown (_report_album_shortfall). Only when YouTube
+    Music marks rows unavailable to that signed-out request, you have saved
+    an auth file (`cookies auth FILE`, or the window's Logins tab) and a
+    person can answer, you are asked whether to look the album up again
+    signed in. The signed-in result is kept only if it resolved more tracks.
+    Returns (the client to use from here on, the album report): the
+    signed-in client only when its result was kept, so filling the
+    remaining gaps by search is signed in too.
+    Called by: _resolve_queue_target(), _cmd_download() (commands_download).
+    """
+    report = yt.resolve_album_report(target)
+    _report_album_shortfall(report)
+    if not report.unavailable_rows or getattr(yt, "_authed", False):
+        return yt, report
+    auth, ui = _saved_auth_file(), get_ui()
+    if auth is None or not ui.interactive():
+        return yt, report
+    with _PROMPT_LOCK:
+        choice = ui.choose(
+            f"YouTube Music hides {report.unavailable_rows} track(s) of this album from a "
+            "signed-out lookup.\nLook the album up again signed in, with your auth file "
+            f"({auth})?", ["Yes, look it up signed in", "No, keep the signed-out result"],
+            on_no_answer="keeping the signed-out result")
+    if choice != 0:
+        _trace("_album_report", "tracks hidden signed out: you kept the signed-out result")
+        return yt, report
+    try:
+        signed_in = YouTubeMusic(auth=auth, use_tracker=yt._use_tracker,
+                                 library_root=str(yt.library_root))
+        again = signed_in.resolve_album_report(target)
+    except YTMusicWrapperError as exc:
+        ui.say(f"  The signed-in lookup failed: {exc}. Keeping the signed-out result.", error=True)
+        return yt, report
+    total = again.track_count or len(again.slots)
+    if len(again.rows) <= len(report.rows):
+        ui.say(f"  Signed in, YouTube Music gave {len(again.rows)} of {total} tracks (signed "
+               f"out: {len(report.rows)}); keeping the signed-out result.", error=True)
+        _trace("_album_report", "signed-in lookup found no more tracks")
+        return yt, report
+    ui.say(f"  Signed in: {len(again.rows)} of {total} tracks resolved "
+           f"(signed out: {len(report.rows)}).", error=True)
+    _report_album_shortfall(again)
+    _trace("_album_report", "signed-in lookup found more tracks: using it")
+    return signed_in, again
 
 
 def _album_loose_plan(report: AlbumResolution) -> dict[int, tuple[str, str, str]]:
@@ -299,9 +350,11 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
         # own playlist (--album-fill playlist) is often served even when
         # the single tracks are not.
         get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to this "
-              "signed-out request. --auth FILE (made with `ytmusicapi browser`) often "
-              "makes them available; otherwise `--album-fill playlist` is usually the "
-              "only mode that can fill them.", error=True)
+              "signed-out request. An auth file (made with `ytmusicapi browser`) often "
+              f"makes them available: save one with `{PROG} cookies auth FILE` (or in the "
+              "window's Logins tab) to be offered a signed-in lookup, or pass --auth FILE; "
+              "otherwise `--album-fill playlist` is usually the only mode that can fill "
+              "them.", error=True)
     # Which mode? Without one, and without a terminal, stop with a hint.
     mode = _album_fill_mode(requested)
     plan = _album_loose_plan(report) if report.playlist_rows else {}
@@ -431,8 +484,7 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
         entries.append(entry)
         return entries
     if kind == "album":
-        report = yt.resolve_album_report(target)
-        _report_album_shortfall(report)
+        yt, report = _album_report(yt, target)
         report = _complete_album(yt, report, album_fill, interactive=interactive)
         for vid, playable, title, artist, album in report.rows:
             source = "local" if not playable.startswith(("http://", "https://")) else "remote"
@@ -770,7 +822,8 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
     """queue_start() with the right login: anonymous first.
 
         explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
-        may_offer      "sign in now?" may be asked when you have no login at all
+        may_offer      with NO saved login, "sign in now?" may be asked after a
+                       sign-in error (14.0.1: no longer at the start)
         cookies_given  --cookies was given: a running kept-alive mpv is
                        restarted so the login applies (only if one was opened)
         (the rest as in queue_start)
@@ -791,14 +844,14 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
     upcoming = [e.target for e in refreshed[first:]]
     running = not block and player_status(details=False).running
     new_mpv = block or not running or cookies_given
-    text = _stream_login(upcoming, explicit=explicit, may_offer=may_offer, new_mpv=new_mpv)
+    text = _stream_login(upcoming, explicit=explicit, new_mpv=new_mpv)
     with _mpv_login_env(text):
         result = queue_start(root, start=start, video=video, no_clear=no_clear, block=block,
                              cookies_given=cookies_given and bool(text))
     if result.playing:
         return result
     retry = _login_after_sign_in_error(result.probe_msg, result.stderr_tail,
-                                       explicit=explicit or text)
+                                       explicit=explicit or text, may_offer=may_offer)
     if retry is None:
         return result
     if result.session is not None:            # the private mpv that failed

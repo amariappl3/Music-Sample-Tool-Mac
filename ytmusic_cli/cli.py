@@ -528,6 +528,11 @@ def _build_parser() -> argparse.ArgumentParser:
                                             "(on/off; off by default; no argument shows it)")
     ck_keep.add_argument("state", nargs="?", choices=["on", "off", "test"],
                          help="on, off, or test (checks it works here)")
+    ck_auth = cksub.add_parser("auth", help="Show, set or forget (none) the ytmusicapi auth file "
+                                            "offered when an album lookup is missing tracks")
+    ck_auth.add_argument("path", nargs="?",
+                         help="A browser.json made with `ytmusicapi browser`, or none "
+                              "(no argument: show it)")
 
     sk = sub.add_parser("skip", help="Advance the kept-alive mpv")
     sk.add_argument("--status", action="store_true")

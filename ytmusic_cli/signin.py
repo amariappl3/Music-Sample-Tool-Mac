@@ -25,11 +25,12 @@ from .constants import (
     _BROWSERS, _COOKIE_CONTEXTS, _COOKIE_DOMAINS, _COOKIE_MAX_BYTES, _others_can_write, PROG,
     UntrustedProgramError, YTMusicWrapperError,
 )
+from .ui import get_ui
 from .hardening import _clamp_text, _ensure_private_dir, _trace
 from .cookie_files import (
     _atomic_write_private, _check_cookie_text, _cookie_default, _cookie_defaults,
     _cookie_folder, _cookie_question, _keyring_names, _KEYRING_PREFIX, _list_profiles,
-    _load_cookie_config, _login_kind, _parse_cookie_source, _pick_number, _save_cookie_config,
+    _load_cookie_config, _login_kind, _parse_cookie_source, _save_cookie_config,
     _store_cookie_default,
 )
 from .keyring_logins import (
@@ -296,7 +297,7 @@ def _check_browser_program(program: str, label: str) -> None:
     if level == "root":
         return
     if level == "user" and _user_browsers_allowed():
-        print(_user_browser_warning(label, why), file=sys.stderr)
+        get_ui().say(_user_browser_warning(label, why), error=True)
         return
     hint = (f" To allow browsers owned by you (less safe): {PROG} cookies user-browsers on"
             if level == "user" else "")
@@ -332,18 +333,18 @@ def _choose_signin_browser() -> tuple[str, str, str, bool]:
             "No supported browser was found (Firefox, Mullvad, Chromium, Brave, Vivaldi, "
             "Edge, Opera or Chrome). Install Firefox: sudo apt install firefox"
         )
-    print("\nWhich installed browser should open the sign-in window?")
-    print("(It opens a NEW, EMPTY profile that is deleted afterwards. "
-          "Your normal browser is not touched.)")
-    for number, (_name, label, _program, _chromium) in enumerate(browsers, 1):
-        print(f"  [{number}] {label}")
-    for where, why in skipped:
-        print(f"  (not offered, UNTRUSTED-BROWSER) {where}: {why}")
+    notes = [f"  (not offered, UNTRUSTED-BROWSER) {where}: {why}" for where, why in skipped]
     if any(browser[0] == "chrome" for browser in browsers):
-        print(_CHROME_WARNING)
-    choice = browsers[_pick_number(len(browsers), default=1) - 1]
+        notes.append(_CHROME_WARNING)
+    picked = get_ui().pick(
+        "\nWhich installed browser should open the sign-in window?\n"
+        "(It opens a NEW, EMPTY profile that is deleted afterwards. "
+        "Your normal browser is not touched.)",
+        [label for _name, label, _program, _chromium in browsers],
+        default=1, notes="\n".join(notes))
+    choice = browsers[picked]
     if choice[0] == "chrome":
-        print("You chose Google Chrome, which is not recommended (see the note above).")
+        get_ui().say("You chose Google Chrome, which is not recommended (see the note above).")
     return choice
 
 
@@ -430,10 +431,10 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
         # --no-remote --new-instance: a separate Firefox even if one is open.
         command = [program, "--no-remote", "--new-instance", "--profile", str(profile), _SIGNIN_URL]
     _check_browser_program(program, label)          # again, right before it starts
-    print(f"\nOpening {label.split(' (')[0]} ...")
-    print("  1. Sign in with the account for this tool (a throwaway account is best).")
-    print("  2. Wait until YouTube Music shows your account picture (top right).")
-    print("  3. Close the browser window. The tool then continues by itself.")
+    get_ui().say(f"\nOpening {label.split(' (')[0]} ...")
+    get_ui().say("  1. Sign in with the account for this tool (a throwaway account is best).")
+    get_ui().say("  2. Wait until YouTube Music shows your account picture (top right).")
+    get_ui().say("  3. Close the browser window. The tool then continues by itself.")
     _trace("_run_signin_browser", f"sign-in window opened ({name})")
     proc: Optional[subprocess.Popen] = None
     try:
@@ -554,8 +555,8 @@ def _print_login_commands(name: str) -> None:
 
     Called by: _signin_flow().
     """
-    print(f"\nSaved as '{name}' and set as the login for downloads and playback.")
-    print("Commands for your logins:")
+    get_ui().say(f"\nSaved as '{name}' and set as the login for downloads and playback.")
+    get_ui().say("Commands for your logins:")
     for command, what in (
         ("cookies status", "which login is used where"),
         ("cookies use none --for both", "stop using a login (it stays saved)"),
@@ -564,18 +565,19 @@ def _print_login_commands(name: str) -> None:
         (f"cookies logout {name}", "delete this saved login"),
         ("cookies logout --all", "delete every login this tool keeps"),
     ):
-        print(f"  {PROG} {command:<44} {what}")
+        get_ui().say(f"  {PROG} {command:<44} {what}")
 
 
 def _signin_flow(for_command: bool) -> Optional[str]:
     """Sign in with a browser, then [1] use once, [2] save, or [3] clear everything and sign in again.
 
-    for_command=True: a command is waiting for this login (the question at
-    its start); the opened login's path is returned for it.
+    for_command=True: a command is waiting for this login (it was offered
+    after a sign-in error); the opened login's path is returned for it.
     for_command=False (`cookies login`): "use once" keeps the login for your
     next download or play command (30 minutes at most); returns None.
-    After [3] only [1] and [2] are offered.
-    Called by: _offer_signin(), _cookies_login().
+    After [3] only [1] and [2] are offered. No answer cancels (YTMusicWrapperError).
+    Called by: _offer_signin_after_error(), _cookies_login(), and the window's
+    Logins tab (services.login_signin).
     """
     browser = _choose_signin_browser()
     data = _run_signin_browser(browser)
@@ -588,26 +590,23 @@ def _signin_flow(for_command: bool) -> Optional[str]:
     cleared = False
     while True:
         shown = options[:2] if cleared else options
-        print("\nSigned in. What should the tool do with this login?")
-        for number, text in enumerate(shown, 1):
-            print(f"  [{number}] {text}")
-        choice = _pick_number(len(shown))
+        choice = get_ui().pick("\nSigned in. What should the tool do with this login?", shown) + 1
         if choice != 3:
             break
         if _cookie_question("Delete every saved login, cookie profile and opened login of "
                             "this tool? [y/N] ").lower() not in ("y", "yes"):
-            print("Nothing was deleted.")
+            get_ui().say("Nothing was deleted.")
             continue
         removed = _clear_all_logins()
-        print("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
-        print("Your normal browsers' own logins were not touched. Now sign in again.")
+        get_ui().say("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
+        get_ui().say("Your normal browsers' own logins were not touched. Now sign in again.")
         cleared = True
         data = _run_signin_browser(browser)
     if choice == 1:
         if for_command:
             return str(_write_unlocked(data))
         _atomic_write_private(_unlocked_dir() / _ONCE_NAME, data)
-        print("It will be used by your next download or play command (within 30 "
+        get_ui().say("It will be used by your next download or play command (within 30 "
               "minutes), then deleted.")
         return None
     name = _save_keyring_login(data)
@@ -616,29 +615,37 @@ def _signin_flow(for_command: bool) -> Optional[str]:
     return str(_write_unlocked(data)) if for_command else None
 
 
-def _offer_signin(context: str) -> Optional[str]:
-    """At the start of a command with no login: ask whether to sign in now.
+def _offer_signin_after_error(context: str, reason: str) -> Optional[str]:
+    """YouTube refused with a sign-in error and NO login is saved: offer to sign in now.
 
-    [1] sign in now, [2] not now, [3] never ask again ("ask_signin": false
-    in cookies.json; `cookies login` still works any time).
-    Returns the login for this command, or None.
-    Called by: _resolve_login().
+        context  "mpv" (playback) or "download"
+        reason   why YouTube refused, e.g. "YouTube wants to confirm your age"
+    Anonymous first (14.0.1): this used to be asked at the START of a
+    download or stream; now only after YouTube actually refuses. Asked only
+    when a menu can be shown (get_ui().can_show_menus()) and you have not
+    turned it off. Answers: [1] sign in now (_signin_flow), [2] not now,
+    [3] never ask again ("ask_signin": false in cookies.json; `cookies
+    login` turns it back on). No answer means "not now".
+    Returns the opened login for this command, or None.
+    Called by: _login_after_sign_in_error() (commands_player).
     """
+    cfg = _load_cookie_config()
+    if cfg.get("ask_signin", True) is False or not get_ui().can_show_menus():
+        return None
     job = "downloads" if context == "download" else "playback"
-    print(f"No login is set for {job}. Some tracks (age-restricted, members-only ...)\n"
-          "need a signed-in YouTube account. Use an account made just for this tool\n"
-          "(a throwaway), never your main account.")
-    print("  [1] Sign in now")
-    print("  [2] Not now")
-    print(f"  [3] No, and do not ask again (sign in later with: {PROG} cookies login)")
-    choice = _pick_number(3, default=2)
-    if choice == 1:
+    choice = get_ui().choose(
+        f"{reason[:1].upper()}{reason[1:]}, and no login is saved for {job}.\n"
+        "Sign in now? A NEW, EMPTY browser profile opens. Use an account made just for\n"
+        "this tool (a throwaway), never your main account.",
+        ["Sign in now", "Not now",
+         f"No, and do not ask again (sign in later with: {PROG} cookies login)"],
+        on_no_answer="not signing in")
+    if choice == 0:
         return _signin_flow(for_command=True)
-    if choice == 3:
-        cfg = _load_cookie_config()
+    if choice == 2:
         cfg["ask_signin"] = False
         _save_cookie_config(cfg)
-        print(f"OK. Sign in any time with: {PROG} cookies login")
+        get_ui().say(f"OK. Sign in any time with: {PROG} cookies login")
     return None
 
 
@@ -680,24 +687,21 @@ def _open_login(text: str) -> str:
     return text
 
 
-def _resolve_login(context: str, explicit: Optional[str], *, may_offer: bool) -> Optional[str]:
+def _resolve_login(context: str, explicit: Optional[str]) -> Optional[str]:
     """The login a command uses FROM THE START: a browser name, a cookie file path, or None.
 
         context    "download" or "mpv"
         explicit   a login named for this command (--cookies), or None
-        may_offer  with no login at all, ask whether to sign in now (terminal only)
 
     Order: `explicit`, then a "use once" sign-in (both are choices you made
     for this command). Your saved login is NOT used here: it waits until
-    YouTube asks for a sign-in. With no login of any kind, saved or not, a
-    terminal is asked whether to sign in now. A saved keyring login named
-    here is opened with its password (_open_login). None means: anonymous.
+    YouTube asks for a sign-in. Nothing is asked here (14.0.1): with no
+    login at all, signing in is offered only after a sign-in error
+    (_offer_signin_after_error). A saved keyring login named here is opened
+    with its password (_open_login). None means: anonymous.
     Called by: _prepare_login(), _stream_login() (commands_player).
     """
     text = explicit or _take_once_login()
-    if (text is None and may_offer and _saved_login(context) is None
-            and _load_cookie_config().get("ask_signin", True) is not False):
-        text = _offer_signin(context)
     if text:
         text = _open_login(text)
     _trace("_resolve_login", f"{context} login: {_login_kind(text)}")
@@ -718,15 +722,16 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
     so playing local files, or playing into a running player, never asks a
     password. The choices are kept on args for that moment:
         args.mpv_explicit   --cookies, or MPV_YTDL_COOKIES you set yourself
-        args.may_offer      whether "sign in now?" may be asked
+        args.may_offer      whether "sign in now?" may be asked AFTER a
+                            sign-in error, when no login is saved (14.0.1:
+                            no longer at the start)
     Called by: main().
     """
     may_offer = (sys.stdin.isatty() and sys.stdout.isatty() and not use_json
                  and not getattr(args, "yes", False))
     if args.command == "download" and not (getattr(args, "status", False)
                                            or getattr(args, "stop", False)):
-        args.cookie_source = _resolve_login("download", getattr(args, "cookie_source", None),
-                                            may_offer=may_offer)
+        args.cookie_source = _resolve_login("download", getattr(args, "cookie_source", None))
     elif args.command == "play" or (args.command == "queue"
                                     and getattr(args, "queue_cmd", None) in ("play", "sync")):
         args.mpv_explicit = (getattr(args, "mpv_cookies", None)

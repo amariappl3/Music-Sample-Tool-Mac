@@ -26,6 +26,12 @@ What it checks (a saved login is set up for every check unless it says otherwise
      one is warned about loudly (once per wording, never in the trace), tagged
      in failure lists, and still offers the login (download --wait, background,
      play); the tool's own messages and mpv-only failures never do
+  9. with no saved login, "sign in now?" is asked only after a sign-in error
+     (never at the start), and its three answers do what they say
+ 10. the numbered menu of `cookies login` (TerminalUI.pick) looks and works
+     as before
+ 11. album lookups: the saved auth file is offered only after YouTube Music
+     hides tracks from a signed-out lookup, and kept only if it finds more
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import builtins
@@ -613,6 +619,189 @@ commands_player.play_target(STREAM)
 check("yt-dlp had no complaint and mpv's own error is not a sign-in one: no warning, no question",
       not rec.asked and not rec.said, str(rec.said))
 FakeSession.stderr_tail = lambda self: ""
+
+print("9. no login saved: \"sign in now?\" only after a sign-in error (14.0.1)")
+from ytmusic_cli import cookie_files  # noqa: E402
+from ytmusic_cli.models import AlbumResolution  # noqa: E402
+
+
+class MenuRecorder(Recorder):
+    """A Recorder that can also show the numbered menus a sign-in needs."""
+    def can_show_menus(self) -> bool:
+        return self.can_ask
+
+
+signed_in: list = []
+
+
+def fake_signin_flow(for_command):
+    """Stand in for the browser sign-in: 'opens' a login and returns it for the command."""
+    signed_in.append(for_command)
+    return fake_open("keyring:new")
+
+
+signin._signin_flow = fake_signin_flow
+SAVED.pop("mpv")
+OPENED.clear()
+rec = MenuRecorder(choices=[0])
+set_ui(rec)
+check("the start of a command asks nothing, even with no login at all",
+      signin._resolve_login("mpv", None) is None and not rec.asked)
+simulate(needs_login=True)
+out = commands_player.play_target(STREAM, may_offer=True)
+check("a sign-in error with no saved login: \"sign in now?\" is asked, naming the reason",
+      len(rec.asked) == 1 and "confirm your age" in rec.asked[0] and "no login is saved" in rec.asked[0],
+      str(rec.asked))
+check("... 'Sign in now' signs in and restarts the player with that login",
+      signed_in == [True] and out.playing and out.login_retry
+      and FakeSession.state["logins_seen"] == [None, str(OPENED[0])], str(FakeSession.state))
+check("... and the opened copy is deleted afterwards", not opened_left())
+rec = MenuRecorder(choices=[1])
+set_ui(rec)
+simulate(needs_login=True)
+out = commands_player.play_target(STREAM, may_offer=True)
+check("'Not now': no sign-in, no restart", len(rec.asked) == 1 and not out.login_retry and signed_in == [True])
+rec = MenuRecorder(choices=[2])
+set_ui(rec)
+simulate(needs_login=True)
+commands_player.play_target(STREAM, may_offer=True)
+check("'Do not ask again' is saved", cookie_files._load_cookie_config().get("ask_signin") is False)
+rec = MenuRecorder(choices=[0])
+set_ui(rec)
+simulate(needs_login=True)
+commands_player.play_target(STREAM, may_offer=True)
+check("... and then it is not asked any more", not rec.asked)
+cfg = cookie_files._load_cookie_config()
+cfg.pop("ask_signin")
+cookie_files._save_cookie_config(cfg)
+simulate(needs_login=True)
+commands_player.play_target(STREAM, may_offer=False)
+check("may_offer False (--json, --yes, no full terminal): not asked", not rec.asked)
+simulate(needs_login=True, why=GONE)
+commands_player.play_target(STREAM, may_offer=True)
+check("an error a login cannot fix: not asked", not rec.asked)
+rec = MenuRecorder(choices=[0], can_ask=False)
+set_ui(rec)
+simulate(needs_login=True)
+commands_player.play_target(STREAM, may_offer=True)
+check("no one to answer: not asked", not rec.asked)
+
+
+def cancelled_signin(for_command):
+    """A sign-in that was cancelled (no answer in its menus)."""
+    raise download.YTMusicWrapperError("No answer given; nothing was changed.")
+
+
+signin._signin_flow = cancelled_signin
+rec = MenuRecorder(choices=[0])
+set_ui(rec)
+simulate(needs_login=True)
+out = commands_player.play_target(STREAM, may_offer=True)
+check("a cancelled sign-in is reported, and nothing restarts",
+      not out.login_retry and any("Not signed in" in s for s in rec.said), str(rec.said))
+SAVED["mpv"] = "keyring:tester"
+
+print("10. the numbered menu (TerminalUI.pick)")
+term = TerminalUI()
+for typed, default, want in ((["2"], None, 1), ([""], 2, 1), (["x", "9", "3"], None, 2)):
+    feed = iter(typed)
+    term.ask_line = lambda prompt, feed=feed: next(feed)        # type: ignore[method-assign]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        got = term.pick("Intro", ["a", "b", "c"], default=default, notes="Note")
+    check(f"typed {typed} (Enter = {default}) -> option {want + 1}", got == want, f"{got}")
+check("... shows the intro, '  [1] a' ... and the notes, as the old menus did",
+      out.getvalue().splitlines()[:5] == ["Intro", "  [1] a", "  [2] b", "  [3] c", "Note"], out.getvalue())
+
+
+def eof(prompt):
+    raise EOFError
+
+
+term.ask_line = eof                                          # type: ignore[method-assign]
+try:
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        term.pick("", ["a"])
+    check("no answer (Ctrl-D) cancels the action", False)
+except download.YTMusicWrapperError as exc:
+    check("no answer (Ctrl-D) cancels the action", "nothing was changed" in str(exc))
+
+print("11. album lookups: the auth file only after signed-out gaps (14.0.1)")
+auth_file = _home / "browser.json"
+auth_file.write_text("{}")
+auth_file.chmod(0o600)
+
+
+def album(found, hidden):
+    """An album report with `found` of 10 tracks resolved and `hidden` rows unavailable signed out."""
+    rep = AlbumResolution(title="A", track_count=10, unavailable_rows=hidden)
+    rep.rows = [(f"V{i:010d}", f"https://x/{i}", f"T{i}", "Artist", "A") for i in range(found)]
+    rep.slots = [r[0] for r in rep.rows] + [None] * (10 - found)
+    return rep
+
+
+class FakeYT:
+    """A signed-out (or, with auth, signed-in) YouTube Music client with a scripted album."""
+    made: list = []
+    signed_in_found = 10
+
+    def __init__(self, auth=None, use_tracker=None, library_root=None):
+        self._authed, self._use_tracker, self.library_root = bool(auth), use_tracker, _home
+        FakeYT.made.append(auth)
+
+    def resolve_album_report(self, target):
+        return album(FakeYT.signed_in_found, 0) if self._authed else album(1, 9)
+
+
+commands_queue.YouTubeMusic = FakeYT                         # type: ignore[misc]
+rec = Recorder(choices=[0])
+set_ui(rec)
+yt, rep = commands_queue._album_report(FakeYT(), "album")
+check("no auth file saved: nothing asked, signed-out result kept", not rec.asked and len(rep.rows) == 1)
+check("cookies auth FILE: a private file in your home is accepted",
+      "browser.json" in cookie_files._store_auth_file(str(auth_file)))
+FakeYT.made.clear()
+yt, rep = commands_queue._album_report(FakeYT(), "album")
+check("signed-out gaps + an auth file: asked, naming how many tracks are hidden",
+      len(rec.asked) == 1 and "hides 9 track(s)" in rec.asked[0], str(rec.asked))
+check("... Yes: looked up again signed in, and that result (and client) is used",
+      len(rep.rows) == 10 and yt._authed and FakeYT.made[-1] == str(auth_file), str(FakeYT.made))
+rec = Recorder(choices=[1])
+set_ui(rec)
+yt, rep = commands_queue._album_report(FakeYT(), "album")
+check("No: the signed-out result is kept, no signed-in client made", len(rep.rows) == 1 and not yt._authed)
+rec = Recorder(choices=[0])
+set_ui(rec)
+FakeYT.signed_in_found = 1
+yt, rep = commands_queue._album_report(FakeYT(), "album")
+check("signed in found no more tracks: the signed-out result is kept, and it says so",
+      not yt._authed and any("keeping the signed-out result" in s for s in rec.said), str(rec.said))
+FakeYT.signed_in_found = 10
+rec = Recorder(choices=[0])
+set_ui(rec)
+authed = FakeYT(auth=str(auth_file))
+authed.resolve_album_report = lambda target: album(1, 9)          # type: ignore[method-assign]
+commands_queue._album_report(authed, "album")
+check("already signed in (--auth): nothing asked", not rec.asked)
+rec = Recorder(choices=[0], can_ask=False)
+set_ui(rec)
+commands_queue._album_report(FakeYT(), "album")
+check("no one to answer: nothing asked", not rec.asked)
+loose = _home / "loose.json"
+loose.write_text("{}")
+loose.chmod(0o644)
+cookie_files._store_auth_file(str(loose))
+check("an auth file others could read is made private (0600), as --auth does",
+      loose.stat().st_mode & 0o777 == 0o600, oct(loose.stat().st_mode))
+outside = Path(tempfile.mkdtemp(prefix="t14auth-", dir="/tmp")) / "browser.json"
+outside.write_text("{}")
+try:
+    cookie_files._store_auth_file(str(outside))
+    check("an auth file outside your home (e.g. /tmp) is refused", False)
+except download.YTMusicWrapperError:
+    check("an auth file outside your home (e.g. /tmp) is refused", True)
+check("cookies auth none: forgotten", "signed out" in cookie_files._store_auth_file("none")
+      and cookie_files._saved_auth_file() is None)
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)

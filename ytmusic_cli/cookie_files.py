@@ -2,8 +2,9 @@
 
 Where cookie files are kept and how they are checked, the settings file
 (cookies.json) with the default login for downloads and for mpv, the
-private per-run copies handed to yt-dlp and mpv, and the small number
-menu used by the cookie questions (_pick_number).
+private per-run copies handed to yt-dlp and mpv, the ytmusicapi auth
+file saved for album lookups (14.0.1), and the one-line question the
+cookie actions ask (_cookie_question; numbered menus are get_ui().pick()).
 """
 
 
@@ -11,20 +12,19 @@ import contextlib
 import json
 import os
 import secrets
-import sys
 from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
     _BROWSERS, _CONTROL_RE, _COOKIE_CONFIG_MAX_BYTES, _COOKIE_CONFIG_NAME, _COOKIE_CONTEXTS,
     _COOKIE_DEFAULT_FOLDER, _COOKIE_DOMAINS, _COOKIE_MAX_BYTES, _MAX_INPUT,
-    _MAX_PROMPT_INVALID, _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, PROG,
+    _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, PROG,
     YTMusicWrapperError,
 )
 from .hardening import (
     _ensure_private_dir, _private_state_dir, _read_small_file, _strip_control, _trace,
 )
-from .secret_files import _validate_private_file
+from .secret_files import _validate_private_file, sanitize_and_validate_auth_path
 from .ui import get_ui
 
 
@@ -198,8 +198,8 @@ def _load_cookie_config() -> dict[str, Any]:
     except (ValueError, RecursionError):
         cfg = None
     if not isinstance(cfg, dict):
-        print(f"Warning: {path} is unreadable, not yours, or damaged; "
-              "using the defaults.", file=sys.stderr)
+        get_ui().say(f"Warning: {path} is unreadable, not yours, or damaged; "
+              "using the defaults.", error=True)
         return {}
     return cfg
 
@@ -221,6 +221,42 @@ def _cookie_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
     """
     defaults = cfg.get("defaults")
     return defaults if isinstance(defaults, dict) else {}
+
+
+def _saved_auth_file() -> Optional[str]:
+    """The ytmusicapi auth file saved for album lookups, or None (14.0.1).
+
+    Set with `cookies auth FILE` or in the window's Logins tab; stored as a
+    path ("ytmusic_auth" in cookies.json), never the file's contents. The
+    file is checked again (sanitize_and_validate_auth_path) each time it is
+    used, so one that was changed or moved since is refused then.
+    Called by: _album_report() (commands_queue), _cookies_status(),
+    services.login_overview().
+    """
+    value = _load_cookie_config().get("ytmusic_auth")
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _store_auth_file(raw: Optional[str]) -> str:
+    """Save the auth file for album lookups (or forget it: None, "" or "none"). Returns what to show.
+
+    The file must pass the same checks as --auth (yours, private, in your
+    home or runtime folder, not /tmp); YTMusicWrapperError otherwise.
+    Anonymous first: it is used only after YouTube Music hides album
+    tracks from a signed-out lookup, and only if you say yes then.
+    Called by: _cookies_auth(), services.login_set_auth_file().
+    """
+    cfg = _load_cookie_config()
+    if raw is None or raw.strip().lower() in ("", "none", "off"):
+        cfg.pop("ytmusic_auth", None)
+        _save_cookie_config(cfg)
+        return "No auth file: album lookups stay signed out."
+    checked = sanitize_and_validate_auth_path(raw.strip())
+    cfg["ytmusic_auth"] = checked
+    _save_cookie_config(cfg)
+    return (f"Auth file for album lookups: {checked}\n"
+            "It is offered only when YouTube Music hides album tracks from a signed-out "
+            "lookup, and used only if you say yes.")
 
 
 def _cookie_folder(create: bool = False) -> Path:
@@ -299,11 +335,11 @@ def _cookie_location(text: str) -> Optional[tuple[str, str]]:
     if kind == "browser":
         return ("browser", value)
     if kind == "keyring":
-        # Only _prepare_login() opens a saved login (it asks the password), at
-        # the start of a command; everything after it gets the opened copy.
+        # A saved login is opened (its password asked) by _open_login() only,
+        # where a person can answer; everything after it gets the opened copy.
         raise YTMusicWrapperError(
             f"The saved login '{value}' is locked in the keyring. It is opened, with "
-            "its password, at the start of a download or play command in a terminal."
+            "its password, when a command or the window needs it and you can answer."
         )
     if kind == "profile":
         path = _cookie_folder(create=False) / f"{value}.txt"
@@ -325,7 +361,7 @@ def _cookie_default(context: str) -> Optional[str]:
     try:
         cfg = _load_cookie_config()
     except YTMusicWrapperError as exc:
-        print(f"Warning: saved cookie settings ignored: {exc}", file=sys.stderr)
+        get_ui().say(f"Warning: saved cookie settings ignored: {exc}", error=True)
         return None
     value = _cookie_defaults(cfg).get(context)
     _trace("_cookie_default", f"saved {context} default: "
@@ -504,22 +540,6 @@ def _mpv_cookie_entry(private_dir: Path) -> Optional[tuple[str, str]]:
 _KEYRING_PREFIX = "keyring:"        # how a saved login is named in --cookies and defaults
 
 
-def _pick_number(count: int, default: Optional[int] = None) -> int:
-    """Read a number from 1 to `count` (Enter = `default`). Five wrong answers or Ctrl-D cancel.
-
-    Called by: _choose_signin_browser(), _signin_flow(), _offer_signin().
-    """
-    hint = f"[1-{count}" + (f", Enter = {default}]" if default else "]")
-    for _ in range(_MAX_PROMPT_INVALID):
-        raw = _cookie_question(f"Choice {hint}: ")
-        if not raw and default:
-            return default
-        if raw.isdigit() and 1 <= int(raw) <= count:
-            return int(raw)
-        print(f"Please enter a number from 1 to {count}.")
-    raise YTMusicWrapperError("Too many invalid answers; nothing was changed.")
-
-
 def _keyring_names(cfg: dict[str, Any]) -> list[str]:
     """The names of the logins saved in the keyring (kept in cookies.json; never a password).
 
@@ -534,10 +554,10 @@ def _cookie_question(prompt: str) -> str:
     """Ask one question for a `cookies` action. Ctrl-D cancels with a clean message.
 
     Called by: _cookies_choose(), _cookies_remove(), _cookies_logout(),
-    _pick_number(), _save_keyring_login(), _signin_flow().
+    _save_keyring_login(), _signin_flow().
     """
     try:
         return get_ui().ask_line(prompt).strip()
     except EOFError:
-        print(file=sys.stderr)
+        get_ui().say("", error=True)
         raise YTMusicWrapperError("No answer given; nothing was changed.") from None
