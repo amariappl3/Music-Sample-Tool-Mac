@@ -14,7 +14,7 @@ import signal
 import socket
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -491,32 +491,298 @@ def _verify_after_start(session: MpvSession, targets: list[str], *,
     return False, stderr_tail, mpv_state, probe_msg
 
 
+# ---- The queue as data (used by `queue` below and by the window) --------
+# Each function does one queue operation, keeps the stored queue and the
+# kept-alive mpv in step, and returns plain data. Notes about mpv go
+# through the user interface (get_ui().say); nothing else is printed.
+
+@dataclass
+class QueueAddResult:
+    """What queue_add() did: the entries added, the new queue length, how many mpv got too."""
+    entries: list[QueueEntry]
+    total: int
+    appended_live: int
+
+
+@dataclass
+class QueueState:
+    """The stored queue and which entry (0-based) mpv is playing now, or None."""
+    entries: list[QueueEntry]
+    playing_index: Optional[int]
+
+
+@dataclass
+class QueueRemoveResult:
+    """What queue_remove() did: the entry removed, the new length, whether mpv was changed too."""
+    removed: QueueEntry
+    total: int
+    synced: bool
+
+
+@dataclass
+class QueueClearResult:
+    """What queue_clear() did.
+
+        removed_count  entries deleted
+        kept           the playing entry kept as entry 1, or None
+        mpv_action     "none" (no mpv), "stopped", "reset" (nothing was
+                       playing), "kept" (the current track plays on) or
+                       "error" (mpv did not answer; its playlist was left alone)
+    """
+    removed_count: int
+    kept: Optional[QueueEntry]
+    mpv_action: str
+
+
+@dataclass
+class QueueStartResult:
+    """What queue_start() did.
+
+    `session` is the mpv session, still open, only when block=True: the
+    caller waits for it and then closes it. Otherwise it is None (closed).
+    stderr_tail, mpv_state and probe_msg say why mpv did not play.
+    """
+    count: int
+    start_index: int
+    playing: bool
+    stderr_tail: str = ""
+    mpv_state: str = ""
+    probe_msg: str = ""
+    session: Optional[MpvSession] = None
+
+
+def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", index: int = 1,
+              limit: int = 100, *, use_last: bool = False, refresh: bool = False,
+              from_cache: bool = False, album_fill: Optional[str] = None) -> QueueAddResult:
+    """Resolve `target` (search words, ID or link) and append its tracks to the queue, and to mpv.
+
+    kind is "song", "album" or "playlist"; index picks the search result;
+    limit caps a playlist. An album with gaps may ask how to fill them
+    (get_ui().choose) when the user interface can ask questions.
+    Called by: _cmd_queue(), the window's "Add to queue".
+    """
+    target = _clamp_text(target or "", _MAX_INPUT).strip()
+    if not target and not use_last and not from_cache:
+        raise YTMusicWrapperError("queue add needs a TARGET, --use-last, or --from-cache.")
+    new_entries = _resolve_queue_target(
+        yt, target, kind, index, limit,
+        use_last=use_last, refresh=refresh, from_cache=from_cache,
+        album_fill=album_fill, interactive=get_ui().interactive(),
+    )
+    total = PersistentQueue(root).add(new_entries)
+    session = MpvSession.reconnect()
+    appended_live = 0
+    if session is not None:
+        try:
+            for entry in new_entries:
+                session.append(entry.target)
+                appended_live += 1
+        except YTMusicWrapperError:
+            appended_live = 0
+        finally:
+            session.close()
+    return QueueAddResult(new_entries, total, appended_live)
+
+
+def queue_state(root: Path) -> QueueState:
+    """The stored queue and the entry mpv plays now (None if none).
+
+    Called by: _cmd_queue(), the window's queue list (refreshed every few seconds).
+    """
+    entries = PersistentQueue(root).entries()
+    return QueueState(entries, _playing_queue_index(entries, root))
+
+
+def queue_remove(root: Path, number: int) -> QueueRemoveResult:
+    """Delete entry `number` (1-based) from the queue, and from mpv when the two are in step.
+
+    mpv's entry is removed only when its playlist has the same length as the
+    stored queue; otherwise position N could be another track.
+    Called by: _cmd_queue(), the window's "Remove".
+    """
+    queue = PersistentQueue(root)
+    before = len(queue.entries())
+    removed = queue.remove(number)
+    synced = False
+    session = MpvSession.reconnect()
+    if session is not None:
+        try:
+            if session.playlist_count() == before:
+                session.remove_index(number - 1)
+                synced = True
+        except YTMusicWrapperError:
+            pass
+        finally:
+            session.close()
+    return QueueRemoveResult(removed, len(queue.entries()), synced)
+
+
+def queue_clear(root: Path, clear_all: bool = False) -> QueueClearResult:
+    """Empty the queue. Keeps the playing track as entry 1 unless `clear_all`, which also stops mpv.
+
+    First mpv is dealt with (stopped, or emptied except its current track),
+    then the stored queue is rewritten to match.
+    Called by: _cmd_queue(), the window's "Clear".
+    """
+    queue = PersistentQueue(root)
+    entries = queue.entries()
+    keep_index: Optional[int] = None
+    mpv_action = "none"
+    session = MpvSession.reconnect()
+    if session is not None:
+        try:
+            has_track = session.has_current_track()
+            if clear_all or not has_track:
+                session.stop()
+                mpv_action = "stopped" if has_track else "reset"
+            else:
+                keep_target = session.current_path()
+                pos = session.current_position()
+                session.clear_playlist()
+                mpv_action = "kept"
+                keep_video_id: Optional[str] = None
+                if keep_target:
+                    try:
+                        keep_video_id = extract_id(keep_target)
+                    except YTMusicWrapperError:
+                        keep_video_id = LibraryIndex(root).lookup_by_path(Path(keep_target))
+                if keep_video_id is not None:
+                    if 0 <= pos < len(entries) and entries[pos].video_id == keep_video_id:
+                        keep_index = pos
+                    else:
+                        keep_index = next((i for i, e in enumerate(entries)
+                                           if e.video_id == keep_video_id), None)
+        except YTMusicWrapperError:
+            mpv_action = "error"
+            keep_index = None
+        finally:
+            session.close()
+    survivors = [entries[keep_index]] if keep_index is not None else []
+    _trace("queue_clear", f"queue clear: mpv {mpv_action}; keeping "
+           + ("the playing track" if survivors else "nothing"))
+    if survivors:
+        queue.replace_all(survivors, session_id=None)
+    else:
+        queue.clear()
+    return QueueClearResult(len(entries) - len(survivors),
+                            survivors[0] if survivors else None, mpv_action)
+
+
+def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bool = False,
+                block: bool = False, cookies_given: bool = False) -> QueueStartResult:
+    """Copy the stored queue into mpv and check that it starts playing.
+
+        start          the 1-based entry to begin with
+        video          show video (only when mpv has to be started)
+        no_clear       add to mpv's running playlist instead of replacing it
+        block          start a private mpv the caller waits for (--no-keep-alive);
+                       the result then holds the open session
+        cookies_given  a login was chosen: the kept-alive mpv is restarted so it applies
+
+    Steps: 1. refresh each entry's target (local file or link)  2. get an
+    mpv session  3. load the queue into it  4. check playback started (a
+    reused mpv that will not play gets one fresh start).
+    Called by: _cmd_queue(), the window's "Play queue".
+    """
+    queue = PersistentQueue(root)
+    entries = queue.entries()
+    if not entries:
+        raise YTMusicWrapperError("The queue is empty.")
+    refreshed, changed = _refresh_targets(entries, LibraryIndex(root))
+    if changed:
+        queue.replace_all(refreshed, session_id=queue.session_id())
+    targets = [e.target for e in refreshed]
+    start_index = min(max(0, start - 1), len(targets) - 1)
+
+    # A login only takes effect when mpv starts, so a running kept-alive mpv
+    # is closed first. A blocking play starts its own private mpv anyway.
+    if cookies_given and not block:
+        old = MpvSession.reconnect()
+        if old is not None:
+            _trace("queue_start", "closing the kept-alive mpv so --cookies applies")
+            old.shutdown()
+            time.sleep(0.5)
+    if block:
+        session = MpvSession.open_persistent(audio_only=not video, foreground=True)
+        session_state = "started"
+    else:
+        session, session_state = MpvSession.refresh(audio_only=not video)
+    had_session = session_state == "reused"
+    _trace("queue_start", f"queue play: {len(targets)} track(s) from entry {start_index + 1}; "
+           + ("private foreground mpv (--no-keep-alive)" if block
+              else f"kept-alive mpv {session_state}"))
+    if session_state == "restarted" and not cookies_given:
+        get_ui().say("Note: the previous mpv session was gone or not responding; "
+                     "started a fresh one.", error=True)
+    if not had_session and no_clear:
+        get_ui().say("Note: --no-clear was requested but no mpv session was "
+                     "running; replacing instead of appending.", error=True)
+    try:
+        if no_clear and had_session:
+            _trace("queue_start", "appending the queue to the running playlist (--no-clear)")
+            for t in targets:
+                session.append(t)
+            if session.current_position() < 0:
+                session._set("playlist-pos", 0)
+        else:
+            _trace("queue_start", "replacing mpv's playlist with the queue")
+            session.replace_playlist(targets, start_index=start_index)
+        playing, stderr_tail, mpv_state, probe_msg = _verify_after_start(
+            session, targets, start_index=start_index)
+        # A reused mpv that will not play gets one fresh start.
+        if not playing and had_session and not no_clear:
+            get_ui().say("Existing mpv session did not start playing after "
+                         "3 verification attempts; restarting mpv and retrying...", error=True)
+            old_sock = session._sock_path
+            session.quit()
+            session.close()
+            _clear_last_socket()
+            if old_sock is not None:
+                _remove_socket_dir(old_sock)
+            time.sleep(0.5)
+            session = MpvSession.open_persistent(audio_only=not video)
+            session.replace_playlist(targets, start_index=start_index)
+            playing, stderr_tail, mpv_state, probe_msg = _verify_after_start(
+                session, targets, start_index=start_index)
+        queue.set_session_id(f"pid-{os.getpid()}")
+    except BaseException:
+        session.close()
+        raise
+    result = QueueStartResult(len(targets), start_index, playing,
+                              stderr_tail, mpv_state, probe_msg)
+    if block:
+        result.session = session
+    else:
+        session.close()
+    return result
+
+
 def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
     """The `queue` command. args.queue_cmd picks the branch below.
 
         add      resolve the target, append to the stored queue, and to a
-                 running mpv
-        list     print the queue (--watch keeps printing)
+                 running mpv                                (queue_add)
+        list     print the queue (--watch keeps printing)    (queue_state)
         remove   delete entry N, also from mpv when the two are in step
+                                                             (queue_remove)
         clear    empty the queue, keeping the playing track unless --all
+                                                             (queue_clear)
         play     (also "sync") copy the stored queue into mpv and start it
-    The stored queue is a file; mpv has its own playlist. These branches
-    keep the two in step.
+                                                             (queue_start)
+    The functions in brackets do the work and return data; this function
+    prints it. The window calls the same functions.
 
     Called by: main().
     """
     outdir = getattr(args, "outdir", _DEFAULT_LIBRARY)
     root = library_root_from_arg(outdir)
-    queue = PersistentQueue(root)
     sub = "list" if args.queue_cmd == "show" else args.queue_cmd
 
     # ---- queue add ----------------------------------------------------
     if sub == "add":
         use_last = bool(getattr(args, "use_last", False))
-        refresh = bool(getattr(args, "refresh", False))
         from_cache = bool(getattr(args, "from_cache", False))
-        target = _clamp_text(args.target or "", _MAX_INPUT).strip()
-        if not target and not use_last and not from_cache:
+        if not _clamp_text(args.target or "", _MAX_INPUT).strip() and not use_last and not from_cache:
             raise YTMusicWrapperError(
                 "queue add needs a TARGET, --use-last, or --from-cache."
             )
@@ -525,35 +791,22 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
             use_tracker=not getattr(args, "no_tracker", False),
             library_root=outdir,
         )
-        new_entries = _resolve_queue_target(
-            yt, target, args.kind, args.index, args.limit,
-            use_last=use_last, refresh=refresh, from_cache=from_cache,
-            album_fill=getattr(args, "album_fill", None),
-            interactive=get_ui().interactive(),
+        added = queue_add(
+            yt, root, args.target or "", args.kind, args.index, args.limit,
+            use_last=use_last, refresh=bool(getattr(args, "refresh", False)),
+            from_cache=from_cache, album_fill=getattr(args, "album_fill", None),
         )
-        total = queue.add(new_entries)
-        session = MpvSession.reconnect()
-        appended_live = 0
-        if session is not None:
-            try:
-                for entry in new_entries:
-                    session.append(entry.target)
-                    appended_live += 1
-            except YTMusicWrapperError:
-                appended_live = 0
-            finally:
-                session.close()
         if use_json:
             _print_json({
-                "added": len(new_entries), "total": total,
-                "appended_to_mpv": appended_live,
-                "entries": [asdict(e) for e in new_entries],
+                "added": len(added.entries), "total": added.total,
+                "appended_to_mpv": added.appended_live,
+                "entries": [asdict(e) for e in added.entries],
             })
         else:
-            print(f"Added {len(new_entries)} track(s). Queue now has {total}.")
-            if appended_live:
-                print(f"  (also appended {appended_live} to the running mpv session)")
-            for e in new_entries:
+            print(f"Added {len(added.entries)} track(s). Queue now has {added.total}.")
+            if added.appended_live:
+                print(f"  (also appended {added.appended_live} to the running mpv session)")
+            for e in added.entries:
                 print(f"  + {e.label()}  [{e.source or 'remote'}]")
         return 0
 
@@ -561,110 +814,50 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
     if sub == "list":
         if getattr(args, "watch", False):
             return _watch_queue(args)
-        entries = queue.entries()
-        playing_idx = _playing_queue_index(entries, root)
+        state = queue_state(root)
         if use_json:
             _print_json({
-                "playing": None if playing_idx is None else playing_idx + 1,
-                "entries": [asdict(e) for e in entries],
+                "playing": None if state.playing_index is None else state.playing_index + 1,
+                "entries": [asdict(e) for e in state.entries],
             })
             return 0
-        _print_queue_list(entries, playing_idx)
+        _print_queue_list(state.entries, state.playing_index)
         return 0
 
     # ---- queue remove N -----------------------------------------------
-    # Removed from mpv too, but only when mpv's playlist has the same
-    # length as the stored queue (otherwise position N may be another track).
     if sub == "remove":
-        before = len(queue.entries())
-        removed = queue.remove(args.index)
-        synced = False
-        session = MpvSession.reconnect()
-        if session is not None:
-            try:
-                if session.playlist_count() == before:
-                    session.remove_index(args.index - 1)
-                    synced = True
-            except YTMusicWrapperError:
-                pass
-            finally:
-                session.close()
-        total = len(queue.entries())
+        gone = queue_remove(root, args.index)
         if use_json:
-            _print_json({"removed": asdict(removed), "total": total,
-                         "removed_from_mpv": synced})
+            _print_json({"removed": asdict(gone.removed), "total": gone.total,
+                         "removed_from_mpv": gone.synced})
         else:
-            print(f"Removed {removed.label()}. Queue now has {total}.")
-            if synced:
+            print(f"Removed {gone.removed.label()}. Queue now has {gone.total}.")
+            if gone.synced:
                 print("  (also removed from the running mpv session)")
         return 0
 
     # ---- queue clear [--all] ------------------------------------------
-    # First deal with mpv (stop it, or keep only the playing track), then
-    # rewrite the stored queue to match.
     if sub == "clear":
         clear_all = bool(getattr(args, "clear_all", False))
-        entries = queue.entries()
-        keep_index: Optional[int] = None
-        mpv_action = "none"
-        session = MpvSession.reconnect()
-        if session is not None:
-            try:
-                has_track = session.has_current_track()
-                if clear_all or not has_track:
-                    session.stop()
-                    mpv_action = "stopped" if has_track else "reset"
-                else:
-                    keep_target = session.current_path()
-                    pos = session.current_position()
-                    session.clear_playlist()
-                    mpv_action = "kept"
-                    keep_video_id: Optional[str] = None
-                    if keep_target:
-                        try:
-                            keep_video_id = extract_id(keep_target)
-                        except YTMusicWrapperError:
-                            keep_video_id = LibraryIndex(root).lookup_by_path(
-                                Path(keep_target))
-                    if keep_video_id is not None:
-                        if 0 <= pos < len(entries) and entries[pos].video_id == keep_video_id:
-                            keep_index = pos
-                        else:
-                            keep_index = next(
-                                (i for i, e in enumerate(entries)
-                                 if e.video_id == keep_video_id), None)
-            except YTMusicWrapperError:
-                mpv_action = "error"
-                keep_index = None
-            finally:
-                session.close()
-
-        survivors = [entries[keep_index]] if keep_index is not None else []
-        _trace("_cmd_queue", f"queue clear: mpv {mpv_action}; keeping "
-               + ("the playing track" if survivors else "nothing"))
-        removed_count = len(entries) - len(survivors)
-        if survivors:
-            queue.replace_all(survivors, session_id=None)
-        else:
-            queue.clear()
-
+        cleared = queue_clear(root, clear_all)
+        mpv_action = cleared.mpv_action
         if use_json:
             _print_json({
-                "cleared": removed_count,
-                "kept": asdict(survivors[0]) if survivors else None,
+                "cleared": cleared.removed_count,
+                "kept": asdict(cleared.kept) if cleared.kept else None,
                 "all": clear_all,
                 "mpv": mpv_action,
             })
             return 0
-        if survivors:
-            print(f"Cleared {removed_count} entr(y/ies); kept "
-                  f"{survivors[0].label()} (currently playing).")
+        if cleared.kept:
+            print(f"Cleared {cleared.removed_count} entr(y/ies); kept "
+                  f"{cleared.kept.label()} (currently playing).")
             print("  (mpv's playlist cleared too; the current track keeps playing)")
             print(f"  Note: that track is still entry 1, so `{PROG} queue play` "
                   f"starts with it.\n"
                   f"  To remove it as well and stop playback:  {PROG} queue clear --all")
         else:
-            print(f"Cleared {removed_count} entr(y/ies)." + (" Queue is empty." if clear_all else ""))
+            print(f"Cleared {cleared.removed_count} entr(y/ies)." + (" Queue is empty." if clear_all else ""))
             if mpv_action == "stopped":
                 print("  (mpv stopped and its playlist emptied; it stays open, idle)")
             elif mpv_action == "reset":
@@ -679,12 +872,8 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
         return 0
 
     # ---- queue play / sync --------------------------------------------
-    # 1. refresh targets (local file or link)   2. get an mpv session
-    # 3. load the queue into mpv                4. check playback started
-    # 5. with --no-keep-alive, wait until the queue ends
     if sub in ("play", "sync"):
-        entries = queue.entries()
-        if not entries:
+        if not PersistentQueue(root).entries():
             print(
                 "Queue is empty.\n"
                 f"  Add tracks:  {PROG} queue add TARGET [--kind album]\n"
@@ -692,108 +881,40 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
                 file=sys.stderr,
             )
             return 1
-        library = LibraryIndex(root)
-        refreshed, changed = _refresh_targets(entries, library)
-        if changed:
-            queue.replace_all(refreshed, session_id=queue.session_id())
-
-        targets = [e.target for e in refreshed]
-        start_index = min(max(0, getattr(args, "start", 1) - 1), len(targets) - 1)
-        # block is True for --no-keep-alive.
+        # block is True for --no-keep-alive: wait here until the queue ends.
         block = not getattr(args, "keep_alive", True)
-
-        # --cookies only takes effect when mpv starts, so an already running
-        # kept-alive mpv is closed first. --no-keep-alive starts its own
-        # private mpv, so the kept-alive one is left alone.
-        if getattr(args, "mpv_cookies", None) and not block:
-            old = MpvSession.reconnect()
-            if old is not None:
-                _trace("_cmd_queue", "closing the kept-alive mpv so --cookies applies")
-                old.shutdown()
-                time.sleep(0.5)
-
-        if block:
-            session = MpvSession.open_persistent(
-                audio_only=not getattr(args, "video", False),
-                foreground=True,
-            )
-            session_state = "started"
-        else:
-            session, session_state = MpvSession.refresh(
-                audio_only=not getattr(args, "video", False),
-            )
-        had_session = session_state == "reused"
-        _trace("_cmd_queue", f"queue play: {len(targets)} track(s) from entry {start_index + 1}; "
-               + ("private foreground mpv (--no-keep-alive)" if block
-                  else f"kept-alive mpv {session_state}"))
-        if session_state == "restarted" and not getattr(args, "mpv_cookies", None):
-            print("Note: the previous mpv session was gone or not responding; "
-                  "started a fresh one.", file=sys.stderr)
-        if not had_session and getattr(args, "no_clear", False):
-            print(
-                "Note: --no-clear was requested but no mpv session was "
-                "running; replacing instead of appending.",
-                file=sys.stderr,
-            )
+        started = queue_start(
+            root, start=getattr(args, "start", 1), video=getattr(args, "video", False),
+            no_clear=getattr(args, "no_clear", False), block=block,
+            cookies_given=bool(getattr(args, "mpv_cookies", None)),
+        )
+        session = started.session
         try:
-            if getattr(args, "no_clear", False) and had_session:
-                _trace("_cmd_queue", "appending the queue to the running playlist (--no-clear)")
-                for t in targets:
-                    session.append(t)
-                if session.current_position() < 0:
-                    session._set("playlist-pos", 0)
-            else:
-                _trace("_cmd_queue", "replacing mpv's playlist with the queue")
-                session.replace_playlist(targets, start_index=start_index)
-            playing, stderr_tail, mpv_state, probe_msg = _verify_after_start(
-                session, targets, start_index=start_index,
-            )
-            # A reused mpv that will not play gets one fresh start.
-            if not playing and had_session and not getattr(args, "no_clear", False):
-                print("Existing mpv session did not start playing after "
-                      "3 verification attempts; restarting mpv and retrying...",
-                      file=sys.stderr)
-                old_sock = session._sock_path
-                session.quit()
-                session.close()
-                _clear_last_socket()
-                if old_sock is not None:
-                    _remove_socket_dir(old_sock)
-                time.sleep(0.5)
-                session = MpvSession.open_persistent(
-                    audio_only=not getattr(args, "video", False)
-                )
-                session.replace_playlist(targets, start_index=start_index)
-                playing, stderr_tail, mpv_state, probe_msg = _verify_after_start(
-                    session, targets, start_index=start_index,
-                )
-            queue.set_session_id(f"pid-{os.getpid()}")
-
             if use_json:
                 _print_json({
-                    "queued": len(targets),
-                    "start": start_index + 1,
-                    "playing": playing,
-                    "stderr_tail": stderr_tail or None,
-                    "mpv_state": mpv_state or None,
-                    "yt_dlp_error": probe_msg or None,
+                    "queued": started.count,
+                    "start": started.start_index + 1,
+                    "playing": started.playing,
+                    "stderr_tail": started.stderr_tail or None,
+                    "mpv_state": started.mpv_state or None,
+                    "yt_dlp_error": started.probe_msg or None,
                 })
-            elif playing:
-                print(f"Playing {len(targets)} track(s) from the queue, "
-                      f"starting at entry {start_index + 1}.")
+            elif started.playing:
+                print(f"Playing {started.count} track(s) from the queue, "
+                      f"starting at entry {started.start_index + 1}.")
                 if block:
                     print("Blocking until the queue finishes (Ctrl-C to stop).")
                 else:
                     print(f"Use `{PROG} skip` / `{PROG} pause` to control it.")
             else:
-                print(f"Queued {len(targets)} track(s), but mpv is not playing.",
+                print(f"Queued {started.count} track(s), but mpv is not playing.",
                       file=sys.stderr)
-                _playback_failed_hint(PROG, stderr_tail, mpv_state, probe_msg)
-
-            if block:
+                _playback_failed_hint(PROG, started.stderr_tail, started.mpv_state,
+                                      started.probe_msg)
+            if session is not None:
                 sock_path = session._sock_path
                 try:
-                    if playing:
+                    if started.playing:
                         _block_until_idle(session)
                 finally:
                     try:
@@ -811,7 +932,8 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
                     if sock_path is not None:
                         _remove_socket_dir(sock_path)
         finally:
-            session.close()
+            if session is not None:
+                session.close()
         return 0
 
     raise YTMusicWrapperError(f"Unknown queue subcommand: {sub}")
