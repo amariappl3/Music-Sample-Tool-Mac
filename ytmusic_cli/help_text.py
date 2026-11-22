@@ -943,6 +943,11 @@ Queue and player disagree      `{prog} queue play` copies the stored queue
 Stale cache + no query         `--from-cache` / `--use-last` refuse to run
                                `search("")`; run `search QUERY` first, or
                                pass a target to the command.
+"... was in your library, but  A downloaded file was deleted or moved. Its
+  its file is gone"            record is removed (said once), so the track
+                               streams again where YouTube Music allows it.
+                               A moved file is not found again by itself:
+                               download the track again.
 "resolved N of M tracks"       YouTube Music gave no video ID for some album
                                tracks (often Premium-only), they are not in
                                your library, and the album's own playlist

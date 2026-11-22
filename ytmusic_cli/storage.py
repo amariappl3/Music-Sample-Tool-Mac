@@ -37,7 +37,8 @@ from .constants import (
 )
 from .hardening import (
     _clamp_text, _ensure_not_symlink, _is_valid_id, _private_state_dir, _read_small_file,
-    _safe_int, _safe_json_load, _safe_socket_path, _strip_control, _strip_invisible, _trace,
+    _safe_int, _safe_json_load, _safe_socket_path, _safe_terminal_text, _strip_control,
+    _strip_invisible, _trace,
     normalize_kind, song_url,
 )
 from .models import QueueEntry, SearchResult
@@ -413,6 +414,22 @@ def _match_playlist_row(title: Any, track_number: Optional[int],
 # 9. PERSISTENT STATE (library index, last-search cache, queue)
 # ============================================================================
 
+def _say_record_removed(video_id: str, entry: dict[str, Any]) -> None:
+    """Say that a library record was removed because its file is gone (14.1.3).
+
+    Every part comes from the index file, so each is made safe to show
+    (_safe_terminal_text) and the path is shortened if very long.
+    Called by: LibraryIndex.lookup().
+    """
+    title = entry.get("title") or video_id
+    album = f" ({entry['album']})" if entry.get("album") else ""
+    path = _clamp_text(str(entry.get("path") or ""), 300)
+    get_ui().say(_safe_terminal_text(
+        f"Warning: \"{title}\"{album} was in your library, but its file is gone: {path}; "
+        "removed from the library record (download it again to get it back)."), error=True)
+    _trace("LibraryIndex.lookup", f"record {video_id} removed: its file is gone")
+
+
 class LibraryIndex:
     """The record of what has been downloaded: video ID -> file on disk.
 
@@ -517,7 +534,10 @@ class LibraryIndex:
     def lookup(self, video_id: str) -> Optional[Path]:
         """Return the downloaded file for a video ID, or None.
 
-        An entry whose file has been deleted is removed from the index.
+        An entry whose file has been deleted (or moved) is removed from the
+        index, and that is said once, naming the track and the old path
+        (_say_record_removed, 14.1.3), so a track that "disappears" from
+        your library is never a mystery.
 
         Called by: 11 functions, e.g. YouTubeMusic._rebuild_album_rows(),
         YouTubeMusic.get_album(), YouTubeMusic.get_playlist().
@@ -536,9 +556,15 @@ class LibraryIndex:
                 return path
             with _file_lock(self._flock_path):
                 self._reload_locked()
-                self._data.pop(video_id, None)
-                self._save_locked()
-            return None
+                removed = self._data.pop(video_id, None)
+                if removed is not None:
+                    self._save_locked()
+        # Said outside the lock: a message may go to the window, which must
+        # never wait on the library index. Only the process that removed the
+        # record says it (another one may have removed it first).
+        if removed is not None:
+            _say_record_removed(video_id, removed)
+        return None
 
     def lookup_by_path(self, path: Path) -> Optional[str]:
         """The reverse lookup: which video ID does this file belong to?

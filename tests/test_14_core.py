@@ -22,6 +22,8 @@ What it checks:
      command line, checked the same way (14.1.0)
  12. album tracks YouTube Music gives no video ID for are taken from your
      library when you downloaded them before (14.1.2)
+ 13. a library record whose file is gone is removed, and that is said once,
+     safely (14.1.3)
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import ast
@@ -517,6 +519,38 @@ yt12, rep = commands_queue._album_report(_LibYT(_eyez()), "album")
 check("one still missing: the sign-in is offered for 1 hidden track, not 9",
       len(rep.rows) == 9 and len(_asked) == 1 and "hides 1 track(s)" in _asked[0], str(_asked))
 commands_queue._album_login = _saved_album_login
+set_ui(TerminalUI())
+
+print("13. a library record whose file is gone is removed, and that is said (14.1.3)")
+_lib13 = _home / "lib13"
+_lib13.mkdir()
+_gone = _lib13 / "Unknown Album" / "Immortal [GONETRACK01].m4a"
+_kept = _lib13 / "Change [KEPTTRACK01].m4a"
+_kept.write_text("audio")
+(_lib13 / ".yt-index.json").write_text(_json.dumps({
+    "GONETRACK01": {"path": str(_gone), "artist": "J. Cole", "album": "4 Your Eyez Only",
+                    "title": "Immortal\u202e\x1b[31m", "downloaded_at": 1},
+    "KEPTTRACK01": {"path": str(_kept), "artist": "J. Cole", "album": "4 Your Eyez Only",
+                    "title": "Change", "downloaded_at": 1}}))
+ui13 = Recorder()
+set_ui(ui13)
+_index13 = LibraryIndex(_lib13)
+first = _index13.lookup("GONETRACK01")
+second = _index13.lookup("GONETRACK01")
+warnings13 = [text for text, err in ui13.said if "its file is gone" in text]
+check("a file that is gone: None, and one warning naming the track, the album and the old path",
+      first is None and len(warnings13) == 1 and "Immortal" in warnings13[0]
+      and "(4 Your Eyez Only)" in warnings13[0] and str(_gone) in warnings13[0]
+      and all(err for text, err in ui13.said if "its file is gone" in text), str(ui13.said))
+check("... said once: the record is removed, so the next lookup says nothing",
+      second is None and len([t for t, _e in ui13.said if "its file is gone" in t]) == 1)
+check("... text from the index cannot reach the terminal raw (escape and direction codes shown as codes)",
+      "\x1b" not in warnings13[0] and "\u202e" not in warnings13[0], repr(warnings13))
+on_disk = _json.loads((_lib13 / ".yt-index.json").read_text())
+check("... the record is gone from the index file; the other record is untouched",
+      "GONETRACK01" not in on_disk and "KEPTTRACK01" in on_disk)
+check("a file that is still there: returned, nothing said",
+      _index13.lookup("KEPTTRACK01") == _kept and len(ui13.said) == 1, str(ui13.said))
 set_ui(TerminalUI())
 
 print("10. no terminal reads outside ui.py")
