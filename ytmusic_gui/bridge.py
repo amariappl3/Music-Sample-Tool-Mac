@@ -9,6 +9,10 @@ installs QtUI, defined here:
     ask_secret(prompt)   -> the same, hiding what you type (passwords)
     choose(question, options, on_no_answer)
                          -> a dialog with a list to pick from
+    pick(intro, options, default, notes)
+                         -> the same, for a menu where no answer cancels the
+                            action (the browser sign-in; 14.0.1)
+    can_show_menus()     -> True: the window can show any menu
 
 The core calls these from a background thread (workers.py), but dialogs
 may only be shown on the window's thread. So a question is packed into a
@@ -25,6 +29,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QLineEdit, QListWidget, QVBoxLayout, QWidget,
 )
 
+from ytmusic_cli.constants import YTMusicWrapperError
 from ytmusic_cli.hardening import _clamp_text
 from ytmusic_cli.ui import TerminalUI
 
@@ -36,10 +41,12 @@ _MAX_ANSWER = 1000            # longest text answer accepted (the core checks ag
 class _Question:
     """One question on its way from a background thread to the window, and its answer."""
 
-    def __init__(self, kind: str, prompt: str, options: Optional[list[str]] = None) -> None:
+    def __init__(self, kind: str, prompt: str, options: Optional[list[str]] = None,
+                 default: int = 0) -> None:
         self.kind = kind                    # "line", "secret" or "choose"
         self.prompt = prompt
         self.options = options or []
+        self.default = default              # the row selected at first ("choose")
         self.answer: Any = None             # the text, or the chosen index
         self.answered = False               # False: cancelled / no answer
         self.done = threading.Event()       # set when the window has an answer
@@ -89,6 +96,10 @@ class QtUI(TerminalUI):
         """The window can always ask, until it is closing."""
         return not self.closing
 
+    def can_show_menus(self) -> bool:
+        """The window can show any menu (a sign-in's too), until it is closing."""
+        return not self.closing
+
     def say(self, text: str = "", *, error: bool = False) -> None:
         """Send a message to the log. Safe from any thread (it is only a signal)."""
         self._dispatcher.message.emit(str(text), bool(error))
@@ -107,6 +118,20 @@ class QtUI(TerminalUI):
         if not asked.answered:
             self.say(f"(no answer; {on_no_answer})")
             return None
+        return int(asked.answer)
+
+    def pick(self, intro: str, options: list[str], *, default: Optional[int] = None,
+             notes: str = "") -> int:
+        """A list to pick from where Cancel stops the whole action (YTMusicWrapperError).
+
+        `intro` and `notes` are shown above the list; `default` (1-based) is
+        selected at first. Returns the 0-based index chosen.
+        """
+        text = "\n".join(part.strip("\n") for part in (intro, notes) if part)
+        asked = self._wait_for(_Question("choose", text, list(options),
+                                         max((default or 1) - 1, 0)))
+        if not asked.answered:
+            raise YTMusicWrapperError("No answer given; nothing was changed.")
         return int(asked.answer)
 
     # ---- how questions travel ------------------------------------------
@@ -167,7 +192,7 @@ class QtUI(TerminalUI):
             choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
             for text in question.options:
                 choices.addItem(_clamp_text(text, 300))     # list items are plain text
-            choices.setCurrentRow(0)
+            choices.setCurrentRow(min(question.default, len(question.options) - 1))
             choices.itemDoubleClicked.connect(lambda _item: dialog.accept())
             layout.addWidget(choices)
         else:

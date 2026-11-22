@@ -9,7 +9,7 @@ import argparse
 import contextlib
 import re
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
 from .constants import (
@@ -30,6 +30,105 @@ from .ytmusic_api import YouTubeMusic
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .commands_player import _print_json, _print_partial_matches
 from .commands_queue import _album_report, _complete_album
+
+
+@dataclass
+class DownloadPlan:
+    """The tracks one download will fetch, and the tags each one gets.
+
+        tracks            (video ID, link, title) per track, in order
+        artist_map        video ID -> artist     album_map  video ID -> album
+        track_number_map  video ID -> number on the album or playlist
+        track_total       the album's track count (None for a song or playlist)
+    Made by: _collect_download(). Read by: _cmd_download(), services.start_download().
+    """
+    tracks: list[tuple[str, str, str]] = field(default_factory=list)
+    artist_map: dict[str, str] = field(default_factory=dict)
+    album_map: dict[str, str] = field(default_factory=dict)
+    track_number_map: dict[str, int] = field(default_factory=dict)
+    track_total: Optional[int] = None
+
+
+def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 1,
+                      limit: int = 100, album_fill: Optional[str] = None,
+                      interactive: bool = False, use_last: bool = False, refresh: bool = False,
+                      from_cache: bool = False) -> tuple[YouTubeMusic, DownloadPlan]:
+    """Step 1 of a download: the track list for a song, an album or a playlist.
+
+        kind "song"      an ID/link, or search and take result `index`
+        kind "album"     _album_report() (signed out first; your auth file is
+                         offered when tracks are hidden) + _complete_album()
+        kind "playlist"  resolve_playlist(), up to `limit` tracks
+    Returns (the client to use from here on, the plan). An album or a
+    playlist with nothing playable gives an empty plan.tracks; the caller
+    says so. (14.0.1: moved out of _cmd_download, so the window can use it.)
+    Called by: _cmd_download(), services.start_download().
+    """
+    plan = DownloadPlan()
+    tracks, artist_map, album_map = plan.tracks, plan.artist_map, plan.album_map
+    track_number_map = plan.track_number_map
+
+    # Step 1a: one song, from an ID/link or from search result --index.
+    if kind == "song":
+        if _looks_like_id_or_url(target):
+            vid = extract_id(target)
+            if vid.startswith(_ALBUM_BROWSE_PREFIX):
+                raise YTMusicWrapperError(
+                    f"{vid!r} is an album browse ID, not a song. Use --kind album."
+                )
+            data = yt.get_song(vid)
+            vd = data.get("videoDetails") or {}
+            title = _clamp_text((vd.get("title") if isinstance(vd, dict) else "") or vid)
+            artist = _clamp_text((vd.get("author") if isinstance(vd, dict) else "") or "")
+            tracks.append((vid, song_url(vid), title))
+            artist_map[vid] = artist
+            album_map[vid] = ""
+        else:
+            results = yt.search_or_reuse(
+                target, "songs", max(index, 10),
+                use_last=use_last, refresh=refresh,
+                persist=False, from_cache=from_cache,
+            )
+            if not results:
+                if not use_last:
+                    _print_partial_matches(yt, target, "songs")
+                raise YTMusicWrapperError("No search results to download.")
+            if index > len(results):
+                raise YTMusicWrapperError(
+                    f"Only {len(results)} result(s); --index {index} is out of range."
+                )
+            chosen = results[index - 1]
+            data = yt.get_song(chosen.id)
+            vd = data.get("videoDetails") or {}
+            artist = _clamp_text(
+                (vd.get("author") if isinstance(vd, dict) else "")
+                or ", ".join(chosen.artists) or ""
+            )
+            tracks.append((chosen.id, song_url(chosen.id), chosen.title))
+            artist_map[chosen.id] = artist
+            album_map[chosen.id] = chosen.album or ""
+    # Step 1b: an album. Missing tracks are handled by _complete_album().
+    elif kind == "album":
+        yt, report = _album_report(yt, target)
+        report = _complete_album(yt, report, album_fill, interactive=interactive)
+        plan.track_total = report.track_count or len(report.slots) or None
+        for pos, (vid, _playable, title, artist, album) in enumerate(report.rows, start=1):
+            tracks.append((vid, song_url(vid), title))
+            artist_map[vid] = artist
+            album_map[vid] = album
+            # report.track_numbers holds the album's number for this track
+            # (see YouTubeMusic._rebuild_album_rows). `pos` is only a safety
+            # net; every track in report.rows already has a number.
+            track_number_map[vid] = report.track_numbers.get(vid, pos)
+    else:
+        # Step 1c: a playlist, numbered in playlist order.
+        resolved = yt.resolve_playlist(target, limit=limit)
+        for pos, (vid, _playable, title, artist, album) in enumerate(resolved, start=1):
+            tracks.append((vid, song_url(vid), title))
+            artist_map[vid] = artist
+            album_map[vid] = album
+            track_number_map[vid] = pos
+    return yt, plan
 
 
 def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
@@ -65,81 +164,16 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         use_tracker=not getattr(args, "no_tracker", False),
         library_root=outdir,
     )
-    tracks: list[tuple[str, str, str]] = []
-    artist_map: dict[str, str] = {}
-    album_map: dict[str, str] = {}
-    track_number_map: dict[str, int] = {}
-    album_track_total: Optional[int] = None
-
-    # Step 1a: one song, from an ID/link or from search result --index.
-    if kind == "song":
-        if _looks_like_id_or_url(target):
-            vid = extract_id(target)
-            if vid.startswith(_ALBUM_BROWSE_PREFIX):
-                raise YTMusicWrapperError(
-                    f"{vid!r} is an album browse ID, not a song. Use --kind album."
-                )
-            data = yt.get_song(vid)
-            vd = data.get("videoDetails") or {}
-            title = _clamp_text((vd.get("title") if isinstance(vd, dict) else "") or vid)
-            artist = _clamp_text((vd.get("author") if isinstance(vd, dict) else "") or "")
-            tracks.append((vid, song_url(vid), title))
-            artist_map[vid] = artist
-            album_map[vid] = ""
-        else:
-            results = yt.search_or_reuse(
-                target, "songs", max(args.index, 10),
-                use_last=use_last, refresh=refresh,
-                persist=False, from_cache=from_cache,
-            )
-            if not results:
-                if not use_last:
-                    _print_partial_matches(yt, target, "songs")
-                raise YTMusicWrapperError("No search results to download.")
-            if args.index > len(results):
-                raise YTMusicWrapperError(
-                    f"Only {len(results)} result(s); --index {args.index} is out of range."
-                )
-            chosen = results[args.index - 1]
-            data = yt.get_song(chosen.id)
-            vd = data.get("videoDetails") or {}
-            artist = _clamp_text(
-                (vd.get("author") if isinstance(vd, dict) else "")
-                or ", ".join(chosen.artists) or ""
-            )
-            tracks.append((chosen.id, song_url(chosen.id), chosen.title))
-            artist_map[chosen.id] = artist
-            album_map[chosen.id] = chosen.album or ""
-    # Step 1b: an album. Missing tracks are handled by _complete_album().
-    elif kind == "album":
-        yt, report = _album_report(yt, target)
-        report = _complete_album(
-            yt, report, getattr(args, "album_fill", None),
-            interactive=sys.stdin.isatty() and not getattr(args, "yes", False),
-        )
-        album_track_total = report.track_count or len(report.slots) or None
-        for pos, (vid, _playable, title, artist, album) in enumerate(report.rows, start=1):
-            tracks.append((vid, song_url(vid), title))
-            artist_map[vid] = artist
-            album_map[vid] = album
-            # report.track_numbers holds the album's number for this track
-            # (see YouTubeMusic._rebuild_album_rows). `pos` is only a safety
-            # net; every track in report.rows already has a number.
-            track_number_map[vid] = report.track_numbers.get(vid, pos)
-        if not tracks:
-            print("Album has no playable tracks.", file=sys.stderr)
-            return 1
-    else:
-        # Step 1c: a playlist, numbered in playlist order.
-        resolved = yt.resolve_playlist(target, limit=args.limit)
-        for pos, (vid, _playable, title, artist, album) in enumerate(resolved, start=1):
-            tracks.append((vid, song_url(vid), title))
-            artist_map[vid] = artist
-            album_map[vid] = album
-            track_number_map[vid] = pos
-        if not tracks:
-            print("Playlist has no playable tracks.", file=sys.stderr)
-            return 1
+    yt, plan = _collect_download(
+        yt, target, kind, index=args.index, limit=args.limit,
+        album_fill=getattr(args, "album_fill", None),
+        interactive=sys.stdin.isatty() and not getattr(args, "yes", False),
+        use_last=use_last, refresh=refresh, from_cache=from_cache)
+    if not plan.tracks:
+        print(f"{kind.capitalize()} has no playable tracks.", file=sys.stderr)
+        return 1
+    tracks, album_track_total = plan.tracks, plan.track_total
+    artist_map, album_map, track_number_map = plan.artist_map, plan.album_map, plan.track_number_map
 
     cookie_source = args.cookie_source        # chosen (and opened) by _prepare_login()
     if not getattr(args, "wait", False):
@@ -192,13 +226,15 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     return 0 if not failed else 1
 
 
-def _queue_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *,
-                    yes: bool, use_json: bool) -> int:
-    """Hand a download to the background downloader and say where its tracks went.
+def _send_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *,
+                   yes: bool) -> dict[str, Any]:
+    """Hand a download to the background downloader (starting it if needed); return its reply.
 
     mode "park" lets a track that needs your answer wait on thread 3;
-    mode "yes" (--yes) never asks and never parks.
-    Called by: _cmd_download().
+    mode "yes" (--yes) never asks and never parks. Raises
+    YTMusicWrapperError when the downloader cannot start or refuses.
+    An opened login in the tasks belongs to the downloader afterwards.
+    Called by: _queue_download(), services.start_download().
     """
     reply = _dl_request({
         "op": "add", "kind": kind, "mode": "yes" if yes else "park",
@@ -216,17 +252,37 @@ def _queue_download(tasks: list[TrackTask], kind: str, expected: Optional[int], 
         )
     if tasks:                                  # the downloader now owns an opened login
         _hand_over_unlocked(tasks[0].cookie_source)
-    if use_json:
-        _print_json(reply)
-        return 0
+    return reply
+
+
+def _queued_lines(reply: dict[str, Any]) -> list[str]:
+    """What to say about a queued download: the job, where its tracks went, the album check.
+
+    Called by: _queue_download(), services.start_download().
+    """
     parts = [f"{count} on download thread {number}"
              for number, count in enumerate(reply.get("placed") or [], start=1) if count]
     if reply.get("held"):
         parts.append(f"{reply['held']} waiting for a free spot")
-    print(f"Queued job {reply.get('job')}: {reply.get('tracks')} track(s): "
-          + ", ".join(parts) + ".")
+    lines = [f"Queued job {reply.get('job')}: {reply.get('tracks')} track(s): "
+             + ", ".join(parts) + "."]
     if reply.get("album_check"):
-        print("  " + _clamp_text(str(reply["album_check"]), 300))
+        lines.append("  " + _clamp_text(str(reply["album_check"]), 300))
+    return lines
+
+
+def _queue_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *,
+                    yes: bool, use_json: bool) -> int:
+    """Hand a download to the background downloader and say where its tracks went.
+
+    Called by: _cmd_download().
+    """
+    reply = _send_download(tasks, kind, expected, yes=yes)
+    if use_json:
+        _print_json(reply)
+        return 0
+    for line in _queued_lines(reply):
+        print(line)
     print(f"Follow it with: {PROG} download --status")
     return 0
 
@@ -300,7 +356,7 @@ def _ask_waiting_questions() -> None:
                 print("\nNo more questions waiting.")
             return
         choices = _QUESTION_CHOICES[q["kind"]]
-        offered, saved = _login_offered() if q["kind"] == "login" else ("", None)
+        offered = _login_offered()[0] if q["kind"] == "login" else ""
         numbers = tuple(str(i) for i in range(1, len(choices) + 1))
         print("\n" + "=" * 60)
         print("A DOWNLOAD NEEDS YOUR ANSWER")
@@ -336,32 +392,45 @@ def _ask_waiting_questions() -> None:
                 except EOFError:
                     more = ""
                 apply_all = more.strip().lower() in ("y", "yes")
-            answer: dict[str, Any] = {"op": "answer", "id": q.get("id"),
-                                      "choice": choices[int(choice) - 1][0],
-                                      "apply_all": apply_all}
-            if answer["choice"] == "login" and saved is not None:
-                # Your saved login is opened HERE (a keyring login asks its
-                # password now) and only the opened copy is sent; the
-                # downloader owns it from then on and deletes it when done.
-                try:
-                    answer["login"] = _open_login(saved)
-                except YTMusicWrapperError as exc:
-                    print(f"Your saved login could not be opened: {exc}\n"
-                          "The question stays for later.", file=sys.stderr)
-                    later.add(q.get("id"))
-                    break
-            reply = _dl_request(answer, start=False)
-            error = str((reply or {}).get("error") or "the downloader is gone")
-            if reply is not None and reply.get("ok") and "login" in answer:
-                _hand_over_unlocked(answer["login"])
-            if reply is not None and reply.get("ok"):
-                print("Answered and saved: questions with the same problem are answered for you."
-                      if reply.get("saved") else "Answered. Download thread 3 will carry it out.")
-            elif "already answered" in error:
-                print("(already answered by your saved answer)")
-            else:
-                print("That answer was not recorded: " + _clamp_text(error, 200), file=sys.stderr)
+            outcome, message = _send_answer(q, choices[int(choice) - 1][0], apply_all)
+            if outcome == "later":
+                later.add(q.get("id"))
+            print(message, file=sys.stderr if outcome != "ok" else sys.stdout)
             break
+
+
+def _send_answer(q: dict[str, Any], key: str, apply_all: bool) -> tuple[str, str]:
+    """Send your answer `key` to the waiting question `q`. Returns (outcome, what to say).
+
+        outcome   "ok" (recorded), "later" (your saved login could not be
+                  opened: the question stays), or "error" (not recorded)
+        apply_all True: save it for every question about the same problem
+    For a "login" answer, your saved login is opened HERE (a keyring login
+    asks its password now) and only the opened copy is sent; the
+    downloader owns it from then on and deletes it when done.
+    (14.0.1: moved out of _ask_waiting_questions, so the window can use it.)
+    Called by: _ask_waiting_questions(), services.answer_download_question().
+    """
+    answer: dict[str, Any] = {"op": "answer", "id": q.get("id"), "choice": key,
+                              "apply_all": apply_all}
+    if key == "login" and q.get("kind") == "login":
+        saved = _login_offered()[1]
+        if saved is not None:
+            try:
+                answer["login"] = _open_login(saved)
+            except YTMusicWrapperError as exc:
+                return "later", (f"Your saved login could not be opened: {exc}\n"
+                                 "The question stays for later.")
+    reply = _dl_request(answer, start=False)
+    error = str((reply or {}).get("error") or "the downloader is gone")
+    if reply is not None and reply.get("ok") and "login" in answer:
+        _hand_over_unlocked(answer["login"])
+    if reply is not None and reply.get("ok"):
+        return "ok", ("Answered and saved: questions with the same problem are answered for you."
+                      if reply.get("saved") else "Answered. Download thread 3 will carry it out.")
+    if "already answered" in error:
+        return "ok", "(already answered by your saved answer)"
+    return "error", "That answer was not recorded: " + _clamp_text(error, 200)
 
 
 # Common yt-dlp troubles, in plain words: (text found in the error, plain name).
@@ -397,15 +466,15 @@ def _short_error(message: str) -> str:
     return text[:90] + ("..." if len(text) > 90 else "")
 
 
-def _print_recent_jobs(reports: list[dict[str, Any]], limit: int = 3) -> None:
-    """Print the newest `limit` job reports, short: one line per job, failures grouped by reason.
+def _recent_job_lines(reports: list[dict[str, Any]], limit: int = 3) -> list[str]:
+    """The newest `limit` job reports, short: one line per job, failures grouped by reason.
 
-    Each reason is printed once, with how many tracks it hit and up to two
+    Each reason is listed once, with how many tracks it hit and up to two
     titles. Everything else (older jobs, full error texts) is in
     `download --status --json`.
-    Called by: _cmd_download_status().
+    Called by: _cmd_download_status(), services.download_status().
     """
-    print("\nRecent jobs:")
+    lines = ["Recent jobs:"]
     hidden = len(reports) > limit
     for r in reports[-limit:]:
         parts = [f"{r['ok']} of {r['tracks']} ok" if r["tracks"] else f"{r['ok']} ok"]
@@ -416,19 +485,62 @@ def _print_recent_jobs(reports: list[dict[str, Any]], limit: int = 3) -> None:
         if r["answered"] or r["auto"]:
             parts.append(f"{r['answered'] + r['auto']} question(s) answered"
                          + (f" ({r['auto']} by a saved answer)" if r["auto"] else ""))
-        print(f"  Job {r['job']} ({r['label'] or 'download'}): " + ", ".join(parts))
+        lines.append(f"  Job {r['job']} ({r['label'] or 'download'}): " + ", ".join(parts))
         for note in r["notes"][:2]:
-            print(f"    {note}")
+            lines.append(f"    {note}")
         groups: dict[str, list[str]] = {}
         for f in r["failed"]:
             groups.setdefault(_short_error(f["error"]), []).append(f["title"])
         for reason, titles in list(groups.items())[:3]:
             examples = ", ".join(f'"{title}"' for title in titles[:2])
             more = f" and {len(titles) - 2} more" if len(titles) > 2 else ""
-            print(f"    {len(titles)} failed: {reason} ({examples}{more})")
+            lines.append(f"    {len(titles)} failed: {reason} ({examples}{more})")
         hidden = hidden or len(groups) > 3
     if hidden:
-        print(f"  (older jobs and the full error texts: {PROG} --json download --status)")
+        lines.append(f"  (older jobs and the full error texts: {PROG} --json download --status)")
+    return lines
+
+
+def _waiting_questions(reply: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The questions in a status reply that still wait for your answer ([] if none or not running).
+
+    Called by: _cmd_download_status(), services.download_status().
+    """
+    questions = [q for q in (reply or {}).get("questions") or [] if isinstance(q, dict)]
+    return [q for q in questions if not q.get("answered") and not q.get("covered")]
+
+
+def _status_lines(reply: Optional[dict[str, Any]]) -> list[str]:
+    """The summary of a status reply: running or not, each thread, the questions, held tracks, saved answers, jobs.
+
+    `reply` is the downloader's answer to {"op": "status"}, or None when it
+    is not running. Every text from the downloader is cleaned and cut short.
+    Called by: _cmd_download_status(), services.download_status().
+    """
+    if reply is None:
+        return ["The background downloader is not running, so nothing is queued."]
+    lines = ["Background downloader: running"]
+    for thread in reply.get("threads") or []:
+        running = thread.get("running")
+        state = f'downloading "{_clamp_text(str(running), 120)}"' if running else "idle"
+        lines.append(f"  Download thread {thread.get('thread')}: {state}; "
+                     f"{thread.get('waiting', 0)} track(s) waiting")
+    questions = [q for q in reply.get("questions") or [] if isinstance(q, dict)]
+    waiting = _waiting_questions(reply)
+    queued = len(questions) - len(waiting)
+    lines.append(f"  Download thread 3: {len(waiting)} question(s) waiting for your answer"
+                 + (f"; {queued} answered and queued" if queued else ""))
+    if reply.get("held"):
+        lines.append(f"  {reply['held']} track(s) waiting for a free spot")
+    for rule in reply.get("saved_answers") or []:
+        if isinstance(rule, dict):
+            lines.append(f"  Saved answer: {_clamp_text(str(rule.get('answer')), 20)} for every "
+                         f"\"{_clamp_text(str(rule.get('same_as')), 140)}\" question")
+    for job in reply.get("jobs") or []:
+        lines.append(f"  Job {job.get('id')} ({_clamp_text(str(job.get('kind')), 20)}): "
+                     f"{job.get('done')} of {job.get('total')} tracks finished"
+                     + (f", {job.get('parked')} waiting for an answer" if job.get("parked") else ""))
+    return lines
 
 
 def _cmd_download_status(use_json: bool) -> int:
@@ -449,33 +561,13 @@ def _cmd_download_status(use_json: bool) -> int:
                      "status": ({k: v for k, v in reply.items() if k != "ok"} if reply else None),
                      "reports": reports})
         return 0
-    waiting: list[dict[str, Any]] = []
-    if reply is None:
-        print("The background downloader is not running, so nothing is queued.")
-    else:
-        print("Background downloader: running")
-        for thread in reply.get("threads") or []:
-            running = thread.get("running")
-            state = f'downloading "{_clamp_text(str(running), 120)}"' if running else "idle"
-            print(f"  Download thread {thread.get('thread')}: {state}; "
-                  f"{thread.get('waiting', 0)} track(s) waiting")
-        questions = [q for q in reply.get("questions") or [] if isinstance(q, dict)]
-        waiting = [q for q in questions if not q.get("answered") and not q.get("covered")]
-        queued = len(questions) - len(waiting)
-        print(f"  Download thread 3: {len(waiting)} question(s) waiting for your answer"
-              + (f"; {queued} answered and queued" if queued else ""))
-        if reply.get("held"):
-            print(f"  {reply['held']} track(s) waiting for a free spot")
-        for rule in reply.get("saved_answers") or []:
-            if isinstance(rule, dict):
-                print(f"  Saved answer: {_clamp_text(str(rule.get('answer')), 20)} for every "
-                      f"\"{_clamp_text(str(rule.get('same_as')), 140)}\" question")
-        for job in reply.get("jobs") or []:
-            print(f"  Job {job.get('id')} ({_clamp_text(str(job.get('kind')), 20)}): "
-                  f"{job.get('done')} of {job.get('total')} tracks finished"
-                  + (f", {job.get('parked')} waiting for an answer" if job.get("parked") else ""))
+    for line in _status_lines(reply):
+        print(line)
+    waiting = _waiting_questions(reply)
     if reports:
-        _print_recent_jobs(reports)
+        print()
+        for line in _recent_job_lines(reports):
+            print(line)
     if waiting:
         if sys.stdin.isatty():
             _ask_waiting_questions()
@@ -497,10 +589,17 @@ def _cmd_download_stop(use_json: bool) -> int:
     if use_json:
         _print_json({"running": reply is not None, "reply": reply})
         return 0
-    if reply is None:
-        print("The background downloader is not running.")
-        return 0
-    print(f"Stopping. Dropped {reply.get('discarded_tracks', 0)} track(s) that had not "
-          f"started and {reply.get('discarded_questions', 0)} waiting question(s); "
-          "tracks being downloaded right now will finish first.")
+    print(_stop_message(reply))
     return 0
+
+
+def _stop_message(reply: Optional[dict[str, Any]]) -> str:
+    """What to say after asking the downloader to stop (`reply` is None when it was not running).
+
+    Called by: _cmd_download_stop(), services.stop_downloader().
+    """
+    if reply is None:
+        return "The background downloader is not running."
+    return (f"Stopping. Dropped {reply.get('discarded_tracks', 0)} track(s) that had not "
+            f"started and {reply.get('discarded_questions', 0)} waiting question(s); "
+            "tracks being downloaded right now will finish first.")

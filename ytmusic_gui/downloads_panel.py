@@ -1,0 +1,245 @@
+"""ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads tab (14.0.1).
+
+    [ link, ID, or song search ......... ] [Song v] [m4a v] [Download]
+    Background downloader: running                  (re-read every few seconds)
+      Download thread 1: downloading "..."; 2 track(s) waiting
+      ...
+    Recent jobs: ...
+    Waiting for your answer: 2
+      "Title" is already in your library (...).
+    [Answer ...] [Refresh] [Stop downloader]
+
+Downloads always go to the background downloader, the same one the
+`download` command uses, so a download keeps going when the window is
+closed, and `download --status` in a terminal sees the same jobs. A track
+that needs your answer (already in your library, a sign-in error, AcoustID
+tags that differ) waits in the list at the bottom; the tab's title shows how
+many are waiting. Answer them when you like.
+"""
+
+from typing import Callable, Optional
+
+from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtWidgets import (
+    QAbstractItemView, QComboBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+    QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+)
+
+from ytmusic_cli import services
+from ytmusic_cli.constants import _MAX_QUERY, AUDIO_FORMATS, DOWNLOAD_KINDS
+
+from .common import ask_choice, ask_yes_no, plain_label
+from .workers import JobRunner
+
+_REFRESH_MS = 3000        # re-read the downloader's state this often
+
+
+class DownloadsPanel(QWidget):
+    """Start downloads, watch the background downloader, answer its questions.
+
+    Signal:
+        waiting_changed(count)   how many questions wait (MainWindow puts it in the tab title)
+    """
+
+    waiting_changed = Signal(int)
+
+    def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
+                 parent: Optional[QWidget] = None) -> None:
+        """`work` starts downloads and sends answers, `poll` re-reads the state; `report` shows results."""
+        super().__init__(parent)
+        self._work, self._poll, self._report = work, poll, report
+        self._client: Optional[services.YouTubeMusic] = None
+        self._questions: list[services.DownloadQuestion] = []
+        self._again = False                   # a refresh was asked while the poller was busy
+
+        self.target = QLineEdit()
+        self.target.setPlaceholderText("A link or ID, or (for a song) what to search for")
+        self.target.setMaxLength(_MAX_QUERY)
+        self.kind = QComboBox()
+        for kind in DOWNLOAD_KINDS:
+            self.kind.addItem(kind.capitalize(), kind)
+        self.audio_format = QComboBox()
+        for fmt in AUDIO_FORMATS:
+            self.audio_format.addItem(fmt, fmt)
+        self.download_button = QPushButton("Download")
+        self.state = QPlainTextEdit()
+        self.state.setReadOnly(True)          # plain text only: titles cannot format themselves
+        self.waiting_heading = plain_label("Waiting for your answer: none", stretch=True)
+        self.questions = QListWidget()
+        self.questions.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.answer_button = QPushButton("Answer ...")
+        self.refresh_button = QPushButton("Refresh")
+        self.stop_button = QPushButton("Stop downloader")
+        self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
+                                    "a track being downloaded finishes first")
+
+        top = QHBoxLayout()
+        top.addWidget(self.target, 1)
+        top.addWidget(self.kind)
+        top.addWidget(self.audio_format)
+        top.addWidget(self.download_button)
+        buttons = QHBoxLayout()
+        for button in (self.answer_button, self.refresh_button, self.stop_button):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        layout = QVBoxLayout(self)
+        layout.addLayout(top)
+        layout.addWidget(self.state, 2)
+        layout.addWidget(self.waiting_heading)
+        layout.addWidget(self.questions, 1)
+        layout.addLayout(buttons)
+
+        self.target.returnPressed.connect(self.download_typed)
+        self.download_button.clicked.connect(self.download_typed)
+        self.answer_button.clicked.connect(self.answer_selected)
+        self.questions.itemDoubleClicked.connect(lambda _item: self.answer_selected())
+        self.questions.currentItemChanged.connect(lambda *_: self._update_buttons())
+        self.refresh_button.clicked.connect(self.refresh)
+        self.stop_button.clicked.connect(self.stop_downloader)
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
+        poll.busy_changed.connect(self._poll_idle)
+        self.set_ready(None)
+
+    def set_ready(self, client: Optional[services.YouTubeMusic]) -> None:
+        """Called by MainWindow once the YouTube Music client is ready; starts the refresh timer."""
+        self._client = client
+        for widget in (self.target, self.kind, self.audio_format, self.download_button):
+            widget.setEnabled(client is not None)
+        if client is not None:
+            self._timer.start(_REFRESH_MS)
+            self.refresh()
+        self._update_buttons()
+
+    def stop_polling(self) -> None:
+        """Stop re-reading the state. Called by: MainWindow.closeEvent()."""
+        self._timer.stop()
+
+    def _update_buttons(self) -> None:
+        """Answer needs a selected question."""
+        self.answer_button.setEnabled(self.questions.currentRow() >= 0)
+
+    # ---- the state -------------------------------------------------------
+
+    def refresh(self) -> None:
+        """Re-read the downloader's state on the poll runner (never starts the downloader).
+
+        If the poller is busy, the refresh waits until it is free (_poll_idle).
+        """
+        if self._poll.busy:
+            self._again = True
+            return
+        self._again = False
+        self._poll.submit(services.download_status, self.show_status,
+                          lambda message, bug: self._report(message, True), "Download status")
+
+    def _poll_idle(self, busy: bool) -> None:
+        """The poller is free again: run a refresh that had to wait."""
+        if not busy and self._again:
+            self.refresh()
+
+    def show_status(self, status: services.DownloadStatus) -> None:
+        """Show `status`: the summary, the recent jobs, the waiting questions (selection kept)."""
+        text = "\n".join(status.summary + ([""] + status.recent if status.recent else []))
+        if self.state.toPlainText() != text:            # do not reset the scroll position for nothing
+            self.state.setPlainText(text)
+        selected = self._selected_id()
+        self._questions = status.questions
+        self.questions.clear()
+        for question in status.questions:
+            item = QListWidgetItem(question.text)
+            item.setData(Qt.ItemDataRole.UserRole, question.id)
+            self.questions.addItem(item)
+            if selected is not None and question.id == selected:
+                self.questions.setCurrentItem(item)
+        count = len(status.questions)
+        self.waiting_heading.setText(f"Waiting for your answer: {count or 'none'}")
+        self.waiting_changed.emit(count)
+        self._update_buttons()
+
+    def _selected_id(self) -> object:
+        """The downloader's ID of the selected question, or None."""
+        item = self.questions.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    # ---- starting a download ---------------------------------------------
+
+    def download_typed(self) -> None:
+        """Download what is typed in the box, as the chosen kind."""
+        target = self.target.text().strip()
+        if target:
+            self.download(target, str(self.kind.currentData()), target)
+
+    def download(self, target: str, kind: str, label: str) -> None:
+        """Queue `target` (a song, album or playlist) with the background downloader.
+
+        Album gaps are filled the way you choose in a dialog; hidden album
+        tracks may offer your auth file (services.start_download).
+        Called by: download_typed(), and MainWindow for the search panel's Download button.
+        """
+        client = self._client
+        if client is None:
+            return
+        audio_format = str(self.audio_format.currentData())
+
+        def done(lines: list[str]) -> None:
+            self._report("\n".join(lines), False)
+            self.refresh()
+
+        def failed(message: str, bug: bool) -> None:
+            self._report(message, True)
+            self.refresh()
+
+        self._report(f"Looking up {label!r} to download ...", False)
+        self._work.submit(lambda: services.start_download(client, target, kind,
+                                                          audio_format=audio_format),
+                          done, failed, "Download")
+
+    # ---- answering ---------------------------------------------------------
+
+    def answer_selected(self) -> None:
+        """Ask the answer for the selected question in a dialog, then send it.
+
+        A question whose answer can be saved offers a checkbox to answer
+        every question with the same problem the same way.
+        """
+        wanted = self._selected_id()
+        question = next((q for q in self._questions if q.id == wanted), None)
+        if question is None:
+            return
+        picked = ask_choice(self, "A download needs your answer", question.text,
+                            [label for _key, label in question.choices],
+                            check_text=("Use this answer for every question with the same "
+                                        "problem, now and later in this session")
+                            if question.can_save else "")
+        if picked is None:
+            return
+        row, apply_all = picked
+        key = question.choices[row][0]
+
+        def done(result: tuple[bool, str]) -> None:
+            recorded, message = result
+            self._report(message, not recorded)
+            self.refresh()
+
+        def failed(message: str, bug: bool) -> None:
+            self._report(message, True)
+            self.refresh()
+
+        self._work.submit(lambda: services.answer_download_question(question, key, apply_all),
+                          done, failed, "Answer")
+
+    def stop_downloader(self) -> None:
+        """Stop the background downloader, after asking."""
+        if not ask_yes_no(self, "Stop the downloader",
+                          "Stop the background downloader? Tracks not started yet and the "
+                          "waiting questions are dropped; a track being downloaded finishes."):
+            return
+
+        def done(message: str) -> None:
+            self._report(message, False)
+            self.refresh()
+
+        self._work.submit(services.stop_downloader, done,
+                          lambda message, bug: self._report(message, True), "Stop downloader")

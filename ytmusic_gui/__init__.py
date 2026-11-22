@@ -3,6 +3,16 @@
 HOW TO RUN
     python 14.0.0.py gui            (needs PySide6-Essentials; see requirements.in)
 
+THE WINDOW (14.0.1)
+    Three tabs above the message log and the player bar:
+      Listen     search, play, add to the queue or download a result; the queue
+      Downloads  start a download (song, album or playlist, in m4a/opus/mp3/best),
+                 watch the background downloader, answer its questions; the
+                 tab's title counts the questions waiting
+      Logins     what `cookies status` shows; choose the default login, sign in
+                 with a browser, log out, `cookies keep` and its test, browsers
+                 owned by you, and the auth file for album lookups
+
 The window is a second "front end" on the same program as the command
 line. It does no music work itself: everything goes through
 ytmusic_cli/services.py, the shared core, which the command line uses too.
@@ -19,18 +29,25 @@ MODULE MAP (in the order they build on each other)
                      (messages -> the log; questions -> dialogs)
     log_panel.py     the message log at the bottom of the window
     player_bar.py    Previous / Play-Pause / Next / Stop, the title and progress
-    search_panel.py  the search box and its results; Play and Add to queue
+    search_panel.py  the search box and its results; Play, Add to queue, Download
     queue_panel.py   the stored queue; Play queue, Remove, Clear
-    main_window.py   MainWindow: puts the panels together; start-up and closing
+    downloads_panel.py  the Downloads tab (14.0.1)
+    logins_panel.py  the Logins tab (14.0.1)
+    main_window.py   MainWindow: puts the panels and tabs together; start-up and closing
     app.py           main(): QApplication, installs QtUI, shows the window
 
 THREADS (why the window never freezes)
     Qt draws the window on ONE thread, the "GUI thread". Anything slow
     (network, starting mpv) runs on a background thread from workers.py:
-        work     search, add to queue, play, play queue, remove, clear
+        work     search, add to queue, play, play queue, remove, clear,
+                 start a download, answer a download question, stop the
+                 downloader
         player   Previous / Play-Pause / Next / Stop (quick; never waits
                  behind a slow search)
-        poll     the player status and the queue, refreshed on a timer
+        poll     the player status, the queue and the downloader's state,
+                 refreshed on a timer
+        logins   everything in the Logins tab (a browser sign-in waits until
+                 you close that browser, so it gets its own thread)
     Results come back to the GUI thread through Qt signals, which are safe
     to send between threads. Only the GUI thread touches widgets.
 

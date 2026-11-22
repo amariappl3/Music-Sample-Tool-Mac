@@ -12,7 +12,12 @@ What it checks:
   5. play_result(): albums are refused with a clear message; songs reach mpv
   6. start_queue(): an empty queue is a clear error; a full one is loaded from entry N
   7. did_you_mean(): a failing lookup gives [] instead of an error
-  8. nothing in the shared core reads the terminal directly (no input()/getpass outside ui.py)
+  8. downloads for the window (14.0.1): the status as data, start, answer, stop
+  9. login settings for the window (14.0.1): status, choices, use, settings, the
+     `cookies` messages reach the window's interface
+ 10. nothing in the shared core reads the terminal directly (no input()/getpass
+     outside ui.py), except the questions of `download --wait` and of
+     `download --status` in a terminal
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import ast
@@ -211,7 +216,95 @@ check("queue_state lists the stored entries", [e.video_id for e in state.entries
 print("7. did_you_mean()")
 check("a failing lookup gives [] instead of an error", services.did_you_mean(FakeYT(), "x") == [])  # type: ignore[arg-type]
 
-print("8. no terminal reads outside ui.py")
+print("8. downloads for the window (14.0.1)")
+from ytmusic_cli import commands_download, cookie_files  # noqa: E402
+from ytmusic_cli.download import TrackTask  # noqa: E402
+SENT: list = []
+STATUS = {"ok": True, "threads": [{"thread": 1, "running": "Song", "waiting": 2}],
+          "questions": [{"id": 3, "kind": "exists", "title": "Song", "answered": False,
+                         "detail": {"path": "/m/a.m4a"}, "same_as": "exists"},
+                        {"id": 4, "kind": "tags", "title": "Other", "answered": True}]}
+
+
+def fake_request(payload, *, start):
+    """The background downloader: answers status, add, answer and stop."""
+    SENT.append((payload, start))
+    if payload["op"] == "status":
+        return STATUS
+    if payload["op"] == "add":
+        return {"ok": True, "job": 5, "tracks": len(payload["tasks"]), "placed": [1, 0], "held": 0}
+    if payload["op"] == "answer":
+        return {"ok": True, "saved": payload["apply_all"]}
+    return {"ok": True, "discarded_tracks": 1, "discarded_questions": 0}
+
+
+services._dl_request = fake_request
+commands_download._dl_request = fake_request
+services._load_reports = lambda: []
+set_ui(Recorder())
+status = services.download_status()
+check("the status is data: running, the summary lines, and only the questions still waiting",
+      status.running and any("Download thread 1" in line for line in status.summary)
+      and [q.id for q in status.questions] == [3] and status.questions[0].can_save, repr(status))
+check("... never starts the downloader", all(start is False for _p, start in SENT))
+question = status.questions[0]
+check("a question lists its answers", [k for k, _l in question.choices] == ["replace", "retag", "skip"])
+try:
+    services.answer_download_question(question, "login")
+    check("an answer that is not offered is refused", False)
+except services.YTMusicWrapperError:
+    check("an answer that is not offered is refused", True)
+recorded, message = services.answer_download_question(question, "skip", apply_all=True)
+check("an answer is sent (saved for the same problem when asked)",
+      recorded and SENT[-1][0] == {"op": "answer", "id": 3, "choice": "skip", "apply_all": True}, repr(SENT[-1]))
+plan = commands_download.DownloadPlan(tracks=[("AAAAAAAAAAA", "https://x/a", "A")])
+services._collect_download = lambda yt, target, kind, **kw: (yt, plan)
+yt = type("YT", (), {"library_root": _home})()
+lines = services.start_download(yt, "song words", "song", audio_format="opus")  # type: ignore[arg-type]
+added = SENT[-1][0]
+check("start_download queues the tracks with the background downloader (starting it)",
+      added["op"] == "add" and SENT[-1][1] is True and added["mode"] == "park"
+      and TrackTask(**added["tasks"][0]).audio_format == "opus", repr(added)[:200])
+check("... anonymous: no login is attached", added["tasks"][0]["cookie_source"] is None)
+check("... and says where the tracks went", lines[0].startswith("Queued job 5: 1 track(s)"), repr(lines))
+for bad in (("", "song", "m4a"), ("x", "artist", "m4a"), ("x", "song", "wav")):
+    try:
+        services.start_download(yt, bad[0], bad[1], audio_format=bad[2])  # type: ignore[arg-type]
+        check(f"start_download refuses {bad}", False)
+    except services.YTMusicWrapperError:
+        check(f"start_download refuses {bad}", True)
+plan.tracks.clear()
+try:
+    services.start_download(yt, "an album", "album")  # type: ignore[arg-type]
+    check("an album with nothing playable is a clear error", False)
+except services.YTMusicWrapperError as exc:
+    check("an album with nothing playable is a clear error", "no playable tracks" in str(exc))
+check("stop_downloader says what was dropped", services.stop_downloader().startswith("Stopping. Dropped 1"))
+
+print("9. login settings for the window (14.0.1)")
+rec = Recorder()
+set_ui(rec)
+check("the status is the `cookies status` lines", services.login_overview()[0].startswith("Cookie folder:"))
+check("the choices start with 'none' and list the browsers",
+      services.login_choices()[0] == ("none (no login)", "none")
+      and ("browser: firefox", "firefox") in services.login_choices())
+check("login_use sets a default", "firefox" in services.login_use("firefox", "mpv")
+      and cookie_files._cookie_default("mpv") == "firefox")
+try:
+    services.login_use("firefox", "everywhere")
+    check("login_use refuses an unknown use", False)
+except services.YTMusicWrapperError:
+    check("login_use refuses an unknown use", True)
+services.login_keep(True)
+check("login_keep on is saved, and its explanation reaches the window's interface",
+      services.login_settings().keep and any("On:" in text for text, _e in rec.said), repr(rec.said[-1:]))
+services.login_keep(False)
+check("login_keep off", not services.login_settings().keep)
+settings = services.login_settings()
+check("the settings are data", settings.auth_file is None and settings.saved_logins == []
+      and settings.user_browsers is False, repr(settings))
+
+print("10. no terminal reads outside ui.py")
 offenders = []
 for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")):
     if path.name == "ui.py":
@@ -227,7 +320,8 @@ for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")):
 # them from download.py to tagging.py and login_errors.py.
 EXPECTED = {"download.py", "tagging.py", "login_errors.py", "commands_download.py"}
 others = [o for o in offenders if o.split(":")[0] not in EXPECTED]
-check("only the download questions (next round) still read the terminal", not others, ", ".join(others))
+check("only the terminal questions of `download --wait` / `--status` read the terminal directly",
+      not others, ", ".join(others))
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)

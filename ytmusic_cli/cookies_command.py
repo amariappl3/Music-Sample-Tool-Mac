@@ -67,46 +67,58 @@ def _cookies_status(args: argparse.Namespace) -> int:
 
     Called by: _cmd_cookies().
     """
+    for line in _cookies_status_lines():
+        get_ui().say(line)
+    return 0
+
+
+def _cookies_status_lines() -> list[str]:
+    """The lines of `cookies status`: folder, profiles, saved logins, defaults, settings.
+
+    Never a cookie value or a password.
+    Called by: _cookies_status(), services.login_overview().
+    """
+    lines: list[str] = []
     folder = _cookie_folder(create=False)
-    get_ui().say(f"Cookie folder: {folder}")
+    lines.append(f"Cookie folder: {folder}")
     names = _list_profiles(folder)
     if not names:
-        get_ui().say(f"Saved profiles: none yet. Add one with: {PROG} cookies import FILE")
+        lines.append(f"Saved profiles: none yet. Add one with: {PROG} cookies import FILE")
     else:
-        get_ui().say("Saved profiles:")
+        lines.append("Saved profiles:")
         for name in names:
             try:
                 _path, total, ours = _checked_cookie_file(
                     str(folder / f"{name}.txt"), f"Profile '{name}'")
-                get_ui().say(f"  {name:<20} {total} cookies, {ours} for YouTube/Google")
+                lines.append(f"  {name:<20} {total} cookies, {ours} for YouTube/Google")
             except YTMusicWrapperError as exc:
-                get_ui().say(f"  {name:<20} NOT USABLE: {exc}")
+                lines.append(f"  {name:<20} NOT USABLE: {exc}")
     cfg = _load_cookie_config()
     saved = _keyring_names(cfg)
-    get_ui().say("Saved logins (keyring, encrypted): " + (", ".join(saved) if saved else
+    lines.append("Saved logins (keyring, encrypted): " + (", ".join(saved) if saved else
           f"none yet. Sign in with: {PROG} cookies login"))
     defaults = _cookie_defaults(cfg)
     for context in _COOKIE_CONTEXTS:
         value = defaults.get(context)
         text = value if isinstance(value, str) else None
-        get_ui().say(f"Default for {context:<9}: {_describe_cookie_text(text)}")
-    get_ui().say("Sign-in browsers owned by you (not root): " + ("allowed, with a warning (cookies user-browsers)"
+        lines.append(f"Default for {context:<9}: {_describe_cookie_text(text)}")
+    lines.append("Sign-in browsers owned by you (not root): " + ("allowed, with a warning (cookies user-browsers)"
           if _user_browsers_allowed() else "not allowed (root-owned browsers only)"))
-    get_ui().say("Saved login password: " + ("held by this tool's gpg-agent for 15 minutes (cookies keep)"
+    lines.append("Saved login password: " + ("held by this tool's gpg-agent for 15 minutes (cookies keep)"
           if _keep_saved_login_enabled() else f"asked every time (set {PROG} cookies keep on to change)"))
     if cfg.get("ask_signin", True) is False:
-        get_ui().say("The \"sign in now?\" question after a sign-in error is off "
+        lines.append("The \"sign in now?\" question after a sign-in error is off "
                      f"({PROG} cookies login still works, and turns it back on).")
     auth = _saved_auth_file()
-    get_ui().say("Auth file for album lookups: " + (
+    lines.append("Auth file for album lookups: " + (
         f"{auth} (offered only when YouTube Music hides album tracks from a signed-out lookup)"
         if auth else f"none (set one with: {PROG} cookies auth FILE)"))
-    get_ui().say("Browsers you can use: " + ", ".join(_BROWSERS))
-    get_ui().say("Anonymous first: a default above is used only when YouTube asks for a sign-in "
+    lines.append("Browsers you can use: " + ", ".join(_BROWSERS))
+    lines.append("Anonymous first: a default above is used only when YouTube asks for a sign-in "
           "and you say yes (--cookies NAME uses one from the start).")
-    get_ui().say("Nothing is read from a browser or a file until a command needs it.")
-    get_ui().say("Downloads and mpv get private copies of a cookie file, deleted when they finish.")
-    return 0
+    lines.append("Nothing is read from a browser or a file until a command needs it.")
+    lines.append("Downloads and mpv get private copies of a cookie file, deleted when they finish.")
+    return lines
 
 
 def _cookies_import(args: argparse.Namespace) -> int:
@@ -158,14 +170,8 @@ def _cookies_choose(args: argparse.Namespace) -> int:
         raise YTMusicWrapperError(
             f"`cookies choose` needs a terminal. Use `{PROG} cookies use SOURCE` instead."
         )
-    options: list[tuple[str, Optional[str]]] = [("none (no login)", "none")]
-    for name in _keyring_names(_load_cookie_config()):
-        options.append((f"saved login '{name}' (keyring)", _KEYRING_PREFIX + name))
-    for name in _list_profiles(_cookie_folder(create=False)):
-        options.append((f"saved profile '{name}'", name))
-    for browser in _BROWSERS:
-        options.append((f"browser: {browser}", browser))
-    options.append(("a cookies.txt file (you type its path)", None))
+    options: list[tuple[str, Optional[str]]] = [*_login_options(),
+                                                ("a cookies.txt file (you type its path)", None)]
     get_ui().say("Choose a login:")
     for number, (label, _text) in enumerate(options, 1):
         get_ui().say(f"  {number:>2}) {label}")
@@ -183,6 +189,22 @@ def _cookies_choose(args: argparse.Namespace) -> int:
             raise YTMusicWrapperError("Answer 1, 2 or 3.")
     get_ui().say(_store_cookie_default(text, _contexts_for(choice)))
     return 0
+
+
+def _login_options() -> list[tuple[str, str]]:
+    """Every login you can choose: (label, what to store), "none" first.
+
+    Saved keyring logins, saved cookie profiles, then browsers.
+    Called by: _cookies_choose(), services.login_choices().
+    """
+    options: list[tuple[str, str]] = [("none (no login)", "none")]
+    for name in _keyring_names(_load_cookie_config()):
+        options.append((f"saved login '{name}' (keyring)", _KEYRING_PREFIX + name))
+    for name in _list_profiles(_cookie_folder(create=False)):
+        options.append((f"saved profile '{name}'", name))
+    for browser in _BROWSERS:
+        options.append((f"browser: {browser}", browser))
+    return options
 
 
 def _cookies_folder(args: argparse.Namespace) -> int:
@@ -248,10 +270,11 @@ def _cookies_remove(args: argparse.Namespace) -> int:
 def _cookies_login(args: argparse.Namespace) -> int:
     """`cookies login`: sign in with a browser; use the login once, save it, or clear all first.
 
-    Needs a terminal. It also turns the sign-in question back on.
-    Called by: _cmd_cookies().
+    Needs a terminal (or the window). It also turns the "sign in now?"
+    question back on.
+    Called by: _cmd_cookies(), services.login_signin() (the window).
     """
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if not get_ui().can_show_menus():
         raise YTMusicWrapperError("`cookies login` needs a terminal.")
     _signin_flow(for_command=False)
     cfg = _load_cookie_config()

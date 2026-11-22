@@ -2,7 +2,7 @@
 
     [ search words ............ ] [Everything v] [Search]
     results, one per line
-    [Play]  [Add to queue]
+    [Play]  [Add to queue]  [Download]
 
 Double-clicking a song plays it; double-clicking an album or playlist adds
 it to the queue. When a search finds nothing, the closest matches are
@@ -47,11 +47,16 @@ def describe(result: services.SearchResult) -> str:
 class SearchPanel(QWidget):
     """The search box, the results list, and Play / Add to queue.
 
-    Signal:
-        queue_changed()   something was added to the queue (the queue panel refreshes)
+    Signals:
+        queue_changed()                  something was added to the queue (the queue
+                                         panel refreshes)
+        download_requested(target, kind, title)
+                                         Download was pressed (the Downloads tab
+                                         queues it, in its chosen format)
     """
 
     queue_changed = Signal()
+    download_requested = Signal(str, str, str)
 
     def __init__(self, work: JobRunner, report: Callable[[str, bool], None],
                  parent: QWidget | None = None) -> None:
@@ -73,6 +78,8 @@ class SearchPanel(QWidget):
         self.results.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.play_button = QPushButton("Play")
         self.add_button = QPushButton("Add to queue")
+        self.download_button = QPushButton("Download")
+        self.download_button.setToolTip("Download into your library (format: see the Downloads tab)")
 
         top = QHBoxLayout()
         top.addWidget(self.words, 1)
@@ -81,6 +88,7 @@ class SearchPanel(QWidget):
         actions = QHBoxLayout()
         actions.addWidget(self.play_button)
         actions.addWidget(self.add_button)
+        actions.addWidget(self.download_button)
         actions.addStretch(1)
         layout = QVBoxLayout(self)
         layout.addLayout(top)
@@ -92,6 +100,7 @@ class SearchPanel(QWidget):
         self.search_button.clicked.connect(self.search)
         self.play_button.clicked.connect(self.play_selected)
         self.add_button.clicked.connect(self.add_selected)
+        self.download_button.clicked.connect(self.download_selected)
         self.results.itemDoubleClicked.connect(self._double_clicked)
         self.results.currentItemChanged.connect(lambda *_: self._update_buttons())
         self.set_ready(None, None)
@@ -109,10 +118,11 @@ class SearchPanel(QWidget):
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def _update_buttons(self) -> None:
-        """Play only for songs and videos; Add for anything but artists."""
+        """Play only for songs and videos; Add and Download for anything but artists."""
         chosen = self.selected() if self._client is not None else None
         self.play_button.setEnabled(chosen is not None and chosen.type in _PLAYABLE)
         self.add_button.setEnabled(chosen is not None and chosen.type in _QUEUE_KIND)
+        self.download_button.setEnabled(chosen is not None and chosen.type in _QUEUE_KIND)
 
     # ---- searching ------------------------------------------------------
 
@@ -210,3 +220,10 @@ class SearchPanel(QWidget):
         self._report(f"Adding {chosen.title!r} to the queue ...", False)
         self._work.submit(lambda: services.queue_add(client, root, target, kind),
                           done, lambda message, bug: self._report(message, True), "Add to queue")
+
+    def download_selected(self) -> None:
+        """Hand the selected song, album or playlist to the Downloads tab (download_requested)."""
+        chosen = self.selected()
+        if chosen is None or self._client is None or chosen.type not in _QUEUE_KIND:
+            return
+        self.download_requested.emit(chosen.url or chosen.id, _QUEUE_KIND[chosen.type], chosen.title)

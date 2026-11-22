@@ -1,14 +1,17 @@
 """ytmusic_gui/main_window.py: MainWindow, which puts the panels together.
 
+    [ Listen | Downloads (2) | Logins ]           three tabs (14.0.1)
     +----------------------------+-------------------------+
-    | SearchPanel                | QueuePanel              |
-    |                            |                         |
+    | Listen: SearchPanel        | QueuePanel              |
+    | Downloads: DownloadsPanel  (downloads_panel.py)      |
+    | Logins: LoginsPanel        (logins_panel.py)         |
     +----------------------------+-------------------------+
-    | PlayerBar                                            |
-    +------------------------------------------------------+
     | LogPanel (messages)                                  |
     +------------------------------------------------------+
+    | PlayerBar                                            |
+    +------------------------------------------------------+
       status bar: the latest message
+    The Downloads tab's title counts the questions waiting for your answer.
 
 Start-up (start()): the same preparation as every command (services.
 startup), the YouTube Music client and the library folder are made on the
@@ -23,12 +26,14 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QMessageBox, QSplitter, QTabWidget, QVBoxLayout, QWidget
 
 from ytmusic_cli import services
 
 from .bridge import QtUI
+from .downloads_panel import DownloadsPanel
 from .log_panel import LogPanel
+from .logins_panel import LoginsPanel
 from .player_bar import PlayerBar
 from .queue_panel import QueuePanel
 from .search_panel import SearchPanel
@@ -48,22 +53,30 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"YouTube Music {services.__version__}")
         self.resize(1100, 700)
 
-        # Three background threads; see ytmusic_gui/__init__.py, THREADS.
+        # Four background threads; see ytmusic_gui/__init__.py, THREADS.
         self.work = JobRunner("work", self)
         self.player = JobRunner("player", self)
         self.poll = JobRunner("poll", self)
+        self.logins_runner = JobRunner("logins", self)
+        self._runners = (self.work, self.player, self.poll, self.logins_runner)
 
         self.log = LogPanel()
         self.search = SearchPanel(self.work, self.report)
         self.queue = QueuePanel(self.work, self.poll, self.report)
         self.player_bar = PlayerBar(self.player, self.poll, self.report)
+        self.downloads = DownloadsPanel(self.work, self.poll, self.report)
+        self.logins = LoginsPanel(self.logins_runner, self.report)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self.search)
         split.addWidget(self.queue)
         split.setSizes([600, 500])
+        self.tabs = QTabWidget()
+        self.tabs.addTab(split, "Listen")
+        self._downloads_tab = self.tabs.addTab(self.downloads, "Downloads")
+        self.tabs.addTab(self.logins, "Logins")
         lower = QSplitter(Qt.Orientation.Vertical)
-        lower.addWidget(split)
+        lower.addWidget(self.tabs)
         lower.addWidget(self.log)
         lower.setSizes([520, 120])
         body = QWidget()
@@ -75,12 +88,15 @@ class MainWindow(QMainWindow):
         # Messages from the shared core (get_ui().say) go to the log.
         ui.parent_window = self
         ui.message.connect(self.report)
-        for runner in (self.work, self.player, self.poll):
+        for runner in self._runners:
             runner.problem.connect(self.report)
         self.work.busy_changed.connect(self._show_busy)
         # Changes that move the "now playing" mark or the queue refresh it.
         self.search.queue_changed.connect(self.queue.refresh)
         self.player_bar.changed.connect(self.queue.refresh)
+        # The search panel's Download button hands the result to the Downloads tab.
+        self.search.download_requested.connect(self.downloads.download)
+        self.downloads.waiting_changed.connect(self._show_waiting)
 
     def report(self, message: str, error: bool = False) -> None:
         """Show a message in the log and the status bar. Errors are marked "!".
@@ -90,6 +106,10 @@ class MainWindow(QMainWindow):
         self.log.add(message, error)
         first_line = message.splitlines()[0] if message else ""
         self.statusBar().showMessage(("Problem: " if error else "") + first_line, _STATUS_MS)
+
+    def _show_waiting(self, count: int) -> None:
+        """Put the number of waiting download questions in the Downloads tab's title."""
+        self.tabs.setTabText(self._downloads_tab, f"Downloads ({count})" if count else "Downloads")
 
     def _show_busy(self, busy: bool) -> None:
         """Show a busy pointer while the work runner has work."""
@@ -115,6 +135,8 @@ class MainWindow(QMainWindow):
             client, root = value
             self.search.set_ready(client, root)
             self.queue.set_ready(root)
+            self.downloads.set_ready(client)
+            self.logins.refresh()
             self.report(f"Ready. Library: {root}")
             self.search.words.setFocus()
 
@@ -137,7 +159,8 @@ class MainWindow(QMainWindow):
         """
         self.player_bar.stop_polling()
         self.queue.stop_polling()
+        self.downloads.stop_polling()
         self._ui.shutdown()
-        for runner in (self.work, self.player, self.poll):
+        for runner in self._runners:
             runner.stop()
         super().closeEvent(event)

@@ -3,12 +3,18 @@
 plain_label()  a QLabel that never reads its text as HTML
 format_time()  seconds -> "3:07" (or "1:02:03")
 ask_yes_no()   a yes/no question in a dialog, with plain text
+ask_choice()   pick one item from a list in a dialog, optionally with a checkbox
 """
 
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QMessageBox, QSizePolicy, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
+    QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from ytmusic_cli.hardening import _clamp_text
 
 
 def plain_label(text: str = "", *, stretch: bool = False) -> QLabel:
@@ -59,3 +65,42 @@ def ask_yes_no(parent: QWidget, title: str, text: str) -> bool:
     # Ask which button was clicked (an enum compared with an enum). exec()'s own
     # return value is a plain number in PySide6, which need not equal the enum.
     return box.standardButton(box.clickedButton()) == QMessageBox.StandardButton.Yes
+
+
+def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
+               check_text: str = "") -> Optional[tuple[int, bool]]:
+    """Ask the user to pick one of `options`; None for Cancel.
+
+        text        the question, shown as plain text above the list
+        check_text  if given, a checkbox under the list (off at first)
+    Returns (0-based index chosen, checkbox ticked). Every text is plain
+    text: a question may hold a title or a file name from elsewhere.
+    Called by: DownloadsPanel.answer_selected(), LoginsPanel.log_out().
+    """
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    dialog.setModal(True)
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(plain_label(text))
+    choices = QListWidget()
+    choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    for option in options:
+        choices.addItem(_clamp_text(option, 300))        # list items are plain text
+    choices.setCurrentRow(0)
+    choices.itemDoubleClicked.connect(lambda _item: dialog.accept())
+    layout.addWidget(choices)
+    check: Optional[QCheckBox] = None
+    if check_text:
+        check = QCheckBox(check_text)
+        layout.addWidget(check)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                               | QDialogButtonBox.StandardButton.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    accepted = bool(dialog.exec())          # 1 for OK, 0 for Cancel or closing it
+    row, ticked = choices.currentRow(), check is not None and check.isChecked()
+    dialog.deleteLater()
+    if not accepted or row < 0:
+        return None
+    return row, ticked

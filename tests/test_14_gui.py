@@ -7,7 +7,9 @@ Qt runs "offscreen" (nothing is drawn). The shared core (ytmusic_cli.services)
 is replaced by scripted stand-ins, so these tests check the WINDOW: that it
 starts, searches, plays, adds, controls the player, changes the queue, asks
 questions in dialogs from background threads, shows text from YouTube only as
-plain text, reports every problem, and closes cleanly.
+plain text, reports every problem, and closes cleanly; and (14.0.1) its
+Downloads tab (start, watch, answer, stop) and Logins tab (status, default
+login, sign-in, keep, browsers owned by you, log out, auth file).
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import os
@@ -144,6 +146,35 @@ services.player_pause = lambda mode="toggle": (CALLS.append(("pause", mode)), Tr
 services.player_skip = lambda: (CALLS.append("skip"), False)[1]
 services.player_back = lambda: (CALLS.append("back"), True)[1]
 services.player_quit = lambda: (CALLS.append("quit"), True)[1]
+# The Downloads and Logins tabs (14.0.1).
+QUESTION = services.DownloadQuestion(7, "exists", f'"{HTML_TITLE}" is already in your library.',
+                                     [("replace", "Replace the track"), ("retag", "Re-tag only"),
+                                      ("skip", "Do nothing")], True, {"id": 7})
+STATE.update(dl_questions=[QUESTION], logins=["none (no login)"], keep=False, user_browsers=False,
+             auth=None, saved=["yt"])
+services.download_status = lambda: services.DownloadStatus(
+    True, ["Background downloader: running", f'  Download thread 1: downloading "{HTML_TITLE}"'],
+    ["Recent jobs:", "  Job 1 (album): 3 of 4 ok"], list(STATE["dl_questions"]))
+services.start_download = lambda client, target, kind="song", audio_format="m4a": (
+    CALLS.append(("download", target, kind, audio_format)), ["Queued job 2: 1 track(s)."])[1]
+services.answer_download_question = lambda q, key, apply_all=False: (
+    CALLS.append(("answer", q.id, key, apply_all)), STATE["dl_questions"].clear(),
+    (True, "Answered. Download thread 3 will carry it out."))[2]
+services.stop_downloader = lambda: (CALLS.append("stop downloader"), "Stopping.")[1]
+services.login_overview = lambda: ["Cookie folder: /x", f"Saved logins: {', '.join(STATE['saved'])}"]
+services.login_choices = lambda: [("none (no login)", "none"), ("saved login 'yt' (keyring)", "keyring:yt"),
+                                  ("browser: firefox", "firefox")]
+services.login_settings = lambda: services.LoginSettings(STATE["keep"], STATE["user_browsers"],
+                                                         STATE["auth"], list(STATE["saved"]))
+services.login_use = lambda value, use_for="both": (CALLS.append(("use", value, use_for)),
+                                                    f"Default set: {value}")[1]
+services.login_signin = lambda: CALLS.append("signin")
+services.login_logout = lambda name=None, everything=False: CALLS.append(("logout", name, everything))
+services.login_keep = lambda on: (CALLS.append(("keep", on)), STATE.update(keep=on))
+services.login_keep_test = lambda: (CALLS.append("keep test"), True)[1]
+services.login_user_browsers = lambda on: (CALLS.append(("user browsers", on)), STATE.update(user_browsers=on))
+services.login_set_auth_file = lambda path: (CALLS.append(("auth", path)), STATE.update(auth=path),
+                                             f"Auth file for album lookups: {path}")[2]
 
 from ytmusic_gui.bridge import QtUI  # noqa: E402
 from ytmusic_gui.main_window import MainWindow  # noqa: E402
@@ -285,7 +316,109 @@ threading.Thread(target=lambda: services.get_ui().say("from a thread", error=Tru
 check("messages from background threads reach the log",
       wait_until(lambda: "! from a thread" in win.log.toPlainText()))
 
-print("7. closing")
+print("7. the Downloads tab (14.0.1)")
+from PySide6.QtWidgets import QCheckBox  # noqa: E402
+check("the window has three tabs: Listen, Downloads (with the waiting count), Logins",
+      wait_until(lambda: win.tabs.tabText(1) == "Downloads (1)")
+      and [win.tabs.tabText(i) for i in (0, 2)] == ["Listen", "Logins"],
+      ", ".join(win.tabs.tabText(i) for i in range(win.tabs.count())))
+check("the downloader's state is shown as plain text (a title with HTML stays text)",
+      HTML_TITLE in win.downloads.state.toPlainText() and "Recent jobs:" in win.downloads.state.toPlainText())
+check("the waiting question is listed", win.downloads.questions.count() == 1
+      and win.downloads.questions.item(0).text() == QUESTION.text)
+win.downloads.target.setText("https://music.youtube.com/playlist?list=PLx")
+win.downloads.kind.setCurrentIndex(2)
+win.downloads.audio_format.setCurrentIndex(2)
+win.downloads.download_button.click()
+check("Download queues what is typed, with the chosen kind and format",
+      wait_until(lambda: ("download", "https://music.youtube.com/playlist?list=PLx", "playlist", "mp3") in CALLS)
+      and wait_until(lambda: "Queued job 2" in win.log.toPlainText()))
+win.search.results.setCurrentRow(1)                     # the album result
+win.search.download_button.click()
+check("the search panel's Download hands the album to the Downloads tab",
+      wait_until(lambda: ("download", ALBUM.url, "album", "mp3") in CALLS), str(CALLS[-3:]))
+win.search.results.setCurrentRow(2)                     # an artist
+check("Download is off for an artist", not win.search.download_button.isEnabled())
+def answer_retag_for_all(dialog):
+    dialog.findChild(QListWidget).setCurrentRow(1)
+    dialog.findChild(QCheckBox).setChecked(True)
+    dialog.accept()
+win.downloads.questions.setCurrentRow(0)
+answer_next_dialog(answer_retag_for_all)
+win.downloads.answer_button.click()
+check("Answer sends the chosen answer, saved for the same problem when ticked",
+      wait_until(lambda: ("answer", 7, "retag", True) in CALLS), str(CALLS[-3:]))
+check("after answering, the list and the tab title update",
+      wait_until(lambda: win.tabs.tabText(1) == "Downloads" and win.downloads.questions.count() == 0))
+answer_next_dialog(click_no)
+win.downloads.stop_button.click()
+answer_next_dialog(click_yes)
+win.downloads.stop_button.click()
+check("Stop downloader asks first; No does nothing, Yes stops it",
+      wait_until(lambda: CALLS.count("stop downloader") == 1) and "Stopping." in win.log.toPlainText())
+
+print("8. the Logins tab (14.0.1)")
+logins = win.logins
+check("the status and the logins to choose from are shown",
+      wait_until(lambda: "Cookie folder: /x" in logins.status.toPlainText() and logins.choices.count() == 3))
+logins.choices.setCurrentIndex(1)
+logins.use_for.setCurrentIndex(2)
+logins.use_button.click()
+check("Use sets the chosen login for the chosen use", wait_until(lambda: ("use", "keyring:yt", "mpv") in CALLS))
+check("... and the chosen login stays selected after the refresh",
+      wait_until(lambda: logins.choices.currentData() == "keyring:yt"))
+logins.signin_button.click()
+check("Sign in runs the browser sign-in on the logins thread", wait_until(lambda: "signin" in CALLS))
+logins.keep_box.click()
+check("ticking 'hold the password' turns it on", wait_until(lambda: ("keep", True) in CALLS)
+      and wait_until(lambda: logins.keep_box.isChecked()))
+logins.keep_test_button.click()
+check("Test runs the self-test and reports it", wait_until(lambda: "self-test passed" in win.log.toPlainText()))
+answer_next_dialog(click_no)
+logins.user_browsers_box.click()
+check("allowing browsers owned by you asks first; No leaves it off",
+      wait_until(lambda: not logins.user_browsers_box.isChecked()) and ("user browsers", True) not in CALLS)
+def pick_all(dialog):
+    dialog.findChild(QListWidget).setCurrentRow(1)         # after the one saved login
+    dialog.accept()
+answer_next_dialog(pick_all)
+answer_next_dialog(click_yes)
+logins.logout_button.click()
+check("Log out: pick 'every login', confirm, and everything is deleted",
+      wait_until(lambda: ("logout", None, True) in CALLS))
+if SIMULATED:
+    from PySide6.QtWidgets import QFileDialog
+    QFileDialog.ANSWER = (str(_home / "browser.json"), "")
+    logins.auth_choose_button.click()
+    check("Choose file saves the auth file for album lookups",
+          wait_until(lambda: ("auth", str(_home / "browser.json")) in CALLS)
+          and wait_until(lambda: "browser.json" in logins.auth_label.text()))
+    logins.auth_forget_button.click()
+    check("Forget removes it again", wait_until(lambda: ("auth", None) in CALLS)
+          and wait_until(lambda: logins.auth_label.text().endswith(": none")))
+picks: dict = {}
+def sign_in_menu():
+    """A sign-in's browser menu, asked from a background thread like the core does."""
+    try:
+        picks["menu"] = services.get_ui().pick("Which browser?", ["Firefox", "Chromium"], default=2)
+    except YTMusicWrapperError as exc:
+        picks["menu"] = str(exc)
+answer_next_dialog(lambda dialog: dialog.accept())
+t = threading.Thread(target=sign_in_menu)
+t.start()
+check("a sign-in menu from a background thread is a dialog; its default is selected",
+      wait_until(lambda: "menu" in picks) and picks["menu"] == 1, repr(picks))
+t.join(2)
+picks.clear()
+answer_next_dialog(lambda dialog: dialog.reject())
+t = threading.Thread(target=sign_in_menu)
+t.start()
+check("Cancel in a sign-in menu stops the sign-in (nothing was changed)",
+      wait_until(lambda: "menu" in picks) and "nothing was changed" in str(picks["menu"]))
+t.join(2)
+check("the window can show the sign-in's menus", services.get_ui().can_show_menus())
+
+print("9. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))
 t.start()
@@ -294,7 +427,8 @@ win.closeEvent(QCloseEvent())
 t.join(2)
 check("closing answers a waiting question with 'no answer' (nothing hangs)",
       not t.is_alive() and answers.get("line") == "EOF")
-check("closing stops the timers", not win.queue._timer.isActive() and not win.player_bar._timer.isActive())
+check("closing stops the timers", not win.queue._timer.isActive() and not win.player_bar._timer.isActive()
+      and not win.downloads._timer.isActive())
 check("after closing, questions are not asked any more", not services.get_ui().interactive())
 
 if SIMULATED:
