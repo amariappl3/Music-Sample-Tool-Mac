@@ -41,10 +41,18 @@ SECTIONS (each result line starts with its letter and number)
     G  mpv's private folders and sockets, many at once
     H  13.0.0.py refusing code another account could change
     I  Background downloader: start/stop cycles, many status calls at once
-    J  Speed: start-up time per command (and against 12.2.1 if found)
+    J  Speed: start-up time per command (and against 12.2.1 if found), and
+       that a command loads only the modules it needs
+    R  Readability: every module and function described, module sizes
     L  Your old suites (Security & Testing), run unchanged through the
        adapter; checks that only applied to an older version are shown as
        OBSOLETE, not FAIL
+
+YOUR POINTS A-D
+    The summary ends with a scorecard that adds the sections up under the
+    four goals of this project: A works with no silent errors (sections
+    A B D I L), B runs quickly (J), C is easy to follow (R), D is secure and
+    hardened (C E F G H).
 
 READING THE OUTPUT
     PASS / FAIL / SKIP / WARN per check, with the time it took. A FAIL
@@ -105,7 +113,7 @@ if not _holds_13(PROJECT):
              "Pass the folder that does, e.g.:  python stress_13_0_0.py ~/path/to/folder")
 if os.getuid() == 0:
     sys.exit("Run this as your normal account, not root: the ownership checks need it.")
-ONLY = set((OPT.only or "SABCDEFGHIJL").upper().replace(",", ""))
+ONLY = set((OPT.only or "SABCDEFGHIJRL").upper().replace(",", ""))
 REPS = {"fuzz": 400 if OPT.quick else 3000, "cli_values": 8 if OPT.quick else 24,
         "workers": 4 if OPT.quick else 8, "per_worker": 10 if OPT.quick else 25,
         "unlocks": 8 if OPT.quick else 30, "threads": 3 if OPT.quick else 6,
@@ -269,6 +277,87 @@ class _Joined:
             setattr(module, name, value)
 
 
+def checker_command(tool: str) -> list[str] | None:
+    """How to run ruff or mypy: as a module of this Python, or a program on PATH; None if neither."""
+    import importlib.util as ilu
+    if ilu.find_spec(tool):
+        return [sys.executable, "-m", tool]
+    found = shutil.which(tool)
+    return [found] if found else None
+
+
+def call_problems(project: Path) -> tuple[list[str], int]:
+    """Check every call to the program's own functions against that function's parameters.
+
+    The kind of mistake behind an old crash (a function called with one
+    argument too few). Covers calls by plain name to a function defined at
+    the top of any ytmusic_cli module, whether defined in the same module or
+    imported from another. Returns (problems, number of calls checked).
+    """
+    import ast
+    sigs: dict[tuple[str, str], ast.arguments] = {}
+    trees = {}
+    for path in sorted((project / "ytmusic_cli").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        trees[path.stem] = tree
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                sigs[(path.stem, node.name)] = node.args
+    problems, checked = [], 0
+
+    def judge(where: str, call: ast.Call, args: ast.arguments, name: str) -> None:
+        positional = args.posonlyargs + args.args
+        n_defaults = len(args.defaults)
+        required = [a.arg for a in positional[:len(positional) - n_defaults]]
+        names = {a.arg for a in positional} | {a.arg for a in args.kwonlyargs}
+        given_pos = len(call.args)
+        star_args = any(isinstance(a, ast.Starred) for a in call.args)
+        star_kwargs = any(k.arg is None for k in call.keywords)
+        given_kw = {k.arg for k in call.keywords if k.arg}
+        if not star_args and given_pos > len(positional) and args.vararg is None:
+            problems.append(f"{where}: {name}() takes {len(positional)} positional, given {given_pos}")
+        for kw in given_kw:
+            if kw not in names and args.kwarg is None:
+                problems.append(f"{where}: {name}() has no parameter '{kw}'")
+        if not star_args and not star_kwargs:
+            missing = [r for r in required[given_pos:] if r not in given_kw]
+            missing += [a.arg for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is None and a.arg not in given_kw]
+            if missing:
+                problems.append(f"{where}: {name}() missing {', '.join(missing)}")
+
+    for mod, tree in trees.items():
+        imported: dict[str, tuple[str, str]] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+                for a in node.names:
+                    imported[a.asname or a.name] = (node.module, a.name)
+        functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        local_names: dict[int, set[str]] = {}
+        for func in functions:
+            own = {a.arg for a in func.args.posonlyargs + func.args.args + func.args.kwonlyargs}
+            own |= {x.id for x in ast.walk(func) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}
+            for sub in functions:
+                if sub is not func and any(sub is x for x in ast.walk(func)):
+                    own.add(sub.name)
+            local_names[id(func)] = own
+        for func in [None] + functions:
+            scope = func if func is not None else tree
+            own = local_names.get(id(func), set()) if func is not None else set()
+            for node in ast.walk(scope):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+                    continue
+                if func is None and any(node in set(ast.walk(f)) for f in functions):
+                    continue
+                name = node.func.id
+                if name in own:
+                    continue
+                target = (mod, name) if (mod, name) in sigs else imported.get(name)
+                if target in sigs:
+                    checked += 1
+                    judge(f"{mod}.py:{node.lineno}", node, sigs[target], name)
+    return sorted(set(problems)), checked
+
+
 def which(name: str) -> str | None:
     """shutil.which, but only for programs in root-owned system folders."""
     found = shutil.which(name, path="/usr/local/bin:/usr/bin:/bin:/snap/bin")
@@ -351,11 +440,39 @@ try:
                         risky.append(f"{path.name}:{node.lineno} {node.func.id}()")
                 if isinstance(node, ast.ExceptHandler) and node.type is None:
                     silent.append(f"{path.name}:{node.lineno} bare except")
-        check("every function and class has a description", not undocumented, ", ".join(undocumented[:8]))
         check("no shell=True, eval() or exec()", not risky, ", ".join(risky[:8]))
         check("no bare `except:`", not silent, ", ".join(silent[:8]))
         import ytmusic_cli
         check("ytmusic_cli.__version__ is 13.0.0", ytmusic_cli.__version__ == "13.0.0", ytmusic_cli.__version__)
+        start = time.monotonic()
+        problems, calls = call_problems(PROJECT)
+        check(f"every call to the program's own functions fits its parameters ({calls} calls)", not problems,
+              "; ".join(problems[:5]), time.monotonic() - start)
+        ignored = []
+        for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for func in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+                if func.name == "_trace":
+                    continue
+                for node in ast.walk(func):
+                    if isinstance(node, ast.withitem) and "suppress(Exception)" in ast.unparse(node.context_expr):
+                        ignored.append(f"{path.name}:{node.context_expr.lineno} in {func.name}")
+        check("no error is ignored without a trace line (only _trace itself may)", not ignored,
+              ", ".join(sorted(set(ignored))[:6]))
+        for tool, args in (("ruff", ["check", "--no-cache", "--output-format", "concise"]),
+                           ("mypy", ["--no-color-output", "--cache-dir", str(SCRATCH / "mypy-cache")])):
+            runner = checker_command(tool)
+            if runner is None:
+                result("SKIP", f"{tool} (code checker) is not installed", f"install it with:  pip install {tool}")
+                continue
+            start = time.monotonic()
+            done = subprocess.run([*runner, *args], cwd=PROJECT, capture_output=True, text=True, timeout=900,
+                                  env=os.environ)
+            found = [ln for ln in (done.stdout + done.stderr).splitlines()
+                     if re.search(r":\d+:\d*:? ?(error|[A-Z]\d+)", ln) or " error: " in ln]
+            check(f"{tool} finds no problems (settings: pyproject.toml)", done.returncode == 0,
+                  f"{len(found)} problem(s): " + " | ".join(found[:4]) if found else
+                  (done.stdout + done.stderr).strip()[-300:], time.monotonic() - start)
 
     # import the package in this process (after HOME was replaced)
     from ytmusic_cli import background, cli as climod, hardening, models, playback, storage  # noqa: E402
@@ -978,6 +1095,40 @@ try:
         shutil.move(real, pkg / "models.py")
         code, text = start_copy()
         check("starts again once fixed", code == 0, text.strip()[:200])
+        libs = OWN / "libs" / "site-packages"
+        libs.mkdir(parents=True)
+        (libs / "extra.pth").write_text("# test\n")
+        env_libs = dict(os.environ, PYTHONPATH=f"{libs}:{os.environ.get('PYTHONPATH', '')}")
+        env_libs.pop("PYTHONDONTWRITEBYTECODE", None)
+
+        def start_with_libs():
+            """Run the copied 13.0.0.py with the test library folder on Python's path."""
+            done = subprocess.run([sys.executable, str(copy / "13.0.0.py"), "--version"], capture_output=True,
+                                  text=True, timeout=60, env=env_libs)
+            return done.returncode, done.stdout + done.stderr
+        code, text = start_with_libs()
+        check("a safe library folder with a .pth file: starts", code == 0, text.strip()[:200])
+        (libs / "extra.pth").chmod(0o646)
+        code, text = start_with_libs()
+        (libs / "extra.pth").chmod(0o644)
+        check("a .pth file others can write: refuses (Python runs .pth files)",
+              code != 0 and "Refusing to start" in text, text.strip()[:200])
+        from ytmusic_cli import constants as ytm_constants
+        fake = OWN / "fakelib"
+        (fake / "sub").mkdir(parents=True)
+        for k in range(200):
+            (fake / "sub" / f"m{k}.py").write_text("x = 1\n")
+        check("a library with only safe files passes the load-time check",
+              ytm_constants._library_problem(fake) is None)
+        (fake / "sub" / "m150.py").chmod(0o646)
+        found = ytm_constants._library_problem(fake)
+        check("a library file others can write is found before loading",
+              found is not None and found[0].name == "m150.py", str(found))
+        (fake / "sub" / "m150.py").chmod(0o644)
+        (fake / "sub" / "link.py").symlink_to("/etc/hostname")
+        found = ytm_constants._library_problem(fake)
+        check("a symlink inside a library is found before loading",
+              found is not None and found[1] == "is a symlink", str(found))
 
     # ====================================================================== I
     if section("I", "Background downloader"):
@@ -1068,6 +1219,54 @@ try:
                               capture_output=True, text=True, cwd=WORK, env=env_cache)
         heavy = [m for m in ("ytmusicapi", "yt_dlp", "acoustid") if re.search(rf"\|\s+{m}$", done.stderr, re.M)]
         check("ytmusicapi, yt-dlp, acoustid are NOT loaded by `cookies status`", not heavy, f"loaded: {heavy}")
+        own_loaded = set(re.findall(r"ytmusic_cli\.([a-z_]+)$", done.stderr, re.M))
+        not_needed = {"download", "playback", "background", "ytmusic_api", "commands_player",
+                      "commands_queue", "commands_download"} & own_loaded
+        check("`cookies status` loads none of the download/playback/player modules", not not_needed,
+              f"loaded: {sorted(not_needed)}")
+        check("`cookies status` does not load logging (only parallel downloads need it)",
+              not re.search(r"\|\s+logging$", done.stderr, re.M),
+              "something imported logging; run: python -X importtime 13.0.0.py cookies status")
+        probe = ("import sys; sys.argv = ['13.0.0.py', 'cookies', 'status']; sys.path.insert(0, %r); "
+                 "from ytmusic_cli.cli import main; main(['cookies', 'status']); "
+                 "print('TRACKER-LOADED' if 'yt_tracker' in sys.modules else 'TRACKER-NOT-LOADED')" % str(PROJECT))
+        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=WORK, env=env_cache)
+        check("`cookies status` does not load yt_tracker.py (only YouTube commands need it)",
+              "TRACKER-NOT-LOADED" in done.stdout, (done.stdout + done.stderr).strip()[-200:])
+
+    # ====================================================================== R
+    if section("R", "Readability"):
+        import ast
+        undocumented, nodoc_modules, sizes, called_by, functions = [], [], {}, 0, 0
+        for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")) + [ENTRY]:
+            text = path.read_text(encoding="utf-8")
+            tree = ast.parse(text)
+            sizes[path.name] = text.count("\n")
+            if not ast.get_docstring(tree):
+                nodoc_modules.append(path.name)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    doc = ast.get_docstring(node)
+                    if not doc:
+                        undocumented.append(f"{path.name}:{node.name}")
+                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        functions += 1
+                        called_by += "Called by" in doc
+        check(f"every module starts with a description of what it holds ({len(sizes)} files)", not nodoc_modules,
+              ", ".join(nodoc_modules))
+        check("every function and class has a description", not undocumented, ", ".join(undocumented[:8]))
+        biggest = sorted(sizes.items(), key=lambda kv: -kv[1])[:3]
+        too_big = [f"{n} ({c} lines)" for n, c in biggest if c > 1300 and n != "help_text.py" and n != "__init__.py"]
+        result("PASS" if not too_big else "WARN", "no code module is over 1,300 lines (easy to find things)",
+               "largest: " + ", ".join(too_big) if too_big else "")
+        out("                largest: " + ", ".join(f"{n} {c}" for n, c in biggest)
+            + " lines (help_text and __init__ are mostly text)", "DIM")
+        share = 100 * called_by / functions if functions else 0
+        result("PASS" if share >= 90 else "WARN", f"{share:.1f}% of functions say who calls them ('Called by')",
+               "aim for 90% or more" if share < 90 else "")
+        map_text = (PROJECT / "ytmusic_cli" / "__init__.py").read_text(encoding="utf-8")
+        unmapped = [n for n in sizes if n not in ("__init__.py", "13.0.0.py") and n not in map_text]
+        check("the module map in ytmusic_cli/__init__.py lists every module", not unmapped, ", ".join(unmapped))
 
     # ====================================================================== L
     if section("L", "Your old suites (unchanged, through the adapter)"):
@@ -1153,6 +1352,8 @@ try:
                             fails.append("BUG REPRODUCED: " + bug.group(2))
                     elif line.startswith("BUG REPRODUCED"):
                         fails.append(line.strip())
+                    elif line.strip() == "not reproduced":      # test_play_false_positive's pass line
+                        passes += 1
                 crashed = has_traceback(raw) and not fails
                 missing = re.search(r"ModuleNotFoundError: No module named '(yt_dlp|ytmusicapi|acoustid)'", raw)
                 summary = f"{name}: {passes} passed, {len(fails)} failed" + (f", {skips} skipped" if skips else "")
@@ -1197,6 +1398,17 @@ for letter, counts in TOTALS.items():
 total_time = sum(SECTION_TIME.values())
 out(f"  {'TOTAL':<44}{grand['PASS']:>6}{grand['FAIL']:>6}{grand['SKIP']:>6}{grand['WARN']:>6}"
     f"{grand['OBSOLETE']:>5}{total_time:>8.1f}s")
+out("")
+POINTS = [("A", "works, with no silent errors", "ABDIL"), ("B", "runs quickly", "J"),
+          ("C", "easy to follow", "R"), ("D", "secure and hardened", "CEFGH")]
+out("  YOUR POINTS A-D                               PASS  FAIL  SKIP  WARN   sections", "H")
+for point, title, letters in POINTS:
+    sums = {k: sum(TOTALS.get(x, {}).get(k, 0) for x in letters) for k in ("PASS", "FAIL", "SKIP", "WARN")}
+    ran = [x for x in letters if x in TOTALS]
+    if not ran:
+        continue
+    out(f"  Point {point}: {title:<36}{sums['PASS']:>6}{sums['FAIL']:>6}{sums['SKIP']:>6}{sums['WARN']:>6}"
+        f"   {' '.join(ran)}", "FAIL" if sums["FAIL"] else "")
 out("")
 if grand["FAIL"]:
     out(f"RESULT: {grand['FAIL']} FAILED", "FAIL")

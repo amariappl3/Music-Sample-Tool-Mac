@@ -109,7 +109,7 @@ try:
                               capture_output=True, text=True, timeout=60)
         check(f"import ytmusic_cli.{name}", done.returncode == 0, done.stderr.strip()[-200:])
 
-    from ytmusic_cli import background, cli, constants, playback  # noqa: E402
+    from ytmusic_cli import background, cli, playback  # noqa: E402
     from ytmusic_cli import cookie_files, cookies_command, keyring_logins, signin  # noqa: E402
     logins = _Joined(signin, keyring_logins, cookie_files, cookies_command)
 
