@@ -188,42 +188,80 @@ def _report_album_shortfall(report: AlbumResolution) -> None:
         get_ui().say(message, error=True)
 
 
-def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumResolution]:
-    """Look an album up signed out; if YouTube Music hides tracks from that, offer your auth file.
+def _album_login() -> tuple[str, str, Optional[str]]:
+    """Which sign-in a signed-in album lookup would use: (kind, words for it, value).
 
-    Anonymous first (14.0.1): the lookup is signed out, and the "resolved N
-    of M tracks" line is shown (_report_album_shortfall). Only when YouTube
-    Music marks rows unavailable to that signed-out request, you have saved
-    an auth file (`cookies auth FILE`, or the window's Logins tab) and a
-    person can answer, you are asked whether to look the album up again
-    signed in. The signed-in result is kept only if it resolved more tracks.
+        ("login", "your saved login 'yt' (keyring, ...)", "keyring:yt")  your saved
+              login from `cookies login`, `cookies use` or the window (for
+              downloads, else for playback); a browser name does not count
+        ("auth", "your auth file (/path)", "/path")    `cookies auth FILE`
+        ("", "", None)                                 neither is saved
+    Your saved login comes first (14.0.2): the same sign-in as streaming and
+    downloading, so no separate browser.json is needed.
+    Called by: _album_report(), _complete_album().
+    """
+    from .cookie_files import _describe_cookie_text, _parse_cookie_source
+    from .signin import _saved_login
+    for context in ("download", "mpv"):
+        saved = _saved_login(context)
+        if saved is None:
+            continue
+        try:
+            kind, _value = _parse_cookie_source(saved)
+        except YTMusicWrapperError:
+            continue
+        if kind in ("keyring", "profile", "file"):
+            return "login", f"your {_describe_cookie_text(saved)}", saved
+    auth = _saved_auth_file()
+    if auth:
+        return "auth", f"your auth file ({auth})", auth
+    return "", "", None
+
+
+def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumResolution]:
+    """Look an album up signed out; if YouTube Music hides tracks from that, offer a signed-in lookup.
+
+    Anonymous first: the lookup is signed out, and the "resolved N of M
+    tracks" line is shown (_report_album_shortfall). Only when YouTube Music
+    marks rows unavailable to that signed-out request, a sign-in is saved
+    (_album_login: your saved login, else your auth file) and a person can
+    answer, you are asked whether to look the album up again signed in. A
+    saved keyring login asks its password then; its cookies become
+    ytmusicapi's sign-in in memory only (signin._ytmusic_login_headers).
+    The signed-in result is kept only if it resolved more tracks.
     Returns (the client to use from here on, the album report): the
     signed-in client only when its result was kept, so filling the
     remaining gaps by search is signed in too.
-    Called by: _resolve_queue_target(), _cmd_download() (commands_download).
+    Called by: _resolve_queue_target(), _collect_download() (commands_download).
     """
     report = yt.resolve_album_report(target)
     _report_album_shortfall(report)
     if not report.unavailable_rows or getattr(yt, "_authed", False):
         return yt, report
-    auth, ui = _saved_auth_file(), get_ui()
-    if auth is None or not ui.interactive():
+    kind, words, value = _album_login()
+    ui = get_ui()
+    if value is None or not ui.interactive():
         return yt, report
     with _PROMPT_LOCK:
         choice = ui.choose(
             f"YouTube Music hides {report.unavailable_rows} track(s) of this album from a "
-            "signed-out lookup.\nLook the album up again signed in, with your auth file "
-            f"({auth})?", ["Yes, look it up signed in", "No, keep the signed-out result"],
+            f"signed-out lookup.\nLook the album up again signed in, with {words}?",
+            ["Yes, look it up signed in", "No, keep the signed-out result"],
             on_no_answer="keeping the signed-out result")
     if choice != 0:
         _trace("_album_report", "tracks hidden signed out: you kept the signed-out result")
         return yt, report
     try:
-        signed_in = YouTubeMusic(auth=auth, use_tracker=yt._use_tracker,
-                                 library_root=str(yt.library_root))
+        if kind == "login":
+            from .signin import _ytmusic_login_headers
+            signed_in = YouTubeMusic(auth_headers=_ytmusic_login_headers(value),
+                                     use_tracker=yt._use_tracker, library_root=str(yt.library_root))
+        else:
+            signed_in = YouTubeMusic(auth=value, use_tracker=yt._use_tracker,
+                                     library_root=str(yt.library_root))
         again = signed_in.resolve_album_report(target)
     except YTMusicWrapperError as exc:
-        ui.say(f"  The signed-in lookup failed: {exc}. Keeping the signed-out result.", error=True)
+        ui.say(f"  The signed-in lookup failed: {exc} Keeping the signed-out result.", error=True)
         return yt, report
     total = again.track_count or len(again.slots)
     if len(again.rows) <= len(report.rows):
@@ -349,12 +387,13 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
         # one line and name the two things that usually help. The album's
         # own playlist (--album-fill playlist) is often served even when
         # the single tracks are not.
-        get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to this "
-              "signed-out request. An auth file (made with `ytmusicapi browser`) often "
-              f"makes them available: save one with `{PROG} cookies auth FILE` (or in the "
-              "window's Logins tab) to be offered a signed-in lookup, or pass --auth FILE; "
-              "otherwise `--album-fill playlist` is usually the only mode that can fill "
-              "them.", error=True)
+        if _album_login()[2] is None:
+            get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to "
+                         "this signed-out request. Signing in often makes them available: sign "
+                         f"in once with `{PROG} cookies login` (or the window's Logins tab) and "
+                         "save the login, and you are offered a signed-in lookup next time; "
+                         "or pass --auth FILE. Otherwise `--album-fill playlist` is usually "
+                         "the only mode that can fill them.", error=True)
     # Which mode? Without one, and without a terminal, stop with a hint.
     mode = _album_fill_mode(requested)
     plan = _album_loose_plan(report) if report.playlist_rows else {}

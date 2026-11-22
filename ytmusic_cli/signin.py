@@ -11,12 +11,15 @@ offered only after YouTube asks for a sign-in (anonymous first, 14.0.0).
 
 import argparse
 import contextlib
+import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
@@ -737,3 +740,93 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
         args.mpv_explicit = (getattr(args, "mpv_cookies", None)
                              or os.environ.get("MPV_YTDL_COOKIES") or None)
         args.may_offer = may_offer
+
+
+# ---- a saved login for YouTube Music lookups (14.0.2) ---------------------
+# Album lookups go through ytmusicapi, not yt-dlp. ytmusicapi signs in with
+# request headers (a "browser.json"), not a cookies.txt file. These turn
+# the login `cookies login` saved into those headers, IN MEMORY: nothing
+# is written to disk, and nothing about them reaches the trace or the log.
+
+# Cookie names and values that may go into a request header: no spaces,
+# quotes, semicolons, commas, backslashes or control characters, so a
+# damaged cookie file cannot add a header line of its own.
+_COOKIE_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
+_COOKIE_VALUE_RE = re.compile(r"^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{0,4096}$")
+_YTM_ORIGIN = "https://music.youtube.com"
+# The browser ytmusicapi's requests say they come from (YouTube Music
+# refuses requests without one). A plain, current desktop Firefox.
+_YTM_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
+
+def _youtube_cookies(data: bytes) -> dict[str, str]:
+    """The YouTube cookies (name -> value) in Netscape cookies.txt text; unusable lines are skipped.
+
+    Only cookies for youtube.com and its subdomains, with a safe name and
+    value (_COOKIE_NAME_RE, _COOKIE_VALUE_RE). Never logged.
+    Called by: _ytmusic_login_headers().
+    """
+    cookies: dict[str, str] = {}
+    for line in data.decode("utf-8", "replace").splitlines():
+        if line.startswith("#HttpOnly_"):
+            line = line[len("#HttpOnly_"):]
+        elif line.startswith("#") or not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) != 7:
+            continue
+        domain, name, value = fields[0].lstrip(".").lower(), fields[5], fields[6].strip()
+        if not (domain == "youtube.com" or domain.endswith(".youtube.com")):
+            continue
+        if _COOKIE_NAME_RE.match(name) and _COOKIE_VALUE_RE.match(value):
+            cookies[name] = value
+    return cookies
+
+
+def _ytmusic_login_headers(text: str) -> dict[str, str]:
+    """Turn a saved login into the request headers ytmusicapi signs in with. In memory only.
+
+        text   your saved login as stored: "keyring:NAME" (its password is
+               asked now), a saved profile name, or a cookies.txt path
+    A browser name is refused: this tool never reads your browsers' own
+    cookie stores for lookups; sign in with `cookies login` instead.
+    The opened copy of a keyring login is deleted as soon as it is read.
+    The headers carry the cookies and a fresh SAPISIDHASH signature (the
+    one ytmusicapi itself would compute); ytmusicapi renews it on each
+    request. Raises YTMusicWrapperError when the login has no YouTube
+    sign-in cookie (SAPISID), e.g. it expired.
+    Called by: _album_report() (commands_queue).
+    """
+    from .cookie_files import _cookie_location
+    from .hardening import _read_small_file
+    from .keyring_logins import _delete_unlocked_copy
+    opened = _open_login(text) if text.lower().startswith(_KEYRING_PREFIX) else None
+    try:
+        location = _cookie_location(opened or text)
+        if location is None or location[0] == "browser":
+            raise YTMusicWrapperError(
+                "A browser's own cookies are not used for album lookups. Sign in with "
+                f"`{PROG} cookies login` (or the window's Logins tab) and save the login.")
+        data = _read_small_file(Path(location[1]), _COOKIE_MAX_BYTES, require_owner=True)
+    finally:
+        if opened is not None:
+            _delete_unlocked_copy(opened)
+    cookies = _youtube_cookies(data or b"")
+    sapisid = cookies.get("__Secure-3PAPISID") or cookies.get("SAPISID")
+    if not sapisid:
+        raise YTMusicWrapperError(
+            "This login has no YouTube sign-in cookie (SAPISID), so YouTube Music would "
+            f"treat it as signed out. It may have expired: sign in again with `{PROG} cookies login`.")
+    stamp = str(int(time.time()))
+    digest = hashlib.sha1(f"{stamp} {sapisid} {_YTM_ORIGIN}".encode()).hexdigest()
+    _trace("_ytmusic_login_headers", f"login headers made from {len(cookies)} YouTube cookies")
+    return {
+        "accept": "*/*",
+        "content-type": "application/json",
+        "user-agent": _YTM_USER_AGENT,
+        "origin": _YTM_ORIGIN,
+        "x-origin": _YTM_ORIGIN,
+        "x-goog-authuser": "0",
+        "cookie": "; ".join(f"{name}={value}" for name, value in cookies.items()),
+        "authorization": f"SAPISIDHASH {stamp}_{digest}",
+    }

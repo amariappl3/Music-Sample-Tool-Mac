@@ -134,6 +134,18 @@ def _delete_unlocked_copies() -> None:
             _UNLOCKED_COPIES.pop().unlink()
 
 
+def _delete_unlocked_copy(text: str) -> None:
+    """Delete one opened-login file now, if this command opened it (other paths are left alone).
+
+    Called by: _ytmusic_login_headers() (signin), as soon as the login is read.
+    """
+    for path in list(_UNLOCKED_COPIES):
+        if str(path) == text:
+            _UNLOCKED_COPIES.remove(path)
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
 def _hand_over_unlocked(text: Optional[str]) -> None:
     """The background downloader now owns this opened-login file: do not delete it at exit.
 

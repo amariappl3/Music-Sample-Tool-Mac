@@ -9,6 +9,7 @@ Sections in this file (same numbers as in 12.2.1):
 
 
 import difflib
+import json
 import os
 import random
 import re
@@ -49,10 +50,15 @@ class YouTubeMusic:
     def __init__(self, auth: Optional[str] = None, language: str = "en",
                  location: Optional[str] = None,
                  use_tracker: Optional[bool] = None,
-                 library_root: Optional[str] = None) -> None:
+                 library_root: Optional[str] = None,
+                 auth_headers: Optional[dict[str, str]] = None) -> None:
         """Connect to YouTube Music and open the library.
 
             auth           path of the --auth file, or None for signed-out use
+            auth_headers   instead of a file: sign-in headers made in memory
+                           from your saved login (signin._ytmusic_login_headers);
+                           handed to ytmusicapi as JSON text, never written to
+                           disk (14.0.2)
             use_tracker    False for --no-tracker
             library_root   the --outdir value
 
@@ -66,8 +72,13 @@ class YouTubeMusic:
         kwargs: dict[str, Any] = {"language": _clamp_text(language, 16)}
         if location:
             kwargs["location"] = _clamp_text(location, 64)
-        self._authed = bool(auth)
+        if auth and auth_headers:
+            raise YTMusicWrapperError("Give an auth file or sign-in headers, not both.")
+        self._authed = bool(auth or auth_headers)
         sanitized_auth = sanitize_and_validate_auth_path(auth) if auth else None
+        if auth_headers:
+            # ytmusicapi reads a JSON text the same way as a browser.json file.
+            sanitized_auth = json.dumps(auth_headers)
         # yt_tracker.py is loaded here, on first use (13.0.0); not at all with --no-tracker.
         yt_tracker = _tracker() if use_tracker is not False else None
         self._yt_tracker = yt_tracker
@@ -85,8 +96,14 @@ class YouTubeMusic:
         try:
             self._yt = YTMusic(sanitized_auth, **kwargs) if sanitized_auth else YTMusic(**kwargs)
         except (ValueError, TypeError, FileNotFoundError, PermissionError) as exc:
+            if auth_headers:                    # the message could quote a header: never shown
+                raise YTMusicWrapperError("ytmusicapi did not accept the sign-in made from your "
+                                          f"saved login ({type(exc).__name__}).") from None
             raise YTMusicWrapperError(f"YTMusic configuration error: {exc}") from exc
         except Exception as exc:
+            if auth_headers:
+                raise YTMusicWrapperError("ytmusicapi could not start with the sign-in made from "
+                                          f"your saved login ({type(exc).__name__}).") from None
             raise YTMusicWrapperError(f"Failed to initialise YTMusic: {exc}") from exc
 
     @property

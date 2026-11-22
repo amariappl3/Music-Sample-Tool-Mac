@@ -32,6 +32,9 @@ What it checks (a saved login is set up for every check unless it says otherwise
      as before
  11. album lookups: the saved auth file is offered only after YouTube Music
      hides tracks from a signed-out lookup, and kept only if it finds more
+ 12. album lookups with your saved browser login (14.0.2): its cookies become
+     ytmusicapi's sign-in in memory; unsafe cookies are dropped; the opened
+     copy is deleted at once; nothing reaches the trace
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import builtins
@@ -754,6 +757,8 @@ class FakeYT:
 
 
 commands_queue.YouTubeMusic = FakeYT                         # type: ignore[misc]
+SAVED_BEFORE = dict(SAVED)
+SAVED.clear()                                                # this section: no saved login
 rec = Recorder(choices=[0])
 set_ui(rec)
 yt, rep = commands_queue._album_report(FakeYT(), "album")
@@ -802,6 +807,100 @@ except download.YTMusicWrapperError:
     check("an auth file outside your home (e.g. /tmp) is refused", True)
 check("cookies auth none: forgotten", "signed out" in cookie_files._store_auth_file("none")
       and cookie_files._saved_auth_file() is None)
+
+print("12. album lookups with your saved browser login, in memory (14.0.2)")
+SAVED.update(SAVED_BEFORE)                                   # keyring:tester for downloads
+GOOD = ("# Netscape HTTP Cookie File\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tabcDEF123/xyz-_\n"
+        "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tAFmmF2sw:QUQ3\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t0\tBAD\tvalue with space\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t0\tEVIL\tx;Extra=1\n"
+        ".google.com\tTRUE\t/\tTRUE\t0\tSID\tgoogleonly\n")
+
+
+def open_with(content):
+    """A keyring login that 'asks its password' and opens to `content`."""
+    def opener(text):
+        path = keyring_logins._unlocked_dir() / f"use-yt{len(OPENED)}.txt"
+        path.write_text(content)
+        path.chmod(0o600)
+        keyring_logins._track_unlocked(path)
+        OPENED.append(path)
+        return str(path)
+    return opener
+
+
+made: list = []
+
+
+class HeaderYT(FakeYT):
+    """FakeYT that also records the sign-in headers it was given."""
+    def __init__(self, auth=None, use_tracker=None, library_root=None, auth_headers=None):
+        super().__init__(auth=auth or (auth_headers and "headers"), use_tracker=use_tracker,
+                         library_root=library_root)
+        made.append(auth_headers)
+
+
+commands_queue.YouTubeMusic = HeaderYT                       # type: ignore[misc]
+signin._open_login = open_with(GOOD)
+OPENED.clear()
+rec = Recorder(choices=[0])
+set_ui(rec)
+yt, rep = commands_queue._album_report(FakeYT(), "album")
+check("hidden tracks + a saved login: asked, naming your saved login (and that it asks its password)",
+      len(rec.asked) == 1 and "saved login 'tester'" in rec.asked[0] and "password" in rec.asked[0],
+      str(rec.asked))
+headers = made[-1] if made else {}
+check("... Yes: the saved login is opened once and used as ytmusicapi's sign-in",
+      len(OPENED) == 1 and len(rep.rows) == 10 and yt._authed and isinstance(headers, dict), repr(made))
+check("... the headers carry the YouTube cookies and a SAPISIDHASH signature",
+      "__Secure-3PAPISID=abcDEF123/xyz-_" in headers.get("cookie", "")
+      and "LOGIN_INFO=AFmmF2sw:QUQ3" in headers.get("cookie", "")
+      and headers.get("authorization", "").startswith("SAPISIDHASH ")
+      and headers.get("origin") == "https://music.youtube.com", repr(headers)[:300])
+check("... unsafe cookies (a space, a ';') and other sites' cookies are left out",
+      "BAD" not in headers.get("cookie", "") and "EVIL" not in headers.get("cookie", "")
+      and "googleonly" not in headers.get("cookie", ""))
+check("... no header holds a line break (no header can be added through a cookie)",
+      not any("\n" in v or "\r" in v for v in headers.values()))
+check("... the opened copy is deleted as soon as it was read (nothing written elsewhere)",
+      not opened_left())
+set_ui(Recorder(choices=[0]))
+os.environ["YTMUSIC_TRACE"] = "1"
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    commands_queue._album_report(FakeYT(), "album")
+os.environ.pop("YTMUSIC_TRACE")
+check("... the trace never shows a cookie value", "abcDEF123" not in err.getvalue()
+      and "login headers made" in err.getvalue(), err.getvalue()[-300:])
+signin._open_login = open_with(".youtube.com\tTRUE\t/\tTRUE\t0\tVISITOR_INFO1_LIVE\tx\n")
+rec = Recorder(choices=[0])
+set_ui(rec)
+yt, rep = commands_queue._album_report(FakeYT(), "album")
+check("a login without the sign-in cookie (expired): a clear message, signed-out result kept",
+      not yt._authed and any("SAPISID" in text and "cookies login" in text for text in rec.said), str(rec.said))
+check("... and its opened copy is deleted too", not opened_left())
+SAVED["download"] = "firefox"
+SAVED["mpv"] = "firefox"
+rec = Recorder(choices=[0])
+set_ui(rec)
+commands_queue._album_report(FakeYT(), "album")
+check("a browser name as default is not used for lookups (no browser cookie store is read)",
+      not rec.asked)
+SAVED.update(SAVED_BEFORE)
+signin._open_login = fake_open
+try:
+    import ytmusicapi
+    probe = ytmusicapi.YTMusic(__import__("json").dumps({
+        "cookie": "__Secure-3PAPISID=abc; SAPISID=abc", "authorization": "SAPISIDHASH 1_x",
+        "x-goog-authuser": "0", "origin": "https://music.youtube.com",
+        "user-agent": "x", "content-type": "application/json", "accept": "*/*"}))
+    kind = getattr(getattr(probe, "auth_type", None), "name", "unknown")
+    check("your installed ytmusicapi accepts in-memory sign-in headers as a browser sign-in",
+          kind == "BROWSER", f"auth_type is {kind}")
+except ImportError:
+    print("  SKIP  ytmusicapi is not installed here; its acceptance of the headers is checked "
+          "where it is")
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)
