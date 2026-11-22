@@ -30,6 +30,7 @@ from .constants import (
 )
 from .ui import get_ui
 from .hardening import _clamp_text, _ensure_private_dir, _trace
+from . import macos
 from .cookie_files import (
     _atomic_write_private, _check_cookie_text, _cookie_default, _cookie_defaults,
     _cookie_folder, _cookie_question, _keyring_names, _KEYRING_PREFIX, _list_profiles,
@@ -159,8 +160,13 @@ def _program_trust(path: str, _depth: int = 0) -> tuple[str, str]:
     looked up only in _TRUSTED_PATH_DIRS, which is also the PATH it runs with.
     "root" means no account but root can change anything on the way, so the
     program cannot be swapped between this check and its start.
+    On a Mac (14.2.0), a browser inside an .app is judged by Apple's
+    signature checks instead (_mac_app_trust): /Applications is writable by
+    every admin and apps there are usually yours, so ownership says little.
     Called by: _signin_browser_scan(), _check_browser_program(), itself (interpreters).
     """
+    if macos.IS_MAC and _depth == 0 and macos.app_bundle(os.path.abspath(path)) is not None:
+        return _mac_app_trust(os.path.abspath(path))
     if _depth > 3:
         return ("no", f"{path}: too many interpreters in a row")
     verdict: tuple[str, str] = ("root", "")
@@ -215,6 +221,32 @@ def _program_trust(path: str, _depth: int = 0) -> tuple[str, str]:
     return _worse(verdict, _program_trust(interpreter, _depth + 1))
 
 
+def _mac_app_trust(program: str) -> tuple[str, str]:
+    """A Mac browser app: ("root", "") when Apple's checks pass, else ("user", why). 14.2.0.
+
+    "root" here means "as trusted as a root-owned program": macOS confirms
+    every file of the app is exactly as its maker signed it (codesign) and
+    Gatekeeper accepts that maker (spctl). An app that fails is treated like
+    a program owned by you: offered only with `cookies user-browsers on`,
+    with the warning every time. A program that is not a regular,
+    executable file, or not yours or root's, is refused outright.
+    The check runs again right before the browser starts (_check_browser_program).
+    Called by: _program_trust().
+    """
+    try:
+        st = os.stat(program)
+    except OSError as exc:
+        return ("no", f"{program}: {exc.strerror or exc}")
+    if not stat.S_ISREG(st.st_mode) or not os.access(program, os.X_OK):
+        return ("no", f"{program} is not a program")
+    if st.st_uid not in (0, os.getuid()):
+        return ("no", f"{program} is owned by another account (uid {st.st_uid})")
+    ok, why = macos.app_signature_ok(program)
+    if ok:
+        return ("root", "")
+    return ("user", f"{macos.app_bundle(program)}: {why}")
+
+
 def _user_browsers_allowed() -> bool:
     """True if `cookies user-browsers on` is set (off by default).
 
@@ -252,7 +284,7 @@ def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple
         by_kind: dict[str, tuple[str, str]] = {}      # "package"/"snap" -> (program, level)
         seen: set[str] = set()
         for program in programs:
-            candidates = [f"/usr/bin/{program}", f"/snap/bin/{program}"]
+            candidates = [f"/usr/bin/{program}", f"/snap/bin/{program}", *macos.browser_apps(program)]
             on_path = shutil.which(program)
             if on_path:
                 candidates.append(on_path)
@@ -274,7 +306,9 @@ def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple
             if kind not in by_kind:
                 continue
             program, level = by_kind[kind]
-            text = "snap package" if kind == "snap" else "installed package"
+            text = ("snap package" if kind == "snap" else
+                    "app, signed by its maker" if macos.app_bundle(program) is not None
+                    and level == "root" else "installed package")
             if len(by_kind) == 1 and recommended:
                 text += ", recommended"
             if level == "user":
@@ -310,13 +344,14 @@ def _check_browser_program(program: str, label: str) -> None:
 def _browser_launch_env() -> dict[str, str]:
     """The environment a sign-in browser starts with: yours, minus code-loading variables.
 
-    Every LD_* variable and _UNSAFE_LAUNCH_ENV are removed, and PATH is only
+    Every LD_* variable (Linux) and DYLD_* variable (the Mac's equivalent,
+    14.2.0) and _UNSAFE_LAUNCH_ENV are removed, and PATH is only
     the _TRUSTED_PATH_DIRS that are root-owned, so a launcher script cannot
     be steered to a program in your home folder.
     Called by: _run_signin_browser().
     """
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith("LD_") and key not in _UNSAFE_LAUNCH_ENV}
+           if not key.startswith(("LD_", "DYLD_")) and key not in _UNSAFE_LAUNCH_ENV}
     env["PATH"] = ":".join(d for d in _TRUSTED_PATH_DIRS if _root_folder_ok(d))
     return env
 
@@ -334,7 +369,9 @@ def _choose_signin_browser() -> tuple[str, str, str, bool]:
     if not browsers:
         raise YTMusicWrapperError(
             "No supported browser was found (Firefox, Mullvad, Chromium, Brave, Vivaldi, "
-            "Edge, Opera or Chrome). Install Firefox: sudo apt install firefox"
+            "Edge, Opera or Chrome). Install Firefox: "
+            + ("download it from mozilla.org (or: brew install --cask firefox)" if macos.IS_MAC
+               else "sudo apt install firefox")
         )
     notes = [f"  (not offered, UNTRUSTED-BROWSER) {where}: {why}" for where, why in skipped]
     if any(browser[0] == "chrome" for browser in browsers):
@@ -437,7 +474,9 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
     get_ui().say(f"\nOpening {label.split(' (')[0]} ...")
     get_ui().say("  1. Sign in with the account for this tool (a throwaway account is best).")
     get_ui().say("  2. Wait until YouTube Music shows your account picture (top right).")
-    get_ui().say("  3. Close the browser window. The tool then continues by itself.")
+    get_ui().say("  3. Quit the browser (Cmd+Q; closing the window is not enough on a Mac). "
+                 "The tool then continues by itself." if macos.IS_MAC else
+                 "  3. Close the browser window. The tool then continues by itself.")
     _trace("_run_signin_browser", f"sign-in window opened ({name})")
     proc: Optional[subprocess.Popen] = None
     try:
@@ -452,7 +491,7 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
                 f"{label.split(' (')[0]} exited without opening the sign-in profile. A copy "
                 "of it was probably already running and did not take the new window (for "
                 f"example, one that is not responding). Close every {name} window, check "
-                f"with: pgrep -a {name}   then try again.")
+                f"with: pgrep {'-l' if macos.IS_MAC else '-a'} {name}   then try again.")
         return _extract_signin_cookies(name, profile, chromium)
     except subprocess.TimeoutExpired:
         raise YTMusicWrapperError("The sign-in window was open for 20 minutes; cancelled.") from None

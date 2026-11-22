@@ -28,7 +28,7 @@ play queue that survives restarts. Playback runs in a background mpv
 process that later commands (skip, pause, queue ...) talk to.
 
 INSTALL (one time)
-    Needs Python 3.9+ on Linux (macOS works too, without orphan cleanup).
+    Needs Python 3.9+ on Linux or macOS (on a Mac see: {prog} help mac).
 
         python -m pip install --upgrade pip   # first, in a new .venv: its
                                               # own pip is often outdated
@@ -914,6 +914,58 @@ QUICK SETTINGS
     Never ask to use your Firefox login:
                           export YTMUSIC_NO_COOKIE_FALLBACK=1
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
+""",
+    "mac": """\
+ON A MAC (14.2.0)
+
+Every part is built for a Mac too: the commands, the window, saved
+logins, downloads, and the clean-up of lost mpv players. It was built on
+Linux and every Mac path is checked there by SIMULATING a Mac; it has not
+yet been run on a real Mac. Run `python tests/test_14_macos.py` on your
+Mac to check macOS itself, and report what fails.
+
+SET UP (one time)
+    1. Homebrew (https://brew.sh), then the programs:
+           brew install python mpv ffmpeg gnupg chromaprint
+    2. In the project folder, a private library folder and the libraries:
+           python3 -m venv .venv && source .venv/bin/activate
+           python -m pip install --upgrade pip
+           pip install -r requirements.in     (adds psutil and keyring on a Mac)
+           python tools/lock_dependencies.py  (writes requirements-macos.lock:
+                                               the exact files you now have)
+       Later installs, on this or another Mac:
+           pip install --require-hashes -r requirements-macos.lock
+    3. Check it:  python tests/stress_14_2_0.py   (and tests/test_14_macos.py)
+
+WHAT IS DIFFERENT ON A MAC
+    Private folder   Linux keeps opened logins, mpv sockets and the window
+                     lock in /run/user/<you>, in memory. A Mac has no such
+                     folder; the tool uses macOS's private per-user temp
+                     folder ($TMPDIR, /var/folders/...: only you, emptied at
+                     reboot). It is ON DISK, so turn FileVault on (System
+                     Settings > Privacy & Security); the tool warns once a
+                     day while it is off. An opened login is still deleted
+                     as soon as mpv or yt-dlp has read it.
+    Saved logins     kept in your Keychain (through the keyring library),
+                     still encrypted with your own password by gpg. The
+                     tool refuses any keyring backend that is not the real
+                     macOS Keychain. macOS may ask once to allow access.
+    Sign-in browser  apps in /Applications (or ~/Applications). One is
+                     offered as "signed by its maker" only when macOS
+                     confirms its signature (codesign) and Gatekeeper
+                     accepts it (spctl), checked again right before it
+                     starts; others need `{prog} cookies user-browsers on`.
+                     QUIT the browser (Cmd+Q) when you are signed in:
+                     closing its window does not end it on a Mac. Firefox is
+                     recommended (Chromium browsers make macOS ask for
+                     Keychain access to read their cookies).
+    Lost mpv players found with the psutil library (Linux reads /proc).
+                     Without psutil the tool says so, once a day.
+    Notices          the downloader's questions appear as macOS
+                     notifications.
+
+NOT ON A MAC
+    Windows is not supported. On Windows, run the Linux version in WSL2.
 """,
     "troubleshooting": """\
 TROUBLESHOOTING

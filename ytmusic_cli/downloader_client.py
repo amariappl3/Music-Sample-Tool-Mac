@@ -31,6 +31,7 @@ from .hardening import (
     _clamp_text, _peer_credentials_ok,
     _resolve_tool, _safe_json_load, _trace,
 )
+from .macos import IS_MAC, desktop_notice
 from .storage import _file_lock
 from .cookie_files import _atomic_write_private
 from .downloader_state import _dl_file
@@ -61,8 +62,13 @@ def _desktop_notice() -> None:
     is run only from a trusted place (_resolve_tool) and only with a fixed
     list of arguments, never through a shell; it gets 5 seconds; and any
     failure is ignored. Who calls it once per batch: _sync_attention().
+    On a Mac (14.2.0) the notification is macOS's own (macos.desktop_notice).
     Called by: DownloaderSession._sync_attention().
     """
+    if IS_MAC:
+        sent = desktop_notice("YouTube Music downloads", _ATTENTION_TEXT)
+        _trace("_desktop_notice", "notification sent" if sent else "osascript failed: no notification")
+        return
     if not any(os.environ.get(name) for name in
                ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")):
         _trace("_desktop_notice", "no desktop session here: no notification")

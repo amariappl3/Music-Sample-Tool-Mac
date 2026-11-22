@@ -19,10 +19,12 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import (
-    _BROWSERS, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, PROG,
+    _BROWSERS, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, _TRUSTED_GPG_DIRS, PROG,
     YTMusicWrapperError,
 )
 from .hardening import _clamp_text, _ensure_private_dir, _private_state_dir, _resolve_tool, _trace
+from .macos import IS_MAC, filevault_on, keychain_delete, keychain_lookup, keychain_store, user_temp_dir
+from .storage import _say_once_a_day
 from .ui import get_ui
 from .cookie_files import (
     _atomic_write_private, _check_cookie_text, _cookie_defaults, _cookie_question,
@@ -87,16 +89,30 @@ _OPENED_NAME_RE = re.compile(r"^use-[0-9a-f]{16}\.txt$")
 
 
 def _unlocked_dir() -> Path:
-    """The in-memory folder for opened logins: $XDG_RUNTIME_DIR/ytmusic-cli/unlocked.
+    """The private folder for opened logins: $XDG_RUNTIME_DIR/ytmusic-cli/unlocked.
 
-    An opened login is never written to disk. Without $XDG_RUNTIME_DIR (a
-    folder in memory that only you can open, emptied when you log out)
-    this refuses with YTMusicWrapperError.
+    On Linux an opened login is never written to disk. Without
+    $XDG_RUNTIME_DIR (a folder in memory that only you can open, emptied
+    when you log out) this refuses with YTMusicWrapperError.
+    On a Mac (14.2.0), which has no such folder, it is macOS's private
+    per-user temp folder ($TMPDIR, only you, wiped at reboot) - on disk,
+    so a warning says so (once a day) when FileVault is not on. The opened
+    copy is still deleted as soon as it was handed over.
     Called by: _write_unlocked(), _take_once_login(), _is_unlocked_copy(),
     _clear_all_logins(), _signin_flow().
     """
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     state = _private_state_dir()
+    mac_temp = user_temp_dir()
+    if IS_MAC and mac_temp is not None and state is not None and state.parent == mac_temp:
+        if filevault_on() is not True:
+            _say_once_a_day("filevault", (
+                "Warning: on a Mac an opened login is kept for a moment in your private temp "
+                "folder, which is on disk, and FileVault "
+                + ("is off" if filevault_on() is False else "could not be checked")
+                + ": turn FileVault on (System Settings > Privacy & Security) so that disk "
+                "is encrypted."))
+        return _ensure_private_dir(state / _UNLOCKED_DIR_NAME)
     if not runtime.startswith("/") or state is None or state.parent != Path(runtime):
         raise YTMusicWrapperError(
             "A login is only opened into your in-memory runtime folder, and "
@@ -354,6 +370,14 @@ def _ask_new_password() -> str:
     raise YTMusicWrapperError("No usable password was given; nothing was saved.")
 
 
+def _gpg_tool_paths(name: str) -> tuple[str, ...]:
+    """Where a gpg program may be: the system's, then Homebrew's (a Mac). 14.2.0.
+
+    Called by: _gpg_base(), _agent_command(), _stop_tool_agent().
+    """
+    return tuple(f"{folder}/{name}" for folder in _TRUSTED_GPG_DIRS)
+
+
 def _tool_gnupg_home(home: Optional[Path] = None) -> Path:
     """The tool's own gpg folder (0700), with the gpg-agent.conf from _GPG_AGENT_CONF.
 
@@ -391,7 +415,7 @@ def _gpg_base(home: Path) -> list[str]:
     --batch/--no-tty  never stop to ask on the terminal
     Called by: _gpg(), _gpg_cached_decrypt(), _saved_login_salt().
     """
-    return [_resolve_tool("gpg", ("/usr/bin/gpg",)), "--homedir", str(home),
+    return [_resolve_tool("gpg", _gpg_tool_paths("gpg")), "--homedir", str(home),
             "--batch", "--quiet", "--no-tty", "--no-options"]
 
 
@@ -474,7 +498,7 @@ def _agent_command(home: Path, command: str) -> bool:
     command line, because a command line can be read by every program on
     this computer (ps). Called by: _agent_hold_password().
     """
-    tool = _resolve_tool("gpg-connect-agent", ("/usr/bin/gpg-connect-agent",))
+    tool = _resolve_tool("gpg-connect-agent", _gpg_tool_paths("gpg-connect-agent"))
     try:
         done = subprocess.run([tool, "--homedir", str(home), "--no-ext-connect"],
                               input=(command + "\n/bye\n").encode("ascii"),
@@ -511,7 +535,7 @@ def _stop_tool_agent(home: Path) -> bool:
     Called by: _tool_gnupg_home(), _forget_kept_passwords(), _keep_self_test().
     """
     try:
-        tool = _resolve_tool("gpgconf", ("/usr/bin/gpgconf",))
+        tool = _resolve_tool("gpgconf", _gpg_tool_paths("gpgconf"))
         done = subprocess.run([tool, "--homedir", str(home), "--kill", "gpg-agent"],
                               capture_output=True, timeout=30, check=False)
     except (YTMusicWrapperError, OSError, subprocess.TimeoutExpired) as exc:
@@ -572,12 +596,54 @@ def _secret_tool(arguments: list[str], data: bytes = b"") -> subprocess.Complete
 
 
 
+# ---- where the encrypted text is kept: the desktop keyring (Linux) or the Keychain (Mac) ----
+
+def _keyring_store(name: str, sealed: bytes) -> None:
+    """Keep a login's encrypted text: secret-tool on Linux, the Keychain on a Mac (14.2.0).
+
+    Raises YTMusicWrapperError when it was not kept. Called by: _save_keyring_login().
+    """
+    if IS_MAC:
+        keychain_store(name, sealed)
+        return
+    stored = _secret_tool(["store", "--label", f"ytmusic-cli login {name}",
+                           "application", _KEYRING_APP, "login", name], sealed)
+    if stored.returncode != 0:
+        raise YTMusicWrapperError(
+            "The keyring did not take the login (is it unlocked?); nothing was saved.")
+
+
+def _keyring_lookup(name: str) -> Optional[bytes]:
+    """A login's encrypted text, or None if there is none (or the keyring is locked).
+
+    Called by: _unlock_keyring_login().
+    """
+    if IS_MAC:
+        return keychain_lookup(name)
+    found = _secret_tool(["lookup", "application", _KEYRING_APP, "login", name])
+    if found.returncode != 0 or not found.stdout.strip():
+        return None
+    return found.stdout
+
+
+def _keyring_delete(name: str) -> None:
+    """Remove a login's encrypted text. A missing one is not an error.
+
+    Called by: _delete_keyring_login().
+    """
+    if IS_MAC:
+        keychain_delete(name)
+        return
+    _secret_tool(["clear", "application", _KEYRING_APP, "login", name])
+
+
 def _save_keyring_login(data: bytes) -> str:
     """Save a login in the keyring, encrypted with a new password. Returns its name.
 
     Steps: 1. a name; 2. a new password, typed twice; 3. gpg encrypts the
     login with it (AES-256, with a slow password check so guessing is
-    expensive); 4. secret-tool stores the ENCRYPTED text in the keyring;
+    expensive); 4. the ENCRYPTED text is stored in the keyring (secret-tool;
+    on a Mac the Keychain: _keyring_store);
     5. the name (never the password) is added to cookies.json.
     Called by: _signin_flow().
     """
@@ -602,11 +668,7 @@ def _save_keyring_login(data: bytes) -> str:
                   data, password)
     if sealed.returncode != 0 or not sealed.stdout.startswith(b"-----BEGIN PGP MESSAGE-----"):
         raise YTMusicWrapperError("gpg could not encrypt the login; nothing was saved.")
-    stored = _secret_tool(["store", "--label", f"ytmusic-cli login {name}",
-                           "application", _KEYRING_APP, "login", name], sealed.stdout)
-    if stored.returncode != 0:
-        raise YTMusicWrapperError(
-            "The keyring did not take the login (is it unlocked?); nothing was saved.")
+    _keyring_store(name, sealed.stdout)
     cfg = _load_cookie_config()
     cfg["keyring_logins"] = sorted(set(_keyring_names(cfg)) | {name})
     _save_cookie_config(cfg)
@@ -636,26 +698,26 @@ def _unlock_keyring_login(name: str) -> Path:
     if name not in _keyring_names(_load_cookie_config()):
         raise YTMusicWrapperError(f"No saved login named '{name}'. See `{PROG} cookies status`.")
     _remove_old_kept_files()
-    found = _secret_tool(["lookup", "application", _KEYRING_APP, "login", name])
-    if found.returncode != 0 or not found.stdout.strip():
+    sealed = _keyring_lookup(name)
+    if not sealed:
         raise YTMusicWrapperError(
             f"The keyring has no saved login '{name}' (or it is locked). Sign in again "
             f"with: {PROG} cookies login")
     salt = None
     if _keep_saved_login_enabled():
-        salt = _saved_login_salt(found.stdout)
+        salt = _saved_login_salt(sealed)
         if salt is None:
             get_ui().say(f"Note: gpg-agent cannot hold the password of '{name}' (unexpected format); "
                   "it is asked every time.", error=True)
         else:
-            held = _gpg_cached_decrypt(found.stdout)
+            held = _gpg_cached_decrypt(sealed)
             if held is not None:
                 _check_cookie_text(held, f"The saved login '{name}'")
                 _trace("_unlock_keyring_login", "gpg-agent still held the password (none asked)")
                 return _write_unlocked(held)
     for _ in range(_PASSWORD_TRIES):
         password = _ask_password(f"Password for the saved login '{name}': ")
-        opened = _gpg(["--decrypt", "--output", "-"], found.stdout, password)
+        opened = _gpg(["--decrypt", "--output", "-"], sealed, password)
         if opened.returncode == 0:
             _check_cookie_text(opened.stdout, f"The saved login '{name}'")
             if salt is not None and _agent_hold_password(salt, password):
@@ -671,7 +733,7 @@ def _delete_keyring_login(name: str) -> None:
 
     Called by: _cookies_logout(), _clear_all_logins().
     """
-    _secret_tool(["clear", "application", _KEYRING_APP, "login", name])
+    _keyring_delete(name)
     _forget_kept_passwords()
     cfg = _load_cookie_config()
     cfg["keyring_logins"] = [n for n in _keyring_names(cfg) if n != name]

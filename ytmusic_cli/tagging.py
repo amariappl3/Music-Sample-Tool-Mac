@@ -89,7 +89,9 @@ def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[
     try:
         duration, fingerprint = acoustid.fingerprint_file(str(file_path))
     except acoustid.NoBackendError:
-        print("  [sidecar] Chromaprint not found. Install: sudo apt install libchromaprint-tools", file=sys.stderr)
+        print("  [sidecar] Chromaprint not found. Install: "
+              + ("brew install chromaprint" if sys.platform == "darwin"
+                 else "sudo apt install libchromaprint-tools"), file=sys.stderr)
         return None
     except acoustid.FingerprintGenerationError:
         print(f"  [sidecar] Could not fingerprint {file_path.name}", file=sys.stderr)

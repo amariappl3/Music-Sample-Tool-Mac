@@ -16,6 +16,7 @@ from typing import Optional
 
 from .constants import _DEFAULT_ACOUSTID_KEY_FILE, _MAX_INPUT, _SAFE_KEY_RE, YTMusicWrapperError
 from .hardening import _read_small_file, _strip_control, _trace
+from .macos import user_temp_dir
 from .ui import get_ui
 
 
@@ -86,6 +87,7 @@ def _acoustid_api_key() -> str:
 def _private_runtime_dir() -> Optional[Path]:
     """Your private runtime folder (for example /run/user/1000), or None.
 
+    On a Mac: the private per-user temp folder (macos.user_temp_dir).
     Linux gives every logged-in user a folder that lives in memory, that
     only that user can open, and that is emptied at logout. Its path is in
     the XDG_RUNTIME_DIR environment variable (or /run/user/<your uid> when
@@ -98,6 +100,11 @@ def _private_runtime_dir() -> Optional[Path]:
     if raw.startswith("/"):
         candidates.append(Path(raw))
     candidates.append(Path(f"/run/user/{os.getuid()}"))
+    # A Mac has no such folder; its private per-user temp folder is the
+    # nearest thing (only you, wiped at reboot, but on disk). 14.2.0.
+    mac_temp = user_temp_dir()
+    if mac_temp is not None:
+        candidates.append(mac_temp)
     for cand in candidates:
         try:
             resolved = cand.resolve(strict=True)

@@ -41,16 +41,26 @@ except ImportError:                      # pip always carries its own copy
 
 PROJECT = Path(__file__).resolve().parent.parent
 REQUIREMENTS_IN = PROJECT / "requirements.in"
-LOCK = PROJECT / "requirements.lock"
+# One lock per system: a library's files (and so their hashes) differ between
+# Linux and a Mac, and a Mac needs two more libraries (psutil, keyring). 14.2.0.
+LOCK = PROJECT / ("requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock")
 
 
 def read_requirements_in(path: Path) -> list[Requirement]:
-    """The requirements listed in requirements.in (comments and blank lines skipped)."""
+    """The requirements listed in requirements.in (comments and blank lines skipped).
+
+    A line whose marker does not apply here (for example `; sys_platform ==
+    "darwin"` on Linux) is left out, so each system locks only what it runs.
+    """
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
-        if line:
-            out.append(Requirement(line))
+        if not line:
+            continue
+        req = Requirement(line)
+        if req.marker is not None and not req.marker.evaluate({"extra": ""}):
+            continue
+        out.append(req)
     return out
 
 
@@ -108,12 +118,12 @@ def download_hash(name: str, version: str, folder: Path) -> tuple[str, str]:
 def write_lock(pins: dict[str, str], hashes: dict[str, tuple[str, str]]) -> None:
     """Write requirements.lock in the format `pip install --require-hashes` reads."""
     lines = [
-        "# requirements.lock: exact versions and file hashes of every library this tool runs.",
+        f"# {LOCK.name}: exact versions and file hashes of every library this tool runs.",
         "# Written by tools/lock_dependencies.py from requirements.in. Do not edit by hand:",
         "# run that tool again after upgrading a library.",
         f"# Made {time.strftime('%Y-%m-%d %H:%M')} with Python {platform.python_version()} "
         f"on {platform.system()} {platform.machine()}.",
-        "# Install exactly this:  pip install --require-hashes -r requirements.lock",
+        f"# Install exactly this:  pip install --require-hashes -r {LOCK.name}",
         "",
     ]
     for name in sorted(pins):

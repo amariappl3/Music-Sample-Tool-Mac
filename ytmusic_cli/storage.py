@@ -16,6 +16,7 @@ import json
 import os
 import re
 import socket
+import stat
 import sys
 import tempfile
 import threading
@@ -202,6 +203,40 @@ def _write_last_socket(sock_path: Path) -> None:
     except OSError:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
+
+
+_ONCE_A_DAY_KEY_RE = re.compile(r"^[a-z][a-z-]{0,30}$")
+
+
+def _say_once_a_day(key: str, message: str) -> None:
+    """Say a warning about a lasting condition at most once a day (per `key`). 14.2.0.
+
+    Some problems last (psutil missing on a Mac, FileVault off). Saying them
+    on every command would bury everything else; never saying them would
+    be a silent error. So the warning is said, and a stamp file
+    (.said-<key> in your private state folder, 0600) remembers when; it is
+    said again after 24 hours. Without a private folder it is said every time.
+    Called by: _reap_orphan_mpv() (mpv_cleanup), _unlocked_dir() (keyring_logins).
+    """
+    if not _ONCE_A_DAY_KEY_RE.match(key):
+        raise ValueError(f"bad once-a-day key: {key!r}")
+    base = _private_state_dir()
+    stamp = base / f".said-{key}" if base is not None else None
+    now = time.time()
+    if stamp is not None:
+        with contextlib.suppress(OSError):
+            st = os.lstat(stamp)
+            if stat.S_ISREG(st.st_mode) and now - st.st_mtime < 24 * 3600:
+                return
+    get_ui().say(message, error=True)
+    if stamp is None:
+        return
+    try:
+        fd = os.open(stamp, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+        os.utime(stamp, (now, now))
+    except OSError as exc:
+        _trace("_say_once_a_day", f"could not stamp {key}: {exc.strerror or exc}")
 
 
 def _read_last_socket_text() -> Optional[str]:

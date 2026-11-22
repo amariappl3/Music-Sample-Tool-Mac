@@ -893,6 +893,15 @@ def _process_gone(pid: int) -> bool:
         return True
     except PermissionError:
         return False
+    if not Path("/proc").is_dir():
+        # A Mac has no /proc (14.2.0): ask psutil whether it is a zombie.
+        try:
+            import psutil
+            return bool(psutil.Process(pid).status() == psutil.STATUS_ZOMBIE)
+        except ImportError:
+            return False
+        except Exception:  # noqa: BLE001 - psutil.Error: gone, or details refused
+            return False
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
         return text.rsplit(")", 1)[1].split()[0] == "Z"

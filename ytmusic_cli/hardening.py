@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, urlparse
 
+from .macos import IS_MAC, user_temp_dir
 from .constants import (
     _ALLOWED_HOSTS, _AUDIO_EXTS, _CONTROL_RE, _DEFAULT_YTDL_OPTIONS, _ID_PREFIXES,
     _INVISIBLE_RE, _KNOWN_CLIENTS, _MAX_INPUT, _MAX_JSON_BYTES, _MAX_METADATA, _MAX_PROMPT,
@@ -358,10 +359,18 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
                 continue
         _RESOLVED_TOOLS[name] = str(p)
         return str(p)
+    # On a Mac the usual source is Homebrew; some programs come in a package
+    # with another name (gpg in "gnupg", fpcalc in "chromaprint"). 14.2.0.
+    mac_hint = (f" On a Mac: brew install {_BREW_PACKAGES.get(name, name)}"
+                if IS_MAC and name in _BREW_PACKAGES else "")
     raise YTMusicWrapperError(
         f"{name} not found in a trusted location. Install it via your package manager, "
-        f"or check its shebang line if it's a script."
+        f"or check its shebang line if it's a script.{mac_hint}"
     )
+
+
+_BREW_PACKAGES = {"mpv": "mpv", "ffmpeg": "ffmpeg", "yt-dlp": "yt-dlp", "fpcalc": "chromaprint",
+                  "gpg": "gnupg", "gpgconf": "gnupg", "gpg-connect-agent": "gnupg"}
 
 
 def _resolve_ytdlp() -> str:
@@ -989,7 +998,9 @@ def _ensure_private_dir(path: Path) -> Path:
 def _private_state_dir() -> Optional[Path]:
     """Find (or create) a folder only we can read, for small state files.
 
-    Tries $XDG_RUNTIME_DIR/ytmusic-cli, then ~/.cache/ytmusic-cli.
+    Tries $XDG_RUNTIME_DIR/ytmusic-cli (Linux), then on a Mac the private
+    per-user temp folder (macos.user_temp_dir, 14.2.0), then
+    ~/.cache/ytmusic-cli.
 
     Called by: _last_socket_file(), _private_cookie_copy().
     """
@@ -997,6 +1008,9 @@ def _private_state_dir() -> Optional[Path]:
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     if runtime.startswith("/"):
         candidates.append(Path(runtime) / _STATE_DIR_NAME)
+    mac_temp = user_temp_dir()
+    if mac_temp is not None:
+        candidates.append(mac_temp / _STATE_DIR_NAME)
     with contextlib.suppress(RuntimeError):
         candidates.append(Path.home() / ".cache" / _STATE_DIR_NAME)
     for cand in candidates:

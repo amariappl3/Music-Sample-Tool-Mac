@@ -59,7 +59,8 @@ SECTIONS (each result line starts with its letter and number)
        OBSOLETE, not FAIL
     U  14.1.3: the shared core (tests/test_14_core.py), anonymous-first
        logins (tests/test_14_logins.py) and the window
-       (tests/test_14_gui.py, skipped without PySide6); `gui` without a
+       (tests/test_14_gui.py, skipped without PySide6), the Mac support
+       (tests/test_14_macos.py: simulated on Linux, live on a Mac); `gui` without a
        desktop; the window's code checked at start; the command line never
        loads the window
 
@@ -122,6 +123,8 @@ def _holds_13(folder: Path) -> bool:
 PROJECT = (Path(OPT.project).resolve() if OPT.project
            else next((f for f in (_HERE, _HERE.parent) if _holds_13(f)), _HERE))
 ENTRY = PROJECT / "14.1.3.py"
+# The lock this system uses (14.2.0): a Mac has its own, made on the Mac.
+LOCK_NAME = "requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock"
 # The adapter for the old suites: next to this file, or in any tests* folder of the project.
 ADAPTER = next((p for p in [_HERE / "compat_single_module.py",
                             *sorted(PROJECT.glob("tests*/compat_single_module.py"))] if p.is_file()),
@@ -490,8 +493,8 @@ def call_problems(project: Path) -> tuple[list[str], int]:
 
 
 def which(name: str) -> str | None:
-    """shutil.which, but only for programs in root-owned system folders."""
-    found = shutil.which(name, path="/usr/local/bin:/usr/bin:/bin:/snap/bin")
+    """shutil.which, but only in the system's program folders (and Homebrew's, on a Mac)."""
+    found = shutil.which(name, path="/usr/local/bin:/usr/bin:/bin:/snap/bin:/opt/homebrew/bin")
     return found
 
 
@@ -915,14 +918,16 @@ try:
     # ====================================================================== E
     if section("E", "Logins and cookies keep"):
         if not HAS_GPG:
-            result("SKIP", "gpg tools not installed", "sudo apt install gnupg")
+            result("SKIP", "gpg tools not installed",
+                   "brew install gnupg" if sys.platform == "darwin" else "sudo apt install gnupg")
         else:
             cookies = b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tstress\n"
             sealed = logins._gpg(["--symmetric", "--armor", "--cipher-algo", "AES256", "--s2k-mode", "3",
                                   "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--output", "-"],
                                  cookies, "stress-password").stdout
-            logins._secret_tool = lambda args, data=b"": subprocess.CompletedProcess(
-                args, 0, sealed if args[0] == "lookup" else b"", b"")
+            # The keyring itself is simulated (secret-tool on Linux, the Keychain
+            # on a Mac): this section tests gpg, the password and `cookies keep`.
+            logins._keyring_lookup = lambda name: sealed
             asked: list[str] = []
             ask_lock = threading.Lock()
             answers = {"queue": []}
@@ -1035,7 +1040,10 @@ try:
     # ====================================================================== F
     if section("F", "Browser check"):
         trust = logins._program_trust
-        check("/usr/bin/gpg is root-owned (pass)", trust("/usr/bin/gpg")[0] == "root", str(trust("/usr/bin/gpg")))
+        # A root-owned system program (a Mac has no /usr/bin/gpg: Homebrew keeps it elsewhere).
+        system_program = "/bin/sh" if sys.platform == "darwin" else "/usr/bin/gpg"
+        check(f"{system_program} is root-owned (pass)", trust(system_program)[0] == "root",
+              str(trust(system_program)))
         start = time.monotonic()
         counts = {"root": 0, "user": 0, "no": 0}
         crashed = []
@@ -1264,14 +1272,14 @@ try:
         locker = PROJECT / "tools" / "lock_dependencies.py"
         if not locker.is_file():
             result("SKIP", "tools/lock_dependencies.py not found")
-        elif not (PROJECT / "requirements.lock").is_file():
-            result("SKIP", "no requirements.lock yet (pinned library versions and hashes)",
+        elif not (PROJECT / LOCK_NAME).is_file():
+            result("SKIP", f"no {LOCK_NAME} yet (pinned library versions and hashes)",
                    "make it once, online:  python tools/lock_dependencies.py")
         else:
             start = time.monotonic()
             done = subprocess.run([sys.executable, str(locker), "--check"], capture_output=True, text=True,
                                   timeout=120, cwd=PROJECT, env=REAL_ENV)
-            check("installed libraries match requirements.lock exactly (versions)", done.returncode == 0,
+            check(f"installed libraries match {LOCK_NAME} exactly (versions)", done.returncode == 0,
                   " | ".join(ln for ln in done.stdout.splitlines() if ln.startswith("MISMATCH"))[:400]
                   + " -- if you upgraded on purpose: python tools/lock_dependencies.py",
                   time.monotonic() - start)
@@ -1565,9 +1573,10 @@ try:
 
     # ====================================================================== U
     if section("U", "14.1.3: the shared core and the window"):
-        # U1-U3: the three 14.0.0 test files, each line "  PASS  ..." / "  FAIL  ...".
+        # U1-U4: the test files of 14.x, each line "  PASS  ..." / "  FAIL  ...".
+        # test_14_macos.py (14.2.0) simulates a Mac on Linux and checks macOS itself on a Mac.
         for name, limit in (("test_14_core.py", 300), ("test_14_logins.py", 300),
-                            ("test_14_gui.py", 300)):
+                            ("test_14_gui.py", 300), ("test_14_macos.py", 300)):
             path = PROJECT / "tests" / name
             if not path.is_file():
                 result("SKIP", f"{name}: not found in tests/")
@@ -1595,16 +1604,21 @@ try:
             else:
                 check(summary, not fails and passes > 0, " | ".join(fails[:6]), secs)
 
-        # U4: `gui` without a desktop session: one clear line, no Qt crash.
-        env = {k: v for k, v in TEST_ENV.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
-        done = subprocess.run([sys.executable, str(ENTRY), "gui"], capture_output=True, text=True,
-                              timeout=60, cwd=WORK, env=env, stdin=subprocess.DEVNULL)
-        text = done.stdout + done.stderr
-        check("`gui` without a desktop session: a clear message, exit 1",
-              done.returncode == 1 and "needs a desktop session" in text and not has_traceback(text),
-              text.strip()[:200])
+        # U5: `gui` without a desktop session: one clear line, no Qt crash.
+        # (Linux only: a Mac always has its desktop, so `gui` would open a window.)
+        if sys.platform == "darwin":
+            result("SKIP", "`gui` without a desktop session", "a Mac always has its desktop session")
+        else:
+            env = {k: v for k, v in TEST_ENV.items()
+                   if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
+            done = subprocess.run([sys.executable, str(ENTRY), "gui"], capture_output=True, text=True,
+                                  timeout=60, cwd=WORK, env=env, stdin=subprocess.DEVNULL)
+            text = done.stdout + done.stderr
+            check("`gui` without a desktop session: a clear message, exit 1",
+                  done.returncode == 1 and "needs a desktop session" in text and not has_traceback(text),
+                  text.strip()[:200])
 
-        # U5: the window's code is checked at start like the program's own.
+        # U6: the window's code is checked at start like the program's own.
         gui_dir = PROJECT / "ytmusic_gui"
         if gui_dir.is_dir():
             copy = SCRATCH / "copy-gui"
@@ -1623,7 +1637,7 @@ try:
         else:
             result("SKIP", "the window's folder (ytmusic_gui) is not there")
 
-        # U6: the command line never loads the window or PySide6.
+        # U7: the command line never loads the window or PySide6.
         probe = ("import sys; sys.argv = ['14.1.3.py', 'cookies', 'status']; sys.path.insert(0, %r); "
                  "from ytmusic_cli.cli import main\ntry:\n    main()\nexcept SystemExit:\n    pass\n"
                  "print('LOADED:', sorted(m for m in sys.modules if m.split('.')[0] in "

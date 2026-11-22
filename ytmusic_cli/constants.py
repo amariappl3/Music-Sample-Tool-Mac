@@ -368,10 +368,15 @@ _INVISIBLE_RE = re.compile(
 # the standard places a trusted copy of each helper program lives
 # (checked by _resolve_tool).
 _ALLOWED_HOSTS = ("music.youtube.com", "youtube.com", "youtu.be", "www.youtube.com")
-_TRUSTED_MPV = ("/usr/bin/mpv", "/usr/local/bin/mpv", "/snap/bin/mpv")
-_TRUSTED_YTDLP = ("/usr/bin/yt-dlp", "/usr/local/bin/yt-dlp")
-_TRUSTED_FFMPEG = ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg")
-_TRUSTED_FPCALC = ("/usr/bin/fpcalc", "/usr/local/bin/fpcalc")
+# /opt/homebrew/bin is Homebrew on an Apple-silicon Mac (on an Intel Mac it
+# is /usr/local/bin). A window started from the Dock does not have Homebrew
+# on its PATH, so the folder is listed here (14.2.0). _resolve_tool still
+# accepts only files owned by root or by you that nobody else can change.
+_TRUSTED_MPV = ("/usr/bin/mpv", "/usr/local/bin/mpv", "/snap/bin/mpv", "/opt/homebrew/bin/mpv")
+_TRUSTED_YTDLP = ("/usr/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/opt/homebrew/bin/yt-dlp")
+_TRUSTED_FFMPEG = ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg")
+_TRUSTED_FPCALC = ("/usr/bin/fpcalc", "/usr/local/bin/fpcalc", "/opt/homebrew/bin/fpcalc")
+_TRUSTED_GPG_DIRS = ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin")
 _TRUSTED_NOTIFY = ("/usr/bin/notify-send", "/usr/local/bin/notify-send")
 # The only yt-dlp extractor settings MPV_YTDL_OPTIONS may set.
 _YTDL_EXTRACTOR_ARG_KEYS = frozenset({

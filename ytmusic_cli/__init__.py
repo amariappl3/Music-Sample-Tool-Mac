@@ -17,6 +17,9 @@ MODULE MAP (14.1.3)   (the window, ytmusic_gui, has its own map in its __init__.
 
     file              sections   what it holds
     constants.py      top, 1     fixed limits/names; optional-library loaders
+    macos.py          -          what differs on a Mac (14.2.0): the private
+                                 temp folder, FileVault, the Keychain, app
+                                 signatures, notifications
     hardening.py      3, 5       input checks, program paths, _trace, URLs
     help_text.py      3b         the `help <topic>` texts
     models.py         4          SearchResult, QueueEntry, AlbumResolution
@@ -271,6 +274,8 @@ WHERE EACH ENVIRONMENT VARIABLE IS READ
     YT_ACOUSTID_KEY_FILE        _resolve_acoustid_key()
     YT_TRACKER_STATE            yt_tracker.py (not this file)
     XDG_RUNTIME_DIR             _private_state_dir(), _private_runtime_dir()
+    TMPDIR (a Mac)              macos.user_temp_dir(): the private per-user
+                                temp folder, used where Linux has XDG_RUNTIME_DIR
     XDG_CONFIG_HOME, MPV_HOME   _config_locations()
     XDG_CONFIG_HOME             _config_dir(): cookies.json and the cookie folder
     Set BY this program (not by you):
@@ -283,8 +288,10 @@ WHERE EACH ENVIRONMENT VARIABLE IS READ
 WHERE THE TOOL KEEPS FILES
     <library>  = --outdir, default ~/Music/YTMusic
     <runtime>  = your private runtime folder, $XDG_RUNTIME_DIR, usually
-                 /run/user/<uid> (in memory, emptied at logout); when there
-                 is none, ~/.cache is used for the "ytmusic-cli" folder
+                 /run/user/<uid> (in memory, emptied at logout); on a Mac
+                 the private per-user temp folder $TMPDIR (/var/folders/...,
+                 only you, emptied at reboot, but on disk); when there is
+                 none, ~/.cache is used for the "ytmusic-cli" folder
     <config>   = $XDG_CONFIG_HOME, usually ~/.config
 
     <library>/<Artist>/<Album>/...   downloaded tracks          download_tracks()
@@ -452,15 +459,19 @@ MESSAGE INDEX (what printed a line you saw)
 
 
 REQUIREMENTS
-    Python 3.9+, on Linux (primary target) or macOS.
+    Python 3.9+, on Linux (primary target) or macOS (14.2.0: full support,
+    tested by simulation; see help mac).
     Python packages : ytmusicapi (required); yt-dlp (download);
-                      pyacoustid (optional, tag verification).
-    System programs : mpv (playback), ffmpeg (tagging), and
-                      libchromaprint-tools / fpcalc (optional).
+                      pyacoustid (optional, tag verification);
+                      on a Mac also psutil and keyring.
+    System programs : mpv (playback), ffmpeg (tagging), gpg (saved logins),
+                      libchromaprint-tools / fpcalc (optional). On a Mac
+                      from Homebrew: brew install mpv ffmpeg gnupg chromaprint
     Optional sibling: yt_tracker.py, a local call-budget limiter. It is
                       looked up in ./Subprocesses/ and then next to this
                       script. Without it the CLI simply runs untracked.
-    Windows is not supported (fcntl, /proc and Unix sockets are used).
+    Windows is not supported (fcntl, Unix sockets and Unix permissions are
+    used throughout); on Windows, run the Linux version in WSL2.
 
 BEHAVIOR NOTES
     download           Queues the tracks with the background downloader
