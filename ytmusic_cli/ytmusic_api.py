@@ -55,6 +55,8 @@ class YouTubeMusic:
             auth           path of the --auth file, or None for signed-out use
             use_tracker    False for --no-tracker
             library_root   the --outdir value
+
+        Called by: main(), _cmd_queue(), _cmd_download().
         """
         if not isinstance(language, str) or not language.strip():
             raise YTMusicWrapperError("Language must be a non-empty string.")

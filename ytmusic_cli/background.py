@@ -432,7 +432,10 @@ class _Batch:
 
     @property
     def total(self) -> int:
-        """How many tracks the command had."""
+        """How many tracks the command had.
+
+        Read by: DownloaderSession.add_job(), _complete_locked(), _report_batch(), status().
+        """
         return len(self.tasks)
 
 
@@ -524,7 +527,10 @@ class DownloaderSession:
     """
 
     def __init__(self) -> None:
-        """Set up empty queues. The threads start in start_threads()."""
+        """Set up empty queues. The threads start in start_threads().
+
+        Called by: _downloader_main().
+        """
         self.cond = threading.Condition()
         self.queues: list[list[tuple[_Batch, TrackTask]]] = [[] for _ in range(_DL_NORMAL_THREADS)]
         self.running: list[Optional[tuple[_Batch, TrackTask]]] = [None] * _DL_NORMAL_THREADS

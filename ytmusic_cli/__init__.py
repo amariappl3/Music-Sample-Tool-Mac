@@ -665,6 +665,10 @@ password; root-owned browsers only; faster start
            stress_13_0_0.py runs them when installed (pip install
            ruff mypy), plus its own check that every call to the
            program's functions fits that function's parameters.
+    - DOC  Every top-level function and method now says who calls
+           it (Called by / Used by / Read by), 98% of all
+           functions: 21 class methods and helpers that did not
+           are filled in from the code.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,

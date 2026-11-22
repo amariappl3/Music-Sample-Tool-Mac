@@ -456,6 +456,8 @@ def _isolation_settings() -> tuple[bool, bool]:
 def _config_locations(kind: str) -> list[Path]:
     """List the places yt-dlp (kind="yt-dlp") or mpv (kind="mpv") reads
     settings, scripts and plugins from. Used by _untrusted_config().
+
+    Called by: _untrusted_config().
     """
     try:
         home = Path.home()

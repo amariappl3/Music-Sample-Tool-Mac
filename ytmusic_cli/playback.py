@@ -65,7 +65,10 @@ class MpvSession:
     def __init__(self, sock: Optional[socket.socket] = None,
                  sock_path: Optional[Path] = None,
                  stderr_pipe: Optional[Any] = None) -> None:
-        """Wrap an already-connected socket. Use the class methods to get one."""
+        """Wrap an already-connected socket. Use the class methods to get one.
+
+        Called by: MpvSession._connect() (as cls(...)).
+        """
         self._sock = sock
         self._sock_path = sock_path
         self._stderr_pipe = stderr_pipe
@@ -373,14 +376,20 @@ class MpvSession:
             return cls.open_persistent(audio_only=audio_only), state
 
     def close(self) -> None:
-        """Close our connection. mpv itself keeps running."""
+        """Close our connection. mpv itself keeps running.
+
+        Called by: 6 functions, e.g. main(), _cmd_queue(), _cmd_skip(), _watch_queue().
+        """
         if self._sock is not None:
             with contextlib.suppress(OSError):
                 self._sock.close()
             self._sock = None
 
     def shutdown(self) -> None:
-        """Quit mpv, close the connection and remove its private folder."""
+        """Quit mpv, close the connection and remove its private folder.
+
+        Called by: _cmd_queue(), MpvSession.refresh().
+        """
         sock_path = self._sock_path
         self.quit()
         self.close()
@@ -551,7 +560,10 @@ class MpvSession:
             _trace("MpvSession.quit", f"quit not delivered: {type(exc).__name__}")
 
     def append(self, url_or_path: str) -> None:
-        """Add one track to the end of the playlist; start it if mpv is idle."""
+        """Add one track to the end of the playlist; start it if mpv is idle.
+
+        Called by: _cmd_queue().
+        """
         self._send(["loadfile", _mpv_safe_url(url_or_path), "append-play"])
 
     def replace_playlist(self, targets: list[str], *,
@@ -563,6 +575,8 @@ class MpvSession:
             start_playing   False leaves it paused
         Used by `queue play` and foreground playback. NOT used by `play`,
         which must keep the existing playlist (see append_and_verify).
+
+        Called by: _cmd_queue(), play_with_mpv(), MpvSession.verify_or_retry_playing().
         """
         if not targets:
             self._send(["stop"])

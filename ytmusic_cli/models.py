@@ -35,7 +35,10 @@ class SearchResult:
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def __str__(self) -> str:
-        """The one-line text shown by `search`, e.g. "[song] Artist - Title  URL"."""
+        """The one-line text shown by `search`, e.g. "[song] Artist - Title  URL".
+
+        Called by: print() and f-strings, e.g. the search command in cli.main().
+        """
         who = ", ".join(_safe_metadata_value(a) for a in self.artists if a)
         label = f"{who} - {_safe_metadata_value(self.title)}" if who else _safe_metadata_value(self.title)
         url = _strip_control(self.url or "")

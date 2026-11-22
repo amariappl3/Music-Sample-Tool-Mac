@@ -205,7 +205,10 @@ _QUEUE_MISPLACED = {
 class _FriendlyParser(argparse.ArgumentParser):
     """An argparse parser with more helpful error messages."""
     def error(self, message: str):
-        """Print the error plus a hint, e.g. "queue skip" -> "run: skip"."""
+        """Print the error plus a hint, e.g. "queue skip" -> "run: skip".
+
+        Called by: argparse, when the command line cannot be understood.
+        """
         hint = ""
         match = re.search(r"invalid choice: '([^']*)'", message)
         if match:

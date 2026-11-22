@@ -1251,7 +1251,7 @@ try:
                         undocumented.append(f"{path.name}:{node.name}")
                     elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         functions += 1
-                        called_by += "Called by" in doc
+                        called_by += any(w in doc for w in ("Called by", "Used by", "Read by"))
         check(f"every module starts with a description of what it holds ({len(sizes)} files)", not nodoc_modules,
               ", ".join(nodoc_modules))
         check("every function and class has a description", not undocumented, ", ".join(undocumented[:8]))
@@ -1262,7 +1262,7 @@ try:
         out("                largest: " + ", ".join(f"{n} {c}" for n, c in biggest)
             + " lines (help_text and __init__ are mostly text)", "DIM")
         share = 100 * called_by / functions if functions else 0
-        result("PASS" if share >= 90 else "WARN", f"{share:.1f}% of functions say who calls them ('Called by')",
+        result("PASS" if share >= 90 else "WARN", f"{share:.1f}% of functions say who calls them ('Called by' / 'Used by')",
                "aim for 90% or more" if share < 90 else "")
         map_text = (PROJECT / "ytmusic_cli" / "__init__.py").read_text(encoding="utf-8")
         unmapped = [n for n in sizes if n not in ("__init__.py", "13.0.0.py") and n not in map_text]

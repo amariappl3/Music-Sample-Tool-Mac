@@ -222,7 +222,7 @@ def _others_can_write(st: os.stat_result) -> bool:
 def _load_tracker() -> Any:
     """Load the optional yt_tracker.py by explicit path; None if absent.
 
-    Called once, by _tracker(), the first time the YouTube Music client is made.
+    Called by: _tracker() (once, the first time the YouTube Music client is made).
     """
     me = os.getuid()
     # Look in ./Subprocesses first, then next to this script.

@@ -420,7 +420,10 @@ class LibraryIndex:
     local file instead of streaming.
     """
     def __init__(self, root: Path) -> None:
-        """Set up paths; the file is read on first use, not here."""
+        """Set up paths; the file is read on first use, not here.
+
+        Called by: 6 functions, e.g. YouTubeMusic.__init__(), _cmd_queue(), download_tracks().
+        """
         self.root = root
         self.index_path = root / _INDEX_NAME
         self._flock_path = root / (_INDEX_NAME + ".lock")
@@ -467,6 +470,8 @@ class LibraryIndex:
 
         It is read again only when it changed on disk since the last read
         (one cheap stat() per call), so repeated lookups stay fast.
+
+        Called by: LibraryIndex._reload_locked(), entry(), lookup(), lookup_by_path().
         """
         stamp = self._file_stamp()
         if self._loaded and stamp == self._stamp:
@@ -491,7 +496,10 @@ class LibraryIndex:
             }
 
     def _save_locked(self) -> None:
-        """Write the index to a temp file, then swap it into place."""
+        """Write the index to a temp file, then swap it into place.
+
+        Called by: LibraryIndex.lookup(), record().
+        """
         self.root.mkdir(parents=True, exist_ok=True)
         _ensure_not_symlink(self.index_path, "library index")
         fd, tmp = tempfile.mkstemp(prefix=".yt-index-", suffix=".json", dir=str(self.root))
@@ -614,7 +622,10 @@ class LastSearchCache:
     This is what --use-last and --from-cache read.
     """
     def __init__(self, root: Path) -> None:
-        """Set up the paths of the cache file and its lock."""
+        """Set up the paths of the cache file and its lock.
+
+        Called by: YouTubeMusic.__init__().
+        """
         self.root = root
         self.path = root / _LAST_SEARCH_NAME
         self.lock_path = root / (_LAST_SEARCH_NAME + ".lock")
@@ -703,7 +714,10 @@ class PersistentQueue:
     commands running at once do not lose each other's changes.
     """
     def __init__(self, root: Path) -> None:
-        """Set up paths; the file is read by each method when needed."""
+        """Set up paths; the file is read by each method when needed.
+
+        Called by: main(), YouTubeMusic.__init__(), _cmd_queue(), _watch_queue().
+        """
         self.root = root
         self.path = root / _QUEUE_NAME
         self.lock_path = root / (_QUEUE_NAME + ".lock")
@@ -713,7 +727,10 @@ class PersistentQueue:
         self._session_id: Optional[str] = None
 
     def _load_locked(self) -> None:
-        """Read the queue file once, keeping only well-formed entries."""
+        """Read the queue file once, keeping only well-formed entries.
+
+        Called by: PersistentQueue._reload_from_disk_locked().
+        """
         if self._loaded:
             return
         self._loaded = True
@@ -741,7 +758,10 @@ class PersistentQueue:
             ))
 
     def _save_locked(self) -> None:
-        """Write the queue to a temp file, then swap it into place."""
+        """Write the queue to a temp file, then swap it into place.
+
+        Called by: 6 methods, e.g. PersistentQueue.add(), remove(), clear(), replace_all().
+        """
         self.root.mkdir(parents=True, exist_ok=True)
         _ensure_not_symlink(self.path, "queue file")
         payload = {
@@ -791,7 +811,10 @@ class PersistentQueue:
             return self._session_id
 
     def add(self, new_entries: list[QueueEntry]) -> int:
-        """Append entries and save. Returns the new queue length."""
+        """Append entries and save. Returns the new queue length.
+
+        Called by: _cmd_queue().
+        """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
             self._entries.extend(new_entries)
@@ -799,7 +822,10 @@ class PersistentQueue:
             return len(self._entries)
 
     def remove(self, index_1based: int) -> QueueEntry:
-        """Remove entry N (1-based) and return it. Raises if N is out of range."""
+        """Remove entry N (1-based) and return it. Raises if N is out of range.
+
+        Called by: _cmd_queue().
+        """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
             if not (1 <= index_1based <= len(self._entries)):
@@ -824,7 +850,10 @@ class PersistentQueue:
             self._save_locked()
 
     def clear(self) -> int:
-        """Empty the queue. Returns how many entries were removed."""
+        """Empty the queue. Returns how many entries were removed.
+
+        Called by: _cmd_queue().
+        """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
             n = len(self._entries)
