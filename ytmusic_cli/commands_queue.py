@@ -20,10 +20,10 @@ from typing import Optional
 
 from .constants import (
     _ALBUM_BROWSE_PREFIX, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _LOOSE_TITLE_RATIO, _MAX_INPUT,
-    _MAX_PROMPT_INVALID, PROG, YTMusicWrapperError,
+    PROG, YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _looks_like_id_or_url, _trace, _validate_prompt_input, extract_id, song_url,
+    _clamp_text, _looks_like_id_or_url, _trace, extract_id, song_url,
 )
 from .models import AlbumResolution, QueueEntry
 from .storage import (
@@ -39,6 +39,7 @@ from .playback import (
     MpvSession,
 )
 from .commands_player import _print_json, _print_partial_matches
+from .ui import get_ui
 
 
 # ============================================================================
@@ -180,7 +181,7 @@ def _report_album_shortfall(report: AlbumResolution) -> None:
     """
     message = report.shortfall_message()
     if message:
-        print(message, file=sys.stderr)
+        get_ui().say(message, error=True)
 
 
 def _album_loose_plan(report: AlbumResolution) -> dict[int, tuple[str, str, str]]:
@@ -234,8 +235,8 @@ def _album_fill_mode(requested: Optional[str]) -> str:
     if env in _ALBUM_FILL_MODES:
         return env
     if env:
-        print(f"Warning: YTMUSIC_ALBUM_FILL={env!r} is not one of "
-              f"{', '.join(_ALBUM_FILL_MODES)}; using 'ask'.", file=sys.stderr)
+        get_ui().say(f"Warning: YTMUSIC_ALBUM_FILL={env!r} is not one of "
+              f"{', '.join(_ALBUM_FILL_MODES)}; using 'ask'.", error=True)
     return "ask"
 
 
@@ -266,30 +267,10 @@ def _prompt_album_fill(report: AlbumResolution,
                                   f"({missing} search(es))"))
     options.append(("none", f"Keep the {len(report.rows)} track(s) that resolved"))
     with _PROMPT_LOCK:
-        print("How should the missing album tracks be filled?", file=sys.stderr)
-        for number, (_mode, text) in enumerate(options, 1):
-            print(f"  [{number}] {text}", file=sys.stderr)
-        keys = tuple(str(k) for k in range(1, len(options) + 1))
-        invalid = 0
-        while True:
-            print(f"Choice [{'/'.join(keys)}]: ", end="", file=sys.stderr, flush=True)
-            try:
-                raw = input()
-            except EOFError:
-                print("(no input; keeping the tracks that resolved)", file=sys.stderr)
-                return "none"
-            if raw == "":
-                print("(empty input; keeping the tracks that resolved)", file=sys.stderr)
-                return "none"
-            choice = _validate_prompt_input(raw, keys)
-            if choice is not None:
-                return options[int(choice) - 1][0]
-            invalid += 1
-            if invalid >= _MAX_PROMPT_INVALID:
-                print("(too many invalid answers; keeping the tracks that resolved)",
-                      file=sys.stderr)
-                return "none"
-            print(f"Please enter one of {', '.join(keys)}.", file=sys.stderr)
+        picked = get_ui().choose("How should the missing album tracks be filled?",
+                                 [text for _mode, text in options],
+                                 on_no_answer="keeping the tracks that resolved")
+    return "none" if picked is None else options[picked][0]
 
 
 def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Optional[str],
@@ -308,22 +289,22 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
     if not report.needs_fill():
         return report
     if report.playlist_note:
-        print(f"  album playlist: {report.playlist_note}", file=sys.stderr)
+        get_ui().say(f"  album playlist: {report.playlist_note}", error=True)
     if report.unavailable_rows and not getattr(yt, "_authed", False):
         # Rows YouTube marks unavailable to a signed-out request: say so in
         # one line and name the two things that usually help. The album's
         # own playlist (--album-fill playlist) is often served even when
         # the single tracks are not.
-        print(f"  {report.unavailable_rows} album row(s) are marked unavailable to this "
+        get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to this "
               "signed-out request. --auth FILE (made with `ytmusicapi browser`) often "
               "makes them available; otherwise `--album-fill playlist` is usually the "
-              "only mode that can fill them.", file=sys.stderr)
+              "only mode that can fill them.", error=True)
     # Which mode? Without one, and without a terminal, stop with a hint.
     mode = _album_fill_mode(requested)
     plan = _album_loose_plan(report) if report.playlist_rows else {}
     if mode == "ask" and not interactive:
-        print("  To fill the gaps, rerun with --album-fill playlist, loose, versions or "
-              "search (or run it in a terminal to choose from a menu).", file=sys.stderr)
+        get_ui().say("  To fill the gaps, rerun with --album-fill playlist, loose, versions or "
+              "search (or run it in a terminal to choose from a menu).", error=True)
         # Nobody may be watching this output: leave a banner for the next command.
         with contextlib.suppress(YTMusicWrapperError):
             _notice_set("albumfill", True)
@@ -331,19 +312,18 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
         return report
     if mode == "ask":
         if plan:
-            print("  Loose matches the playlist offers for the missing rows:",
-                  file=sys.stderr)
+            get_ui().say("  Loose matches the playlist offers for the missing rows:", error=True)
             for i, (_vid, how, pl_title) in sorted(plan.items()):
-                print(f"    #{i + 1:<3} {report.slot_titles[i] or '(no title)'}  ->  "
-                      f"{pl_title or '(no title)'}   [{how}]", file=sys.stderr)
+                get_ui().say(f"    #{i + 1:<3} {report.slot_titles[i] or '(no title)'}  ->  "
+                      f"{pl_title or '(no title)'}   [{how}]", error=True)
         mode = _prompt_album_fill(report, plan)
     before = len(report.rows)
     _trace("_complete_album", f"fill mode: {mode}")
     # From here: one branch per mode. Each one fills report.slots.
     if mode == "playlist":
         if not report.playlist_rows:
-            print("  --album-fill playlist: the album playlist has no usable tracks; "
-                  "keeping what resolved.", file=sys.stderr)
+            get_ui().say("  --album-fill playlist: the album playlist has no usable tracks; "
+                  "keeping what resolved.", error=True)
             return report
         rows = report.playlist_rows
         report.slot_titles = [_clamp_text(r.get("title") or "") for r in rows]
@@ -352,15 +332,15 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
         report.slots = [str(r["videoId"]) for r in rows]
     elif mode == "loose":
         if not plan:
-            print("  --album-fill loose: no playlist row could be matched to the "
-                  "missing tracks; keeping what resolved.", file=sys.stderr)
+            get_ui().say("  --album-fill loose: no playlist row could be matched to the "
+                  "missing tracks; keeping what resolved.", error=True)
             return report
         for i, (vid, _how, _title) in plan.items():
             report.slots[i] = vid
     elif mode == "versions":
         if not report.other_versions:
-            print("  --album-fill versions: YouTube Music lists no other release of this "
-                  "album; keeping what resolved.", file=sys.stderr)
+            get_ui().say("  --album-fill versions: YouTube Music lists no other release of this "
+                  "album; keeping what resolved.", error=True)
             return report
         yt.fill_from_other_versions(report)
     elif mode == "search":
@@ -371,35 +351,34 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
             found, how = yt.find_album_track(title, report.slot_artists[i] or report.album_artist,
                                              report.title, used)
             if found is None:
-                print(f"    #{i + 1:<3} {title or '(no title)'}: not found - {how}",
-                      file=sys.stderr)
+                get_ui().say(f"    #{i + 1:<3} {title or '(no title)'}: not found - {how}", error=True)
                 # Stop at the first search FAILURE (network, timeout, budget).
                 # find_album_track() already retried 3 times, so the next
                 # search would very likely fail the same way. "No match" is
                 # not a failure; that row is skipped and the loop goes on.
                 if how.startswith("search failed"):
-                    print("    (stopping: the search is failing; the rest were "
-                          "not tried)", file=sys.stderr)
+                    get_ui().say("    (stopping: the search is failing; the rest were "
+                          "not tried)", error=True)
                     break
                 continue
             report.slots[i] = found.id
             used.add(found.id)
             filled_by_search += 1
             where = f" from '{found.album}'" if found.album else ""
-            print(f"    #{i + 1:<3} {title}: {found.id}{where} [{how}]", file=sys.stderr)
+            get_ui().say(f"    #{i + 1:<3} {title}: {found.id}{where} [{how}]", error=True)
         # Nothing found by searching, but the album's own playlist has rows:
         # point at --album-fill playlist, which usually works in this case.
         if filled_by_search == 0 and report.playlist_rows:
-            print(f"    (search filled nothing; `--album-fill playlist` can "
+            get_ui().say(f"    (search filled nothing; `--album-fill playlist` can "
                   f"still fill {len(report.playlist_rows)} from the album's own "
                   f"playlist, which YouTube Music serves even when the "
-                  f"individual tracks are missing from search)", file=sys.stderr)
+                  f"individual tracks are missing from search)", error=True)
     else:
         return report
     yt._rebuild_album_rows(report)
     total = report.track_count or len(report.slots)
-    print(f"  album '{report.title}': {len(report.rows)} of {total} tracks after "
-          f"--album-fill {mode} (was {before}).", file=sys.stderr)
+    get_ui().say(f"  album '{report.title}': {len(report.rows)} of {total} tracks after "
+          f"--album-fill {mode} (was {before}).", error=True)
     return report
 
 
@@ -550,7 +529,7 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
             yt, target, args.kind, args.index, args.limit,
             use_last=use_last, refresh=refresh, from_cache=from_cache,
             album_fill=getattr(args, "album_fill", None),
-            interactive=sys.stdin.isatty(),
+            interactive=get_ui().interactive(),
         )
         total = queue.add(new_entries)
         session = MpvSession.reconnect()

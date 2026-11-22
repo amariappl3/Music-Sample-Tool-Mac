@@ -15,6 +15,7 @@ from .hardening import _clamp_text
 from .storage import _clear_last_socket
 from .mpv_cleanup import _remove_socket_dir
 from .ytmusic_api import YouTubeMusic
+from .ui import get_ui
 from .playback import MpvSession
 
 
@@ -26,15 +27,14 @@ def _print_partial_matches(yt: YouTubeMusic, query: str, kind: Optional[str]) ->
     try:
         matches = yt.partial_matches(query, kind=kind, limit=5)
     except YTMusicWrapperError as exc:
-        print(f"No results. (Suggestion lookup failed: {_clamp_text(str(exc), 200)})",
-              file=sys.stderr)
+        get_ui().say(f"No results. (Suggestion lookup failed: {_clamp_text(str(exc), 200)})", error=True)
         return
     if not matches:
-        print(f"No results for {query!r}.", file=sys.stderr)
+        get_ui().say(f"No results for {query!r}.", error=True)
         return
-    print(f"No results for {query!r}. Did you mean:", file=sys.stderr)
+    get_ui().say(f"No results for {query!r}. Did you mean:", error=True)
     for i, m in enumerate(matches, 1):
-        print(f"  {i}. {m}", file=sys.stderr)
+        get_ui().say(f"  {i}. {m}", error=True)
 
 
 def _cmd_skip(args: argparse.Namespace, use_json: bool) -> int:

@@ -9,7 +9,6 @@ most 15 minutes (13.0.0). Nothing here starts a browser: see signin.py.
 
 import atexit
 import contextlib
-import getpass
 import os
 import re
 import secrets
@@ -25,6 +24,7 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import _clamp_text, _ensure_private_dir, _private_state_dir, _resolve_tool, _trace
+from .ui import get_ui
 from .cookie_files import (
     _atomic_write_private, _check_cookie_text, _cookie_defaults, _cookie_question,
     _keyring_names, _KEYRING_PREFIX, _load_cookie_config, _save_cookie_config,
@@ -233,13 +233,13 @@ def _ask_password(prompt: str) -> str:
 
     Called by: _ask_new_password(), _unlock_keyring_login().
     """
-    if not sys.stdin.isatty():
+    if not get_ui().interactive():
         raise YTMusicWrapperError(
             "A saved login needs its password, and this is not a terminal. Run the "
             "command in a terminal, or add --cookies none."
         )
     try:
-        password = getpass.getpass(prompt)
+        password = get_ui().ask_secret(prompt)
     except EOFError:
         raise YTMusicWrapperError("No password given; nothing was changed.") from None
     if len(password) > _PASSWORD_MAX:

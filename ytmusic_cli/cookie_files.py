@@ -25,6 +25,7 @@ from .hardening import (
     _ensure_private_dir, _private_state_dir, _read_small_file, _strip_control, _trace,
 )
 from .secret_files import _validate_private_file
+from .ui import get_ui
 
 
 # ============================================================================
@@ -535,7 +536,7 @@ def _cookie_question(prompt: str) -> str:
     _pick_number(), _save_keyring_login(), _signin_flow().
     """
     try:
-        return input(prompt).strip()
+        return get_ui().ask_line(prompt).strip()
     except EOFError:
         print(file=sys.stderr)
         raise YTMusicWrapperError("No answer given; nothing was changed.") from None

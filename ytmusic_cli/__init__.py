@@ -21,6 +21,8 @@ MODULE MAP (13.1.0)
     models.py         4          SearchResult, QueueEntry, AlbumResolution
     secret_files.py   2, 5b      --auth and AcoustID key files
     storage.py        5d, 5f, 9  locks, state folder, library, queue files
+    ui.py             -          how messages and questions reach the user:
+                                 the terminal, or the window (ytmusic_gui)
     mpv_cleanup.py    5e         stopping lost mpv players (every command)
     cookie_files.py   5c         saved cookie files, cookies.json, the
                                  private copies given to yt-dlp and mpv
