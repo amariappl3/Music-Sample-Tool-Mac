@@ -11,7 +11,6 @@ Sections in this file (same numbers as in 12.2.1):
 """
 
 
-import concurrent.futures
 import contextlib
 import functools
 import os
@@ -1048,6 +1047,7 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
     Files are written to a staging folder first and moved into place only
     when complete. Called by: _cmd_download().
     """
+    import concurrent.futures   # only here: it also loads `logging`, which other commands never need
     lib = library or LibraryIndex(library_root)
     parallel = max(1, min(parallel, _MAX_PARALLEL))
     mode = "yes" if assume_yes else "ask"

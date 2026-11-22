@@ -4,6 +4,7 @@ Adding, listing, removing, syncing and playing the stored queue, and
 filling in an album's tracks (the album-fill menu and its helpers).
 """
 
+
 import argparse
 import contextlib
 import difflib
@@ -29,12 +30,13 @@ from .storage import (
     _clear_last_socket, _first_artist_name, _match_playlist_row, _normalize_title_for_match,
     library_root_from_arg, LibraryIndex, PersistentQueue,
 )
+from .mpv_cleanup import _remove_socket_dir
+from .downloader_state import _notice_set
 from .download import _PROMPT_LOCK
 from .ytmusic_api import YouTubeMusic
-from .background import _notice_set
 from .playback import (
-    _block_until_idle, _playback_failed_hint, _probe_stream_error, _remove_socket_dir,
-    _wait_for_process_exit, MpvSession,
+    _block_until_idle, _playback_failed_hint, _probe_stream_error, _wait_for_process_exit,
+    MpvSession,
 )
 from .commands_player import _print_json, _print_partial_matches
 

@@ -6,6 +6,7 @@ gpg, and, with `cookies keep on`, held by this tool's own gpg-agent for at
 most 15 minutes (13.0.0). Nothing here starts a browser: see signin.py.
 """
 
+
 import atexit
 import contextlib
 import getpass

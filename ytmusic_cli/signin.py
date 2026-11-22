@@ -7,6 +7,7 @@ the sign-in flow, and _prepare_login(), which decides at the start of a
 command which login it uses.
 """
 
+
 import argparse
 import contextlib
 import os

@@ -6,6 +6,7 @@ the right one. The work itself is done by cookie_files.py,
 keyring_logins.py and signin.py.
 """
 
+
 import argparse
 import os
 import secrets

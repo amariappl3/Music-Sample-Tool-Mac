@@ -11,7 +11,8 @@ HOW TO RUN
 MODULE MAP (13.0.0)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
-    import higher ones (one exception, marked where it happens).
+    import higher ones (one exception, marked where it happens). cli.py
+    loads the modules of a command only when that command runs.
 
     file              sections   what it holds
     constants.py      top, 1     fixed limits/names; optional-library loaders
@@ -20,6 +21,7 @@ MODULE MAP (13.0.0)
     models.py         4          SearchResult, QueueEntry, AlbumResolution
     secret_files.py   2, 5b      --auth and AcoustID key files
     storage.py        5d, 5f, 9  locks, state folder, library, queue files
+    mpv_cleanup.py    5e         stopping lost mpv players (every command)
     cookie_files.py   5c         saved cookie files, cookies.json, the
                                  private copies given to yt-dlp and mpv
     keyring_logins.py 5c-2       logins saved in the keyring, passwords,
@@ -29,9 +31,9 @@ MODULE MAP (13.0.0)
     cookies_command.py 14b       the `cookies` command
     download.py       6, 7, 8    yt-dlp downloads, AcoustID check
     ytmusic_api.py    12         the YouTubeMusic class (network calls)
+    downloader_state.py 8b       the downloader's state files, the banners
     background.py     8b         the background downloader process
-    playback.py       5e, 10,    mpv control, look-ahead, playback
-                      11
+    playback.py       10, 11     mpv control, look-ahead, playback
     commands_player.py 14        `skip`, `pause`
     commands_queue.py  14        `queue`, album filling
     commands_download.py 14      `download`, --status, --stop
@@ -641,6 +643,16 @@ password; root-owned browsers only; faster start
            identical (one import line moved). The module map at
            the top shows what is where. Tests find the modules by
            themselves.
+    - PERF A command loads only its own code: cli.py imports the
+           download, playback, background-downloader, YouTube
+           Music client and command modules inside main(), in the
+           branch of the command that uses them. Stray-mpv cleanup
+           (5e) moved to mpv_cleanup.py and the downloader's
+           banners to downloader_state.py, because every command
+           runs those. concurrent.futures (and with it logging)
+           loads only for parallel downloads. Measured: --version,
+           help and cookies status start 13-14% faster, queue list
+           8%, download --status 5%.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,

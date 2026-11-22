@@ -1,12 +1,12 @@
 """ytmusic_cli/background.py: the background downloader.
 
 The separate session process, download threads 1 to 3, one queue entry per
-track, parked questions, the two banners and the desktop notice.
+track, parked questions and the desktop notice. Its state-file names and
+the notice banners are in downloader_state.py.
 
 Sections in this file (same numbers as in 12.2.1):
     8b. BACKGROUND DOWNLOADER (threads, queues, parked questions, banner)
 """
-
 
 import contextlib
 import json
@@ -24,21 +24,20 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    _ALBUMFILL_TEXT, _ATTENTION_TEXT, _CONTROL_RE, _DL_ALBUMFILL_NAME, _DL_ATTENTION_NAME,
-    _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_REPORTS, _DL_MAX_TRACKS, _DL_MAX_WAITING,
-    _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE, _DL_READ_TIMEOUT,
-    _DL_REPORTS_NAME, _DL_REQUEST_MAX, _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
+    _ATTENTION_TEXT, _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_REPORTS,
+    _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
+    _DL_READ_TIMEOUT, _DL_REPORTS_NAME, _DL_REQUEST_MAX, _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
     _DL_START_LOCK_NAME, _DL_START_WAIT, _DL_STOP_WAIT, _DL_TRACE_NAME, _entry_script,
     _MAX_INPUT, _TRUSTED_NOTIFY, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
     FALLBACK_ARTIST, YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _env_flag, _is_valid_id, _new_staging_dir, _peer_credentials_ok,
-    _private_state_dir, _read_small_file, _resolve_tool, _safe_json_load, _set_trace_file,
-    _trace, song_url,
+    _resolve_tool, _safe_json_load, _set_trace_file, _trace, song_url,
 )
 from .storage import _file_lock, _true_category, LibraryIndex
 from .cookie_files import _atomic_write_private
+from .downloader_state import _dl_file, _notice_set
 from .keyring_logins import _is_unlocked_copy
 from .download import _download_track_safely, _retag_existing, Question, TrackTask
 
@@ -137,21 +136,6 @@ _TASK_OPTIONAL_TYPES: dict[str, type] = {
 }
 
 
-def _dl_file(name: str) -> Path:
-    """Path of one of the downloader's small files, in the private state folder.
-
-    Raises YTMusicWrapperError when there is no private folder; the
-    background downloader cannot run then, and `download --wait` still can.
-    Called by: _dl_connect(), _dl_start_session(), _notice_set(),
-    _notice_active(), _save_report(), _load_reports(), _downloader_main().
-    """
-    base = _private_state_dir()
-    if base is None:
-        raise YTMusicWrapperError(
-            "There is no private folder for the background downloader "
-            "($XDG_RUNTIME_DIR or ~/.cache). Run the same command with --wait."
-        )
-    return base / name
 
 
 def _task_from_dict(data: Any) -> TrackTask:
@@ -196,65 +180,12 @@ def _task_from_dict(data: Any) -> TrackTask:
 
 # ---- the banner file, the desktop notice and the reports -------------------
 
-# The two banners: kind -> (file name, fixed sentence).
-_NOTICES: dict[str, tuple[str, str]] = {
-    "questions": (_DL_ATTENTION_NAME, _ATTENTION_TEXT),
-    "albumfill": (_DL_ALBUMFILL_NAME, _ALBUMFILL_TEXT),
-}
 
 
-def _notice_set(kind: str, on: bool) -> None:
-    """Switch one banner ("questions" or "albumfill") on or off.
-
-    ON writes its fixed sentence to a file in the private state folder
-    (0700) and makes it read-only (0400); the write is atomic and happens
-    under a file lock. OFF deletes the file.
-    Called by: DownloaderSession._sync_attention(), _downloader_main(),
-    _cmd_download_status(), _show_notice_banners(), _complete_album().
-    """
-    name, text = _NOTICES[kind]
-    path = _dl_file(name)
-    with _file_lock(path.with_name(path.name + ".lock")):
-        if not on:
-            with contextlib.suppress(OSError):
-                path.unlink(missing_ok=True)
-            return
-        _atomic_write_private(path, (text + "\n").encode("utf-8"))
-        with contextlib.suppress(OSError):
-            path.chmod(0o400)
 
 
-def _notice_active(kind: str) -> bool:
-    """True when the banner's file exists, is ours, and holds exactly its fixed sentence.
-
-    Anything else in that file (a damaged or planted file) is ignored, so
-    a banner can never print text that did not come from this program.
-    Called by: _show_notice_banners(), _cmd_download_status().
-    """
-    name, text = _NOTICES[kind]
-    try:
-        path = _dl_file(name)
-    except YTMusicWrapperError:
-        return False
-    return _read_small_file(path, 1024, require_owner=True) == (text + "\n").encode("utf-8")
 
 
-def _show_notice_banners() -> None:
-    """Print the banners that are on, on stderr.
-
-    "questions" (a download question is waiting) stays on until every
-    question is answered. "albumfill" (an album needs --album-fill) is shown
-    ONCE and then cleared.
-    Called by: main(), for every command except help and `download --status`.
-    """
-    for kind, (_name, text) in _NOTICES.items():
-        if not _notice_active(kind):
-            continue
-        print("\n" + text + "\n", file=sys.stderr)
-        _trace("_show_notice_banners", f"the {kind} banner was shown")
-        if kind == "albumfill":
-            with contextlib.suppress(YTMusicWrapperError):
-                _notice_set("albumfill", False)
 
 
 def _desktop_notice() -> None:

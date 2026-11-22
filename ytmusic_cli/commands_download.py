@@ -4,6 +4,7 @@ Starting downloads in the background downloader (or in this terminal
 with --wait), answering its parked questions, --status and --stop.
 """
 
+
 import argparse
 import contextlib
 import re
@@ -19,10 +20,11 @@ from .hardening import (
     _clamp_text, _looks_like_id_or_url, _validate_prompt_input, extract_id, song_url,
 )
 from .secret_files import _acoustid_api_key
+from .downloader_state import _notice_active, _notice_set
 from .keyring_logins import _hand_over_unlocked
 from .download import _build_tasks, _COOKIE_FALLBACK_BROWSER, download_tracks, TrackTask
 from .ytmusic_api import YouTubeMusic
-from .background import _dl_request, _load_reports, _notice_active, _notice_set, _QUESTION_CHOICES
+from .background import _dl_request, _load_reports, _QUESTION_CHOICES
 from .commands_player import _print_json, _print_partial_matches
 from .commands_queue import _complete_album, _report_album_shortfall
 

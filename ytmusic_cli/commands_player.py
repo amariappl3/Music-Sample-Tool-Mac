@@ -4,6 +4,7 @@
 (_print_partial_matches, _print_json).
 """
 
+
 import argparse
 import json
 import sys
@@ -12,8 +13,9 @@ from typing import Any, Optional
 from .constants import _JSON_UNSAFE_RE, PROG, YTMusicWrapperError
 from .hardening import _clamp_text
 from .storage import _clear_last_socket
+from .mpv_cleanup import _remove_socket_dir
 from .ytmusic_api import YouTubeMusic
-from .playback import _remove_socket_dir, MpvSession
+from .playback import MpvSession
 
 
 def _print_partial_matches(yt: YouTubeMusic, query: str, kind: Optional[str]) -> None:

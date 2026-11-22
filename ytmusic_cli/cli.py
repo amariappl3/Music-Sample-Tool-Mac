@@ -34,19 +34,13 @@ from .hardening import (
 from .help_text import _print_help, HELP_TOPICS
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import library_root_from_arg, PersistentQueue
+from .mpv_cleanup import _reap_orphan_mpv
 from .cookie_files import _parse_cookie_source
+from .downloader_state import _show_notice_banners
 from .signin import _prepare_login
-from .cookies_command import _cmd_cookies
-from .download import _check_ytdlp_version
-from .ytmusic_api import YouTubeMusic
-from .background import _downloader_main, _show_notice_banners
-from .playback import (
-    _playback_failed_hint, _prefetch_loop, _probe_stream_error, _reap_orphan_mpv, MpvSession,
-    play_with_mpv,
-)
-from .commands_player import _cmd_pause, _cmd_skip, _print_json, _print_partial_matches
-from .commands_queue import _cmd_queue
-from .commands_download import _cmd_download
+# The modules that do the work of one command (downloading, playback, the
+# YouTube Music client, ...) are imported inside main(), in the branch of the
+# command that needs them, so a command only loads its own code (13.0.0).
 
 
 # ============================================================================
@@ -584,8 +578,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     raw_args = sys.argv[1:] if argv is None else list(argv)
     # 1. Internal helper mode (started by _spawn_prefetcher, not by users).
     if len(raw_args) == 2 and raw_args[0] == "_prefetch":
+        from .playback import _prefetch_loop
         return _prefetch_loop(Path(raw_args[1]))
     if raw_args == ["_downloader"]:
+        from .background import _downloader_main
         return _downloader_main()
     # 2. Parse the command line. `args` now holds every option as an attribute.
     args = _build_parser().parse_args(argv)
@@ -642,6 +638,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         or (args.command == "queue" and getattr(args, "queue_cmd", None) in ("play", "sync"))
     )
     if needs_ytdlp_check:
+        from .download import _check_ytdlp_version
         _check_ytdlp_version()
 
     if args.command not in (None, "help"):
@@ -664,16 +661,23 @@ def main(argv: Optional[list[str]] = None) -> int:
         # mpv's helpers read it from MPV_YTDL_COOKIES.
         _prepare_login(args, use_json)
         if args.command == "skip":
+            from .commands_player import _cmd_skip
             return _cmd_skip(args, use_json)
         if args.command == "pause":
+            from .commands_player import _cmd_pause
             return _cmd_pause(args, use_json)
         if args.command == "queue":
+            from .commands_queue import _cmd_queue
             return _cmd_queue(args, use_json)
         if args.command == "download":
+            from .commands_download import _cmd_download
             return _cmd_download(args, use_json)
         if args.command == "cookies":
+            from .cookies_command import _cmd_cookies
             return _cmd_cookies(args, use_json)
         # Every command below talks to YouTube Music.
+        from .commands_player import _print_json, _print_partial_matches
+        from .ytmusic_api import YouTubeMusic
         yt = YouTubeMusic(auth=auth_path, use_tracker=use_tracker,
                           library_root=outdir_arg)
         if args.command == "search":
@@ -696,6 +700,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         # c. keep-alive: add it to the shared mpv and check it
         #    --no-keep-alive: play it in a private mpv and wait
         elif args.command == "play":
+            from .playback import (
+                _playback_failed_hint, _probe_stream_error, MpvSession, play_with_mpv,
+            )
             query_str = " ".join(args.query)
             use_last = bool(getattr(args, "use_last", False))
             refresh = bool(getattr(args, "refresh", False))
