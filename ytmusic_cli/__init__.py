@@ -1,15 +1,15 @@
 """
-14.1.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.1.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.1.0.py <command> ...      (same commands as 12.2.1)
-    python 14.1.0.py gui                (the window; needs PySide6)
-    14.1.0.py is only the starting point; all code is in this folder,
+    python 14.1.1.py <command> ...      (same commands as 12.2.1)
+    python 14.1.1.py gui                (the window; needs PySide6)
+    14.1.1.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.1.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.1.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -349,7 +349,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.1.0.py queue play
+        YTMUSIC_TRACE=1 python 14.1.1.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -638,7 +638,7 @@ password; root-owned browsers only; faster start
     - FIX  Error messages no longer print control or text-direction
            characters raw (an --auth file named with U+202E could reorder
            what the terminal shows): they appear as \\uNNNN / \\xNN codes
-           (_safe_terminal_text). Found by stress_14_1_0.py check B6.
+           (_safe_terminal_text). Found by stress_14_1_1.py check B6.
     - FIX  A blank --outdir ("" or only spaces) is an error now; it used to
            mean the current folder. Found by stress check B10.
     - PERF ytmusicapi, yt-dlp and acoustid are imported only by the
@@ -646,6 +646,15 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.1.1 (over 14.1.0) — a type-check fix
+    - FIX  stress check A34 (mypy) failed with PySide6's real types:
+           queue_panel.py and logins_panel.py reused the loop variable
+           `widget` for a second loop holding wider widgets. The second
+           loop now uses `row_widget`. The window behaves exactly as before.
+    - CHG  14.1.0.py is now 14.1.1.py; tests/stress_14_1_0.py and
+           tests/test_14_1_0.py are now tests/stress_14_1_1.py and
+           tests/test_14_1_1.py.
 
 CHANGES IN 14.1.0 (over 14.0.1) — every option in the window; one sign-in for everything
     - NEW  Album lookups use your saved browser login. When YouTube Music
@@ -850,7 +859,7 @@ CHANGES IN 13.1.0 (over 13.0.0) — under git; checked libraries; smaller module
            ruff (mistakes such as names used but never defined, or
            imports defined twice) and mypy (every call passes the
            right kinds of values). The code passes both.
-           stress_14_1_0.py runs them when installed (pip install
+           stress_14_1_1.py runs them when installed (pip install
            ruff mypy), plus its own check that every call to the
            program's functions fits that function's parameters.
     - DOC  Every top-level function and method now says who calls
@@ -863,15 +872,15 @@ CHANGES IN 13.1.0 (over 13.0.0) — under git; checked libraries; smaller module
            file hash of every library in your .venv that the tool
            runs. pip install --require-hashes -r requirements.lock
            then refuses any file that differs. --check (offline)
-           and stress_14_1_0.py report when what is installed
+           and stress_14_1_1.py report when what is installed
            drifts from the lock; with --network the stress test
            also runs pip-audit when installed.
     - CHG  All tests are in one tests/ folder:
-           tests/stress_14_1_0.py, tests/test_14_1_0.py and the
+           tests/stress_14_1_1.py, tests/test_14_1_1.py and the
            adapter; the older suites in tests/legacy;
            test_cookies_129.py, replaced by test_cookies_1210.py,
            is kept in tests/legacy/retired and no longer run. Run
-           from the project folder: python tests/stress_14_1_0.py
+           from the project folder: python tests/stress_14_1_1.py
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,
@@ -1287,4 +1296,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.1.0"
+__version__ = "14.1.1"
