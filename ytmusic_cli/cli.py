@@ -1,6 +1,6 @@
 """ytmusic_cli/cli.py: the command line: argparse setup and main().
 
-main() is what 14.0.0.py calls. It parses the arguments, applies the
+main() is what 14.0.1.py calls. It parses the arguments, applies the
 login choice, runs the command from commands_*.py (or cookies_command.py for
 `cookies`), and prints errors cleanly.
 
@@ -680,7 +680,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
                     raise
                 print("Error: the window's code folder (ytmusic_gui) is missing. "
-                      "Keep it next to 14.0.0.py.", file=sys.stderr)
+                      "Keep it next to 14.0.1.py.", file=sys.stderr)
                 return 1
             return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
         # Logins, anonymous first: `download` opens --cookies or a "use once"

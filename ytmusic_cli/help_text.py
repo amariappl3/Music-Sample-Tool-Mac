@@ -21,7 +21,7 @@ from .constants import PROG
 # the parser and the topic list pick it up automatically.
 HELP_TOPICS = {
     "overview": """\
-YouTube Music CLI (version 14.0.0)
+YouTube Music CLI (version 14.0.1)
 
 Search YouTube Music, stream or download tracks, and keep a persistent
 play queue that survives restarts. Playback runs in a background mpv
@@ -36,12 +36,19 @@ INSTALL (one time)
         pip install pyacoustid        # optional: AcoustID tag checking
         sudo apt install mpv ffmpeg libchromaprint-tools
 
-THE WINDOW (14.0.0)
-    {prog} gui              search, play, the player and the queue in a window.
-                            Needs PySide6:  pip install PySide6-Essentials
+THE WINDOW (14.0.1)
+    {prog} gui              the window. Needs PySide6:  pip install PySide6-Essentials
                             (or, pinned: pip install --require-hashes -r requirements.lock)
-                            The commands below keep working as before; both use
-                            the same queue, player and logins.
+      Listen tab            search; play, add to the queue or download a result;
+                            the queue; the player bar below every tab
+      Downloads tab         download a song, album or playlist; watch the
+                            background downloader; answer its questions (the
+                            tab's title counts them)
+      Logins tab            `cookies status`; the default login; sign in with a
+                            browser; log out; `cookies keep`; browsers owned by
+                            you; the auth file for album lookups
+    The commands below keep working as before; the window and the commands
+    share the same queue, player, downloader and logins.
 
 QUICK START
     {prog} search "daft punk around the world"
@@ -984,7 +991,7 @@ WHERE THINGS ARE STORED
 def _print_help(topic: Optional[str] = None) -> None:
     """Print one help topic (default: overview).
 
-    "{prog}" in the text becomes how you run the program ("python 14.0.0.py")
+    "{prog}" in the text becomes how you run the program ("python 14.0.1.py")
     and "{prog_file}" just the file name. Called by: main().
     """
     key = topic or "overview"

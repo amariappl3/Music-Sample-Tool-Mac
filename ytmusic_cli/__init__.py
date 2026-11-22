@@ -1,15 +1,15 @@
 """
-14.0.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.0.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.0.0.py <command> ...      (same commands as 12.2.1)
-    python 14.0.0.py gui                (the window; needs PySide6)
-    14.0.0.py is only the starting point; all code is in this folder,
+    python 14.0.1.py <command> ...      (same commands as 12.2.1)
+    python 14.0.1.py gui                (the window; needs PySide6)
+    14.0.1.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.0.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.0.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -165,13 +165,17 @@ WHERE EACH COMMAND IS HANDLED
                                             _run_signin_browser(), _save_keyring_login()
     cookies logout       _cmd_cookies()     _cookies_logout() -> _delete_keyring_login()
                                             or _clear_all_logins()
+    cookies auth         _cmd_cookies()     _cookies_auth() -> _store_auth_file()
     (start of download)  main()             _prepare_login() -> _resolve_login()
-                                            (--cookies / "use once"; _offer_signin())
+                                            (--cookies / "use once"; nothing is asked)
     (play, queue play|sync, the window)
                          play_target() /    _stream_login() (a new mpv that
                          start_queue_with_  streams only), then after a sign-in
                          login()            error _login_after_sign_in_error()
-                                            -> _open_login()
+                                            -> _open_login() (a saved login), or
+                                            _offer_signin_after_error() (none saved)
+    (an album lookup)    _album_report()    resolve_album_report() signed out; after
+                                            hidden tracks, your auth file if you say yes
     (a download's sign-in error)
                          _download_one()    _ask_cookie_fallback(), _fallback_login();
                          _ask_waiting_      background: the "login" answer carries
@@ -343,7 +347,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.0.0.py queue play
+        YTMUSIC_TRACE=1 python 14.0.1.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -632,7 +636,7 @@ password; root-owned browsers only; faster start
     - FIX  Error messages no longer print control or text-direction
            characters raw (an --auth file named with U+202E could reorder
            what the terminal shows): they appear as \\uNNNN / \\xNN codes
-           (_safe_terminal_text). Found by stress_13_0_0.py check B6.
+           (_safe_terminal_text). Found by stress_14_0_1.py check B6.
     - FIX  A blank --outdir ("" or only spaces) is an error now; it used to
            mean the current folder. Found by stress check B10.
     - PERF ytmusicapi, yt-dlp and acoustid are imported only by the
@@ -640,6 +644,48 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.0.1 (over 14.0.0) — downloads and logins in the window
+    - NEW  The window has three tabs. Listen: search and the queue as
+           before, plus a Download button for a result. Downloads: queue
+           a song, album or playlist with the background downloader, watch
+           it, answer its waiting questions (once, or for every question
+           with the same problem), stop it. Logins: what `cookies status`
+           shows; choose the default login; sign in with a browser; log
+           out one login or all; `cookies keep` and its test; browsers
+           owned by you; the auth file for album lookups. A browser
+           sign-in runs on its own thread, so searching keeps working.
+    - SEC  Anonymous first, fully: with no saved login, nothing is asked
+           when a command starts. "Sign in now?" is asked only after
+           YouTube refuses a stream with a sign-in error (in a terminal or
+           the window; never with --json or --yes); answer [3] to turn it
+           off. Downloads offer the Firefox login then, as before.
+    - NEW  `cookies auth FILE|none`: a ytmusicapi auth file (browser.json)
+           for album lookups. Albums are looked up signed out; only when
+           YouTube Music marks tracks of an album unavailable to that
+           lookup are you asked whether to look it up again signed in, and
+           the signed-in result is kept only if it finds more tracks (then
+           the gaps are searched signed in too). Meant for albums like "4
+           Your Eyez Only", where 9 of 10 tracks were hidden from a
+           signed-out lookup.
+    - CHG  download.py (1,291 lines) and background.py (1,293) were split:
+           tagging.py, login_errors.py and downloader_client.py. Code
+           moved, not changed; both are now well under the 1,300-line
+           limit (773 and 1,060 lines).
+    - CHG  The sign-in and `cookies` code shows its messages and menus
+           through get_ui() (say, the new pick() menu, can_show_menus()),
+           so the window can run it; the terminal shows the same text.
+           `download` and `download --status` share their steps with the
+           window (_collect_download, _send_download, _send_answer,
+           _status_lines, ...); their output is unchanged.
+    - CHG  14.0.0.py is now 14.0.1.py; tests/stress_13_0_0.py and
+           tests/test_13_0_0.py are now tests/stress_14_0_1.py and
+           tests/test_14_0_1.py.
+    - TEST H15 (--network) asks yt-dlp, with its default clients and no
+           login, about 3 age-restricted videos (CANARY_URLS); one
+           recognised sign-in error passes. test_14_logins.py sections
+           9-11, test_14_core.py sections 8-9 and test_14_gui.py sections
+           7-8 cover the new behaviour and the two tabs.
 
 CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
     - NEW  `gui`: a window for search, play, the player and the queue
@@ -762,7 +808,7 @@ CHANGES IN 13.1.0 (over 13.0.0) — under git; checked libraries; smaller module
            ruff (mistakes such as names used but never defined, or
            imports defined twice) and mypy (every call passes the
            right kinds of values). The code passes both.
-           stress_13_0_0.py runs them when installed (pip install
+           stress_14_0_1.py runs them when installed (pip install
            ruff mypy), plus its own check that every call to the
            program's functions fits that function's parameters.
     - DOC  Every top-level function and method now says who calls
@@ -775,15 +821,15 @@ CHANGES IN 13.1.0 (over 13.0.0) — under git; checked libraries; smaller module
            file hash of every library in your .venv that the tool
            runs. pip install --require-hashes -r requirements.lock
            then refuses any file that differs. --check (offline)
-           and stress_13_0_0.py report when what is installed
+           and stress_14_0_1.py report when what is installed
            drifts from the lock; with --network the stress test
            also runs pip-audit when installed.
     - CHG  All tests are in one tests/ folder:
-           tests/stress_13_0_0.py, tests/test_13_0_0.py and the
+           tests/stress_14_0_1.py, tests/test_14_0_1.py and the
            adapter; the older suites in tests/legacy;
            test_cookies_129.py, replaced by test_cookies_1210.py,
            is kept in tests/legacy/retired and no longer run. Run
-           from the project folder: python tests/stress_13_0_0.py
+           from the project folder: python tests/stress_14_0_1.py
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,
@@ -1199,4 +1245,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.0.0"
+__version__ = "14.0.1"
