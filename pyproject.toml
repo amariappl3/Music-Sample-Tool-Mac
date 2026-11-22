@@ -14,6 +14,6 @@ select = ["E9", "F"]
 [tool.mypy]
 # Checks that every call passes the right kinds of values. Libraries without
 # type information (yt-dlp, ytmusicapi) are not checked themselves.
-files = ["ytmusic_cli", "13.0.0.py", "tools"]
+files = ["ytmusic_cli", "13.1.0.py", "tools"]
 ignore_missing_imports = true
 follow_imports = "silent"

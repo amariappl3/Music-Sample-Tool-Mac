@@ -1,6 +1,6 @@
 """ytmusic_cli/cli.py: the command line: argparse setup and main().
 
-main() is what 13.0.0.py calls. It parses the arguments, applies the
+main() is what 13.1.0.py calls. It parses the arguments, applies the
 login choice, runs the command from commands_*.py (or cookies_command.py for
 `cookies`), and prints errors cleanly.
 

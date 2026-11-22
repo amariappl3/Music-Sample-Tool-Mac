@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""stress_13_0_0.py — one program that stress-tests everything in 13.0.0.
+"""stress_13_0_0.py — one program that stress-tests everything in 13.1.0.
 
 RUN (as your normal account, in the venv you use for the tool):
     python tests/stress_13_0_0.py                 everything offline (about 3-5 minutes)
@@ -11,7 +11,7 @@ RUN (as your normal account, in the venv you use for the tool):
     python tests/stress_13_0_0.py --only C,D      just some sections (letters below)
     python tests/stress_13_0_0.py --log out.txt   also save the full report and every
                                             old suite's raw output to a file
-Run it from the project folder (YTMusicToolFiles). It finds 13.0.0 by
+Run it from the project folder (YTMusicToolFiles). It finds 13.1.0 by
 itself: one folder up from this file (tests/), or this file's own folder.
 Your old suites are in tests/legacy (or pass --legacy DIR); the adapter,
 compat_single_module.py, is next to this file. tests/legacy/retired holds
@@ -21,7 +21,7 @@ SAFE TO RUN
     Everything happens in throw-away folders (HOME, runtime folder, music
     library), so your real settings, saved logins, keyring, queue, library
     and your own gpg-agent are never touched. One short-lived folder,
-    .t13-XXXX, is made inside 13.0.0/ for the checks that need a folder of
+    .t13-XXXX, is made inside 13.1.0/ for the checks that need a folder of
     yours outside /tmp. All are deleted at the end. No network is used
     unless you pass --network.
 
@@ -40,7 +40,7 @@ SECTIONS (each result line starts with its letter and number)
     F  Browser check: ownership rules, every program in /usr/bin, long
        symlink chains, the browser start environment
     G  mpv's private folders and sockets, many at once
-    H  13.0.0.py refusing code another account could change; libraries
+    H  13.1.0.py refusing code another account could change; libraries
        checked before loading; installed libraries match requirements.lock
     I  Background downloader: start/stop cycles, many status calls at once
     J  Speed: start-up time per command (and against 12.2.1 if found), and
@@ -81,8 +81,8 @@ import time
 from pathlib import Path
 
 # ---------------------------------------------------------------- options
-ap = argparse.ArgumentParser(description="Stress test for 13.0.0 (see the top of this file).")
-ap.add_argument("project", nargs="?", help="folder holding 13.0.0.py and ytmusic_cli/ "
+ap = argparse.ArgumentParser(description="Stress test for 13.1.0 (see the top of this file).")
+ap.add_argument("project", nargs="?", help="folder holding 13.1.0.py and ytmusic_cli/ "
                 "(default: one folder up from this file)")
 ap.add_argument("--quick", action="store_true", help="fewer repetitions")
 ap.add_argument("--real", action="store_true", help="also run the old real-environment check")
@@ -98,20 +98,20 @@ _HERE = Path(__file__).resolve().parent
 
 
 def _holds_13(folder: Path) -> bool:
-    """True if `folder` has 13.0.0.py and the ytmusic_cli folder."""
-    return (folder / "13.0.0.py").is_file() and (folder / "ytmusic_cli").is_dir()
+    """True if `folder` has 13.1.0.py and the ytmusic_cli folder."""
+    return (folder / "13.1.0.py").is_file() and (folder / "ytmusic_cli").is_dir()
 
 
-# 13.0.0 is the folder given, else this file's own folder, else the one above it.
+# 13.1.0 is the folder given, else this file's own folder, else the one above it.
 PROJECT = (Path(OPT.project).resolve() if OPT.project
            else next((f for f in (_HERE, _HERE.parent) if _holds_13(f)), _HERE))
-ENTRY = PROJECT / "13.0.0.py"
+ENTRY = PROJECT / "13.1.0.py"
 # The adapter for the old suites: next to this file, or in any tests* folder of the project.
 ADAPTER = next((p for p in [_HERE / "compat_single_module.py",
                             *sorted(PROJECT.glob("tests*/compat_single_module.py"))] if p.is_file()),
                PROJECT / "tests" / "compat_single_module.py")
 if not _holds_13(PROJECT):
-    sys.exit(f"{PROJECT} does not hold 13.0.0.py and ytmusic_cli/.\n"
+    sys.exit(f"{PROJECT} does not hold 13.1.0.py and ytmusic_cli/.\n"
              "Pass the folder that does, e.g.:  python tests/stress_13_0_0.py ~/path/to/folder")
 if os.getuid() == 0:
     sys.exit("Run this as your normal account, not root: the ownership checks need it.")
@@ -222,7 +222,7 @@ sys.path.insert(0, str(PROJECT))
 
 
 def cli(*args: str, timeout: float = 60, cwd: Path = WORK, env: dict | None = None):
-    """Run 13.0.0.py in the throw-away HOME. Returns (exit code, stdout+stderr, seconds)."""
+    """Run 13.1.0.py in the throw-away HOME. Returns (exit code, stdout+stderr, seconds)."""
     start = time.monotonic()
     try:
         done = subprocess.run([sys.executable, str(ENTRY), "--no-tracker", *args], capture_output=True,
@@ -254,7 +254,7 @@ def bind_socket(path: Path) -> socket.socket:
 
 
 class _Joined:
-    """The login modules seen as one (they were one file, logins.py, before 13.0.0's split).
+    """The login modules seen as one (they were one file, logins.py, before 13.1.0's split).
 
     Reading a name finds it in whichever module defines it. Replacing a name
     (as the tests do with the fake keyring) replaces it in every module that
@@ -388,7 +388,7 @@ OLD_PROGRAM = next((p for p in (PROJECT / "12.2.1.py", PROJECT.parent / "12.2.1.
 # ====================================================================== S
 try:
     if section("S", "Setup"):
-        out(f"  13.0.0 at   {PROJECT}")
+        out(f"  13.1.0 at   {PROJECT}")
         out(f"  Python      {sys.version.split()[0]} ({sys.executable})")
         out(f"  Mode        {'quick' if OPT.quick else 'full'}{', real' if OPT.real else ''}"
             f"{', network' if OPT.network else ''}; seed {OPT.seed}")
@@ -409,7 +409,7 @@ try:
     # ====================================================================== A
     if section("A", "Code integrity"):
         code, text, secs = cli("--version")
-        check("13.0.0.py starts and reports 13.0.0", code == 0 and "13.0.0" in text, text.strip()[:200], secs)
+        check("13.1.0.py starts and reports 13.1.0", code == 0 and "13.1.0" in text, text.strip()[:200], secs)
         for name in MODULES:
             start = time.monotonic()
             done = subprocess.run([sys.executable, "-c", f"import ytmusic_cli.{name}"], cwd=PROJECT,
@@ -446,7 +446,7 @@ try:
         check("no shell=True, eval() or exec()", not risky, ", ".join(risky[:8]))
         check("no bare `except:`", not silent, ", ".join(silent[:8]))
         import ytmusic_cli
-        check("ytmusic_cli.__version__ is 13.0.0", ytmusic_cli.__version__ == "13.0.0", ytmusic_cli.__version__)
+        check("ytmusic_cli.__version__ is 13.1.0", ytmusic_cli.__version__ == "13.1.0", ytmusic_cli.__version__)
         start = time.monotonic()
         problems, calls = call_problems(PROJECT)
         check(f"every call to the program's own functions fits its parameters ({calls} calls)", not problems,
@@ -1060,20 +1060,20 @@ try:
         shutil.rmtree(shared, ignore_errors=True)
 
     # ====================================================================== H
-    if section("H", "13.0.0.py protects its code"):
+    if section("H", "13.1.0.py protects its code"):
         copy = SCRATCH / "copy"
         shutil.copytree(PROJECT / "ytmusic_cli", copy / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy2(ENTRY, copy / "13.0.0.py")
+        shutil.copy2(ENTRY, copy / "13.1.0.py")
 
         def start_copy():
-            """Run the copied 13.0.0.py --version."""
+            """Run the copied 13.1.0.py --version."""
             env = dict(os.environ)
             env.pop("PYTHONDONTWRITEBYTECODE", None)
-            done = subprocess.run([sys.executable, str(copy / "13.0.0.py"), "--version"],
+            done = subprocess.run([sys.executable, str(copy / "13.1.0.py"), "--version"],
                                   capture_output=True, text=True, timeout=60, env=env)
             return done.returncode, done.stdout + done.stderr
         code, text = start_copy()
-        check("starts normally (and builds its __pycache__)", code == 0 and "13.0.0" in text, text.strip())
+        check("starts normally (and builds its __pycache__)", code == 0 and "13.1.0" in text, text.strip())
         pkg = copy / "ytmusic_cli"
         pkg_mode = pkg.stat().st_mode
         cases = [("a module others can write", lambda: (pkg / "signin.py").chmod(0o646),
@@ -1105,8 +1105,8 @@ try:
         env_libs.pop("PYTHONDONTWRITEBYTECODE", None)
 
         def start_with_libs():
-            """Run the copied 13.0.0.py with the test library folder on Python's path."""
-            done = subprocess.run([sys.executable, str(copy / "13.0.0.py"), "--version"], capture_output=True,
+            """Run the copied 13.1.0.py with the test library folder on Python's path."""
+            done = subprocess.run([sys.executable, str(copy / "13.1.0.py"), "--version"], capture_output=True,
                                   text=True, timeout=60, env=env_libs)
             return done.returncode, done.stdout + done.stderr
         code, text = start_with_libs()
@@ -1164,7 +1164,7 @@ try:
         __main__.__file__ = str(ENTRY)
 
         def downloader_pids():
-            """PIDs of downloader processes started from this 13.0.0.py."""
+            """PIDs of downloader processes started from this 13.1.0.py."""
             done = subprocess.run(["pgrep", "-f", f"{ENTRY} _downloader"], capture_output=True, text=True)
             return done.stdout.split()
         if not TOOLS["pgrep"]:
@@ -1180,7 +1180,7 @@ try:
                     if "running" in text:
                         break
                     time.sleep(0.3)
-                check(f"cycle {cycle}: starts from 13.0.0.py and reports 'running'", "running" in text,
+                check(f"cycle {cycle}: starts from 13.1.0.py and reports 'running'", "running" in text,
                       text.strip()[:200], time.monotonic() - start)
                 if cycle == 1:
                     results_box: list = []
@@ -1237,12 +1237,12 @@ try:
             return statistics.median(times) * 1000
         for args in commands:
             new = median_ms(ENTRY, args)
-            text = f"{' '.join(args):<18} 13.0.0 {new:5.0f} ms"
+            text = f"{' '.join(args):<18} 13.1.0 {new:5.0f} ms"
             if OLD_PROGRAM:
                 old = median_ms(OLD_PROGRAM, args)
                 text += f"   12.2.1 {old:5.0f} ms   ({100 * (1 - new / old):+.0f}% faster)"
             result("PASS" if new < 400 else "WARN", text,
-                   "" if new < 400 else "over 400 ms: check `python -X importtime 13.0.0.py ...`")
+                   "" if new < 400 else "over 400 ms: check `python -X importtime 13.1.0.py ...`")
         done = subprocess.run([sys.executable, "-X", "importtime", str(ENTRY), "cookies", "status"],
                               capture_output=True, text=True, cwd=WORK, env=env_cache)
         heavy = [m for m in ("ytmusicapi", "yt_dlp", "acoustid") if re.search(rf"\|\s+{m}$", done.stderr, re.M)]
@@ -1254,8 +1254,8 @@ try:
               f"loaded: {sorted(not_needed)}")
         check("`cookies status` does not load logging (only parallel downloads need it)",
               not re.search(r"\|\s+logging$", done.stderr, re.M),
-              "something imported logging; run: python -X importtime 13.0.0.py cookies status")
-        probe = ("import sys; sys.argv = ['13.0.0.py', 'cookies', 'status']; sys.path.insert(0, %r); "
+              "something imported logging; run: python -X importtime 13.1.0.py cookies status")
+        probe = ("import sys; sys.argv = ['13.1.0.py', 'cookies', 'status']; sys.path.insert(0, %r); "
                  "from ytmusic_cli.cli import main; main(['cookies', 'status']); "
                  "print('TRACKER-LOADED' if 'yt_tracker' in sys.modules else 'TRACKER-NOT-LOADED')" % str(PROJECT))
         done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=WORK, env=env_cache)
@@ -1293,7 +1293,7 @@ try:
         result("PASS" if share >= 90 else "WARN", f"{share:.1f}% of functions say who calls them ('Called by' / 'Used by')",
                "aim for 90% or more" if share < 90 else "")
         map_text = (PROJECT / "ytmusic_cli" / "__init__.py").read_text(encoding="utf-8")
-        unmapped = [n for n in sizes if n not in ("__init__.py", "13.0.0.py") and n not in map_text]
+        unmapped = [n for n in sizes if n not in ("__init__.py", "13.1.0.py") and n not in map_text]
         check("the module map in ytmusic_cli/__init__.py lists every module", not unmapped, ", ".join(unmapped))
 
     # ====================================================================== L
@@ -1302,13 +1302,13 @@ try:
             result("SKIP", "old suites not found", "they belong in tests/legacy (or pass --legacy DIR)")
         elif not ADAPTER.is_file():
             result("SKIP", "compat_single_module.py not found",
-                   "put it next to this file or in a tests folder inside the 13.0.0 folder")
+                   "put it next to this file or in a tests folder inside the 13.1.0 folder")
         else:
             patch_runner = ("import os,re,sys; f=sys.argv[1]; s=open(f).read(); "
                             "s2=re.sub(r'Path\\(__file__\\)\\.resolve\\(\\)\\.parent / \"12\\.1\\.\\d+\\.py\"', "
                             "'os.environ[\"YTM_PROGRAM\"]', s); assert s2 != s, 'program line not found'; "
                             "sys.argv=[f]; exec(compile(s2, f, 'exec'), {'__name__': '__main__', '__file__': f})")
-            OBSOLETE = {"A1 --version prints 12.1.10": "13.0.0 prints 13.0.0"}
+            OBSOLETE = {"A1 --version prints 12.1.10": "13.1.0 prints 13.1.0"}
             # Crashes that only happen because a suite calls an older version's API.
             OBSOLETE_CRASH = {
                 "test_cookies_129.py": (

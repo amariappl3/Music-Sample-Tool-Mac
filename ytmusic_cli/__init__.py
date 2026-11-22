@@ -1,14 +1,14 @@
 """
-13.0.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+13.1.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 13.0.0.py <command> ...      (same commands as 12.2.1)
-    13.0.0.py is only the starting point; all code is in this folder,
+    python 13.1.0.py <command> ...      (same commands as 12.2.1)
+    13.1.0.py is only the starting point; all code is in this folder,
     ytmusic_cli/. Keep the two together.
 
-MODULE MAP (13.0.0)
+MODULE MAP (13.1.0)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -323,7 +323,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 13.0.0.py queue play
+        YTMUSIC_TRACE=1 python 13.1.0.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -619,6 +619,13 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 13.1.0 (over 13.0.0) — under git; checked libraries; smaller modules
+    - NEW  The project folder is a git repository. Each change below is
+           its own commit, so `git log` lists them and `git show <id>`
+           shows one. 13.0.0 as it was is tagged before-improvements.
+    - CHG  The program file is 13.1.0.py (was 13.0.0.py). Commands and
+           options are unchanged; only the name you run differs.
     - FIX  Errors that cleanup code ignores on purpose (mpv
            already gone, a closed connection, a closed output
            pipe) now leave a trace line with YTMUSIC_TRACE=1
@@ -631,7 +638,7 @@ password; root-owned browsers only; faster start
            it and of the libraries it runs (requests, urllib3,
            websockets, ...) must be owned by you or root and not
            writable by another account, else a clean 'Refusing to
-           load' error. 13.0.0.py also checks your library folders
+           load' error. 13.1.0.py also checks your library folders
            and their .pth files at start, since Python runs .pth
            files. Commands that never load yt-dlp do not pay for
            checking its files.
@@ -1099,4 +1106,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "13.0.0"
+__version__ = "13.1.0"

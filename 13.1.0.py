@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""13.0.0.py — starts the YouTube Music CLI.
+"""13.1.0.py — starts the YouTube Music CLI.
 
 Run it the same way as before:
-    python 13.0.0.py <command> ...        (python 13.0.0.py --help)
+    python 13.1.0.py <command> ...        (python 13.1.0.py --help)
 
 All of the program is in the ytmusic_cli folder next to this file. Keep the
 two together. To read the code, start at ytmusic_cli/__init__.py (the module
@@ -119,7 +119,7 @@ def _check_package() -> None:
     me = os.getuid()
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 13.0.0.py.")
+                 "Keep the ytmusic_cli folder next to 13.1.0.py.")
     targets = [_PACKAGE]
     try:
         targets += sorted(_PACKAGE.glob("*.py"))
@@ -134,7 +134,7 @@ def _check_package() -> None:
         sys.exit(f"Refusing to start: cannot check {_PACKAGE}: {exc.strerror or exc}")
     if len(targets) < 2:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 13.0.0 download.")
+                 "Copy the whole ytmusic_cli folder from the 13.1.0 download.")
 
 
 if __name__ == "__main__":
