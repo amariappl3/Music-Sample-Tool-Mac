@@ -292,6 +292,50 @@ def checker_command(tool: str) -> list[str] | None:
     return [found] if found else None
 
 
+# Packages that make up the .venv itself rather than libraries the tool runs.
+# They are not in requirements.lock; the fix is to upgrade them in place.
+_VENV_TOOLS = {"pip", "setuptools", "wheel"}
+
+
+def audit_summary(stdout: str, stderr: str) -> str:
+    """Turn pip-audit's JSON report into one short line per flagged package, plus the fix.
+
+    Example: "pip 25.1.1: 12 known (fixed in 26.2.0) -- fix: python -m pip
+    install --upgrade pip". The fix depends on what is flagged: the venv's
+    own tools (pip, setuptools, wheel) are just upgraded; a locked library
+    is upgraded and then re-locked, so H13 stays in step. If the report
+    cannot be read (an old pip-audit, or an error), the end of the raw
+    output is shown instead, so nothing is hidden.
+    Called by: section H (H14).
+    """
+    try:
+        report = json.loads(stdout)
+        deps = report["dependencies"] if isinstance(report, dict) else report
+        flagged = [d for d in deps if d.get("vulns")]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return (stdout + "\n" + stderr).strip()[-400:]
+    if not flagged:
+        return (stderr.strip() or "pip-audit failed without naming a package")[-400:]
+
+    def version_key(text: str) -> tuple[int, ...]:
+        """'26.1.2' -> (26, 1, 2); letters are ignored, so '26.0rc1' sorts as 26.0.1."""
+        return tuple(int(part) for part in re.findall(r"\d+", text))
+
+    parts = []
+    for dep in flagged:
+        ids = {v.get("id") for v in dep["vulns"]}
+        fixes = [f for v in dep["vulns"] for f in v.get("fix_versions") or []]
+        fixed_in = f"fixed in {max(fixes, key=version_key)}" if fixes else "no fixed version yet"
+        parts.append(f"{dep.get('name')} {dep.get('version')}: {len(ids)} known ({fixed_in})")
+    names = sorted(str(d.get("name", "")).lower() for d in flagged)
+    if set(names) <= _VENV_TOOLS:
+        fix = "python -m pip install --upgrade " + " ".join(names)
+    else:
+        fix = ("python -m pip install --upgrade " + " ".join(names)
+               + "  then  python tools/lock_dependencies.py")
+    return "; ".join(parts) + " -- fix: " + fix
+
+
 def call_problems(project: Path) -> tuple[list[str], int]:
     """Check every call to the program's own functions against that function's parameters.
 
@@ -1157,10 +1201,10 @@ try:
             result("SKIP", "pip-audit is not installed", "install it with:  pip install pip-audit")
         else:
             start = time.monotonic()
-            done = subprocess.run([*auditor, "--progress-spinner", "off"], capture_output=True, text=True,
-                                  timeout=900, cwd=PROJECT, env=REAL_ENV)
+            done = subprocess.run([*auditor, "--progress-spinner", "off", "--format", "json"],
+                                  capture_output=True, text=True, timeout=900, cwd=PROJECT, env=REAL_ENV)
             check("pip-audit: no known vulnerabilities in the installed libraries", done.returncode == 0,
-                  (done.stdout + done.stderr).strip()[-400:], time.monotonic() - start)
+                  audit_summary(done.stdout, done.stderr), time.monotonic() - start)
 
     # ====================================================================== I
     if section("I", "Background downloader"):

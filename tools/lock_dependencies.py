@@ -7,6 +7,7 @@ RUN (in the venv you use for the tool, from the project folder):
     python tools/lock_dependencies.py --check      offline: does what is installed
                                                    still match requirements.lock?
 Then install exactly what was locked, on this or another computer, with:
+    python -m pip install --upgrade pip     (a new .venv's pip is often outdated)
     pip install --require-hashes -r requirements.lock
 pip then refuses any package file whose hash differs, so a tampered or
 silently replaced version cannot be installed.

@@ -645,6 +645,12 @@ CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
     - SEC  Warnings about an old yt-dlp, a vulnerable mpv and an ignored
            MPV_YTDL_COOKIES reach the window too (through get_ui()).
     - NEW  MpvSession.media_title(), progress() and back(), for the window.
+    - SEC  A new .venv comes with whatever pip Python shipped, which can
+           have known holes (pip-audit found 12 in pip 25.1.1). Upgrade it
+           first: python -m pip install --upgrade pip (the setup script,
+           requirements.in and the help's INSTALL now say so). With
+           --network, stress H14 names this fix when pip is the only
+           package flagged.
     - TEST tests/test_14_core.py (27 checks) and tests/test_14_gui.py
            (37 checks, needs PySide6; runs without a screen); stress
            section U runs both and checks the window's start-up rules.

@@ -2,6 +2,7 @@
 # found by tools/lock_dependencies.py, which writes requirements.lock with
 # the exact version and file hash of each one.
 #
+#   In a new .venv, first update pip:  python -m pip install --upgrade pip
 #   Install exactly what was locked:   pip install --require-hashes -r requirements.lock
 #   After upgrading something:         python tools/lock_dependencies.py
 ytmusicapi

@@ -30,6 +30,8 @@ process that later commands (skip, pause, queue ...) talk to.
 INSTALL (one time)
     Needs Python 3.9+ on Linux (macOS works too, without orphan cleanup).
 
+        python -m pip install --upgrade pip   # first, in a new .venv: its
+                                              # own pip is often outdated
         pip install ytmusicapi yt-dlp
         pip install pyacoustid        # optional: AcoustID tag checking
         sudo apt install mpv ffmpeg libchromaprint-tools
