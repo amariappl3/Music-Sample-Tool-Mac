@@ -57,7 +57,7 @@ def _postprocessor_classes() -> tuple[Any, Any]:
     if yt_dlp is None:
         return None, None
 
-    class _SanitizeTitlePP(yt_dlp.postprocessor.PostProcessor):
+    class _SanitizeTitlePP(yt_dlp.postprocessor.PostProcessor):  # type: ignore[name-defined]  # yt-dlp is loaded at run time
         """yt-dlp plugin step: make the title safe for a file name."""
         _LOOKALIKES = {
             "\uFF0A": "*", "\uFF1A": ":", "\uFF1F": "?",
@@ -74,7 +74,7 @@ def _postprocessor_classes() -> tuple[Any, Any]:
             return [], information
 
 
-    class _LiteralMetadataPP(yt_dlp.postprocessor.PostProcessor):
+    class _LiteralMetadataPP(yt_dlp.postprocessor.PostProcessor):  # type: ignore[name-defined]  # yt-dlp is loaded at run time
         """yt-dlp plugin step: force our own artist/album/title/track tags."""
         def __init__(self, downloader, values):
             """Remember the tag values to write (`values`: tag name -> text)."""

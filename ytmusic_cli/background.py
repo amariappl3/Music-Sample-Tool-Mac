@@ -1035,10 +1035,9 @@ class DownloaderSession:
                 "ok": True,
                 "threads": [
                     {"thread": index + 1,
-                     "running": (_clamp_text(self.running[index][1].title, 120)
-                                 if self.running[index] is not None else None),
+                     "running": _clamp_text(entry[1].title, 120) if entry is not None else None,
                      "waiting": len(self.queues[index])}
-                    for index in range(_DL_NORMAL_THREADS)],
+                    for index, entry in enumerate(self.running[:_DL_NORMAL_THREADS])],
                 "held": len(self.held),
                 "jobs": [{"id": b.id, "kind": b.kind, "state": b.state, "done": b.done,
                           "total": b.total,

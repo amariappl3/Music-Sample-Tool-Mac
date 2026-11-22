@@ -658,6 +658,13 @@ password; root-owned browsers only; faster start
            program starts, and not at all with --no-tracker. It
            imports logging and json, which cost every other
            command a few milliseconds.
+    - NEW  pyproject.toml holds settings for two code checkers,
+           ruff (mistakes such as names used but never defined, or
+           imports defined twice) and mypy (every call passes the
+           right kinds of values). The code passes both.
+           stress_13_0_0.py runs them when installed (pip install
+           ruff mypy), plus its own check that every call to the
+           program's functions fits that function's parameters.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,

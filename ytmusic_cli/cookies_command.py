@@ -318,7 +318,7 @@ def _keep_self_test() -> int:
                       plain, password, home=test_home)
         if check("1. encrypt a test text", sealed.returncode == 0 and bool(sealed.stdout)):
             salt = _saved_login_salt(sealed.stdout, home=test_home)
-            if check("2. read its salt", salt is not None):
+            if check("2. read its salt", salt is not None) and salt is not None:
                 check("3. nothing held yet: decrypt fails",
                       _gpg_cached_decrypt(sealed.stdout, home=test_home) is None)
                 check("4. hand the password to gpg-agent",
