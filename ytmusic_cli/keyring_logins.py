@@ -79,6 +79,11 @@ _GPG_AGENT_CONF = (
 ).encode("ascii")
 _GPG_SALT_RE = re.compile(rb"\bsalt ([0-9A-Fa-f]{16})\b")   # in `gpg --list-packets` output
 _UNLOCKED_COPIES: list[Path] = []    # opened-login files this command must delete
+# Each process that holds opened logins lists them in .owner-<pid>.list in the
+# same folder (14.1.0), so the copies of a process that crashed (no atexit)
+# can be deleted later by _sweep_dead_owners().
+_OWNER_LIST_RE = re.compile(r"^\.owner-(\d{1,10})\.list$")
+_OPENED_NAME_RE = re.compile(r"^use-[0-9a-f]{16}\.txt$")
 
 
 def _unlocked_dir() -> Path:
@@ -108,6 +113,75 @@ def _track_unlocked(path: Path) -> None:
     if not _UNLOCKED_COPIES:
         atexit.register(_delete_unlocked_copies)
     _UNLOCKED_COPIES.append(path)
+    _write_owner_list()
+
+
+def _write_owner_list() -> None:
+    """Write (or, with nothing open, remove) this process's .owner-<pid>.list of opened logins.
+
+    Only file names are written, never contents. A failure is traced and
+    ignored: the list only helps clean up after a crash.
+    Called by: _track_unlocked(), _delete_unlocked_copies(), _delete_unlocked_copy(),
+    _hand_over_unlocked().
+    """
+    try:
+        folder = _unlocked_dir()
+    except YTMusicWrapperError:
+        return
+    owner = folder / f".owner-{os.getpid()}.list"
+    names = [p.name for p in _UNLOCKED_COPIES if p.parent == folder and _OPENED_NAME_RE.match(p.name)]
+    try:
+        if names:
+            _atomic_write_private(owner, ("\n".join(names) + "\n").encode("ascii"))
+        else:
+            owner.unlink(missing_ok=True)
+    except (OSError, YTMusicWrapperError) as exc:
+        _trace("_write_owner_list", f"could not update the list of opened logins: {type(exc).__name__}")
+
+
+def _sweep_dead_owners() -> int:
+    """Delete the opened logins of processes that ended without cleaning up (a crash). Returns how many.
+
+    For each .owner-<pid>.list whose process is gone, the files it names
+    are deleted, but only real files with an opened-login name (use-*.txt)
+    that you own; then the list itself. A process that is still running
+    (or belongs to another account) is left alone.
+    Called by: services.startup() (when the window opens).
+    """
+    try:
+        folder = _unlocked_dir()
+    except YTMusicWrapperError:
+        return 0
+    removed = 0
+    for owner in folder.iterdir():
+        match = _OWNER_LIST_RE.match(owner.name)
+        if not match or int(match.group(1)) == os.getpid():
+            continue
+        try:
+            os.kill(int(match.group(1)), 0)
+            continue                          # still running
+        except ProcessLookupError:
+            pass                              # gone: clean up after it
+        except (PermissionError, OverflowError):
+            continue                          # someone else's, or not a real process id
+        try:
+            names = owner.read_text(encoding="ascii", errors="replace").split()
+        except OSError:
+            names = []
+        for name in names:
+            target = folder / name
+            if not _OPENED_NAME_RE.match(name):
+                continue
+            with contextlib.suppress(OSError):
+                st = target.lstat()
+                if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid():
+                    target.unlink()
+                    removed += 1
+        with contextlib.suppress(OSError):
+            owner.unlink()
+    if removed:
+        _trace("_sweep_dead_owners", f"deleted {removed} opened login(s) left by a process that ended")
+    return removed
 
 
 def _write_unlocked(data: bytes) -> Path:
@@ -132,6 +206,7 @@ def _delete_unlocked_copies() -> None:
     while _UNLOCKED_COPIES:
         with contextlib.suppress(OSError):
             _UNLOCKED_COPIES.pop().unlink()
+    _write_owner_list()
 
 
 def _delete_unlocked_copy(text: str) -> None:
@@ -144,6 +219,7 @@ def _delete_unlocked_copy(text: str) -> None:
             _UNLOCKED_COPIES.remove(path)
             with contextlib.suppress(OSError):
                 path.unlink()
+    _write_owner_list()
 
 
 def _hand_over_unlocked(text: Optional[str]) -> None:
@@ -154,6 +230,7 @@ def _hand_over_unlocked(text: Optional[str]) -> None:
     for path in list(_UNLOCKED_COPIES):
         if str(path) == text:
             _UNLOCKED_COPIES.remove(path)
+    _write_owner_list()
 
 
 def _is_unlocked_copy(text: Optional[str]) -> bool:

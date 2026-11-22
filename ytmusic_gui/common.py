@@ -4,16 +4,22 @@ plain_label()  a QLabel that never reads its text as HTML
 format_time()  seconds -> "3:07" (or "1:02:03")
 ask_yes_no()   a yes/no question in a dialog, with plain text
 ask_choice()   pick one item from a list in a dialog, optionally with a checkbox
+clean()        what was typed or pasted: control characters removed, cut to a limit
+text_box()     a one-line text box with a length limit (pasted text is limited too)
+OptionsSection a "More options" button that shows or hides a group of options
+LoginBox       pick the login for one action (like --cookies): anonymous first by default
+number_box()   a whole-number box with a range (like --limit, --index)
 """
 
 from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QMessageBox,
-    QSizePolicy, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
+    QLineEdit, QListWidget, QMessageBox, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
+from ytmusic_cli.constants import _MAX_INPUT
 from ytmusic_cli.hardening import _clamp_text
 
 
@@ -104,3 +110,105 @@ def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
     if not accepted or row < 0:
         return None
     return row, ticked
+
+
+def clean(text: str, limit: int = _MAX_INPUT) -> str:
+    """What was typed or pasted, safe to use: control and invisible characters removed, cut to `limit`.
+
+    A paste can carry characters a text box does not show (escape codes,
+    text-direction marks, line breaks). The core checks its input again;
+    this keeps such characters out of what the window sends and shows.
+    Called by: every panel, before it uses what was typed.
+    """
+    return _clamp_text(text, limit).strip()
+
+
+def text_box(placeholder: str = "", limit: int = _MAX_INPUT) -> QLineEdit:
+    """A one-line text box that takes at most `limit` characters, typed or pasted.
+
+    Called by: the panels, for every text they ask for.
+    """
+    box = QLineEdit()
+    box.setMaxLength(limit)
+    box.setPlaceholderText(placeholder)
+    return box
+
+
+def number_box(low: int, high: int, value: int) -> QSpinBox:
+    """A whole-number box from `low` to `high`, starting at `value` (like --limit or --index).
+
+    Called by: the panels' option groups.
+    """
+    box = QSpinBox()
+    box.setRange(low, high)
+    box.setValue(value)
+    return box
+
+
+class OptionsSection(QWidget):
+    """A "More options" button and, under it, a group of options it shows or hides.
+
+    The options are the command line's for that action; they start hidden
+    so the window stays simple. Add rows with add_row(label, widget).
+    """
+
+    def __init__(self, title: str = "More options", parent: Optional[QWidget] = None) -> None:
+        """The button starts closed ("More options ▸")."""
+        super().__init__(parent)
+        self._title = title
+        self.toggle = QPushButton(f"{title} \u25b8")
+        self.toggle.setCheckable(True)
+        self.body = QWidget()
+        self.form = QFormLayout(self.body)
+        self.body.setVisible(False)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.toggle)
+        layout.addWidget(self.body)
+        self.toggle.toggled.connect(self.set_open)
+
+    def set_open(self, open_: bool) -> None:
+        """Show or hide the options. Called by: the button."""
+        self.body.setVisible(open_)
+        self.toggle.setText(f"{self._title} {'\u25be' if open_ else '\u25b8'}")
+
+    def add_row(self, label: str, widget: QWidget) -> None:
+        """Add one option: a plain-text label and its widget."""
+        self.form.addRow(plain_label(label), widget)
+
+
+class LoginBox(QComboBox):
+    """Pick the login for one action, like --cookies. The first entry, anonymous first, is the default.
+
+        "Anonymous first (default)"     no login up front; your saved login
+                                        is offered only after a sign-in error
+        "None (never use a login)"      --cookies none
+        then every saved login, profile and browser (set_choices)
+    value() is None for the default, else what --cookies would get.
+    """
+
+    _DEFAULT = "Anonymous first (default)"
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        """Starts with the two fixed entries; set_choices() adds the rest."""
+        super().__init__(parent)
+        self.set_choices([])
+
+    def set_choices(self, choices: list[tuple[str, str]]) -> None:
+        """Offer `choices` ((label, value) from services.login_choices), keeping the current pick.
+
+        Called by: MainWindow, whenever the Logins tab has read them.
+        """
+        current = self.currentData()
+        self.clear()
+        self.addItem(self._DEFAULT, None)
+        self.addItem("None (never use a login, never ask)", "none")
+        for label, value in choices:
+            if value != "none":
+                self.addItem(label, value)
+        index = self.findData(current) if current is not None else 0
+        self.setCurrentIndex(max(index, 0))
+
+    def value(self) -> Optional[str]:
+        """None for "anonymous first", else the login text (as --cookies takes it)."""
+        data = self.currentData()
+        return str(data) if data is not None else None

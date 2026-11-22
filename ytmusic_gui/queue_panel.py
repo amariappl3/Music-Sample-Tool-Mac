@@ -4,6 +4,11 @@
     > 1. Artist - Title  [local]        (">" marks the track playing now)
       2. ...
     [Play queue] [Remove] [Clear] [Clear all]
+    More options ▸   (the command line's options for queue add and queue play)
+        Add: [ link, ID or song search ] [Song v] result [1] [Add]   (queue add)
+             album gaps and playlist tracks: as set in the search panel's options
+        Play queue: [ ] add to the running playlist (--no-clear)  [ ] show video
+             (--video)  Login: [Anonymous first v] (--cookies)
 
 The list is the same stored queue the command line uses (`queue list`),
 so changes made in a terminal show up here too: it is re-read every few
@@ -13,22 +18,31 @@ seconds and after every change. Play queue starts at the selected track.
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton,
+    QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
-from ytmusic_cli.constants import YTMusicWrapperError
+from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS, YTMusicWrapperError
 
-from .common import ask_yes_no, plain_label
+from .common import LoginBox, OptionsSection, ask_yes_no, clean, number_box, plain_label, text_box
 from .workers import JobRunner
 
 _REFRESH_MS = 3000        # re-read the stored queue this often
 
 
 class QueuePanel(QWidget):
-    """The stored queue: Play queue, Remove, Clear, Clear all."""
+    """The stored queue: Play queue, Remove, Clear, Clear all; queue add by link or search.
+
+    Signal:
+        add_requested(target, kind, index)   "Add" in the options was pressed: MainWindow
+                                             adds it (it holds the YouTube Music client and
+                                             the album-fill and playlist-limit options)
+    """
+
+    add_requested = Signal(str, str, int)
 
     def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
                  parent: QWidget | None = None) -> None:
@@ -50,6 +64,26 @@ class QueuePanel(QWidget):
         self.clear_all_button = QPushButton("Clear all")
         self.clear_all_button.setToolTip("Remove every track, and stop the player")
 
+        self.options = OptionsSection()
+        self.add_target = text_box("A link, an ID, or (for a song) what to search for")
+        self.add_kind = QComboBox()
+        for kind in QUEUE_KINDS:
+            self.add_kind.addItem(kind.capitalize(), kind)
+        self.add_index = number_box(1, _MAX_LIMIT, 1)
+        self.add_index.setToolTip("Which search result, for a song search (--index)")
+        self.add_button = QPushButton("Add")
+        add_row = QWidget()
+        add_layout = QHBoxLayout(add_row)
+        for widget in (self.add_target, self.add_kind, plain_label("result"), self.add_index,
+                       self.add_button):
+            add_layout.addWidget(widget)
+        self.no_clear = QCheckBox("Add to the running playlist instead of replacing it (--no-clear)")
+        self.video = QCheckBox("Show video (--video)")
+        self.login = LoginBox()
+        for label, widget in (("Queue add:", add_row), ("Play queue:", self.no_clear), ("", self.video),
+                              ("Login for Play queue (--cookies):", self.login)):
+            self.options.add_row(label, widget)
+
         buttons = QHBoxLayout()
         for button in (self.play_button, self.remove_button, self.clear_button, self.clear_all_button):
             buttons.addWidget(button)
@@ -58,12 +92,15 @@ class QueuePanel(QWidget):
         layout.addWidget(self.heading)
         layout.addWidget(self.entries, 1)
         layout.addLayout(buttons)
+        layout.addWidget(self.options)
 
         self.play_button.clicked.connect(self.play_queue)
         self.remove_button.clicked.connect(self.remove_selected)
         self.clear_button.clicked.connect(lambda: self.clear(False))
         self.clear_all_button.clicked.connect(lambda: self.clear(True))
         self.entries.itemDoubleClicked.connect(lambda _item: self.play_queue())
+        self.add_button.clicked.connect(self._add_typed)
+        self.add_target.returnPressed.connect(self._add_typed)
         self.entries.currentItemChanged.connect(lambda *_: self._update_buttons())
 
         self._timer = QTimer(self)
@@ -90,6 +127,7 @@ class QueuePanel(QWidget):
         self.remove_button.setEnabled(ready and self.entries.currentRow() >= 0)
         self.clear_button.setEnabled(ready and has)
         self.clear_all_button.setEnabled(ready)
+        self.add_button.setEnabled(ready)
 
     # ---- showing the queue ----------------------------------------------
 
@@ -167,8 +205,16 @@ class QueuePanel(QWidget):
                 self._report(f"Queued {result.count} track(s), but mpv is not playing. "
                              + (result.probe_msg or result.stderr_tail or ""), True)
 
+        video, no_clear, login = self.video.isChecked(), self.no_clear.isChecked(), self.login.value()
         self._report("Starting the queue ...", False)
-        self._run(lambda: services.start_queue(root, start), done, "Play queue")
+        self._run(lambda: services.start_queue(root, start, video=video, no_clear=no_clear, login=login),
+                  done, "Play queue")
+
+    def _add_typed(self) -> None:
+        """Ask MainWindow to add what is typed (queue add TARGET --kind --index)."""
+        target = clean(self.add_target.text())
+        if target and self._root is not None:
+            self.add_requested.emit(target, str(self.add_kind.currentData()), self.add_index.value())
 
     def remove_selected(self) -> None:
         """Remove the selected entry, but only if it is still the same track.

@@ -1,6 +1,11 @@
 """ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads tab (14.0.1).
 
     [ link, ID, or song search ......... ] [Song v] [m4a v] [Download]
+    More options ▸   (the command line's options for download)
+        result [1] (--index)   playlist tracks [100] (--limit)   album gaps [Ask v]
+        (--album-fill)   [ ] keep the video too (--video)   [ ] download again and
+        replace tracks you have (--no-skip-existing)   [ ] never ask (--yes)
+        Login: [Anonymous first v] (--cookies)
     Background downloader: running                  (re-read every few seconds)
       Download thread 1: downloading "..."; 2 track(s) waiting
       ...
@@ -15,20 +20,27 @@ closed, and `download --status` in a terminal sees the same jobs. A track
 that needs your answer (already in your library, a sign-in error, AcoustID
 tags that differ) waits in the list at the bottom; the tab's title shows how
 many are waiting. Answer them when you like.
+Terminal only: --wait, --parallel and --quiet (downloading inside one
+command and waiting for it); the window always uses the background
+downloader.
 """
 
 from typing import Callable, Optional
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QListWidget, QListWidgetItem,
     QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
-from ytmusic_cli.constants import _MAX_QUERY, AUDIO_FORMATS, DOWNLOAD_KINDS
+from ytmusic_cli.constants import (
+    _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY, AUDIO_FORMATS, DOWNLOAD_KINDS,
+)
 
-from .common import ask_choice, ask_yes_no, plain_label
+from .common import (
+    LoginBox, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, text_box,
+)
 from .workers import JobRunner
 
 _REFRESH_MS = 3000        # re-read the downloader's state this often
@@ -52,9 +64,7 @@ class DownloadsPanel(QWidget):
         self._questions: list[services.DownloadQuestion] = []
         self._again = False                   # a refresh was asked while the poller was busy
 
-        self.target = QLineEdit()
-        self.target.setPlaceholderText("A link or ID, or (for a song) what to search for")
-        self.target.setMaxLength(_MAX_QUERY)
+        self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
         self.kind = QComboBox()
         for kind in DOWNLOAD_KINDS:
             self.kind.addItem(kind.capitalize(), kind)
@@ -62,6 +72,23 @@ class DownloadsPanel(QWidget):
         for fmt in AUDIO_FORMATS:
             self.audio_format.addItem(fmt, fmt)
         self.download_button = QPushButton("Download")
+        self.options = OptionsSection()
+        self.index = number_box(1, _MAX_LIMIT, 1)
+        self.limit = number_box(1, _MAX_LIMIT, 100)
+        self.album_fill = QComboBox()
+        for mode in _ALBUM_FILL_MODES:
+            self.album_fill.addItem("Ask (a menu)" if mode == "ask" else mode, mode)
+        self.keep_video = QCheckBox("Keep the video too (--video)")
+        self.replace = QCheckBox("Download again and replace tracks you already have (--no-skip-existing)")
+        self.never_ask = QCheckBox("Never ask: keep tracks you have, keep YouTube's tags, offer no "
+                                   "login (--yes)")
+        self.login = LoginBox()
+        for label, widget in (("Search result, for a song (--index):", self.index),
+                              ("Playlist tracks (--limit):", self.limit),
+                              ("Album gaps (--album-fill):", self.album_fill),
+                              ("", self.keep_video), ("", self.replace), ("", self.never_ask),
+                              ("Login from the start (--cookies):", self.login)):
+            self.options.add_row(label, widget)
         self.state = QPlainTextEdit()
         self.state.setReadOnly(True)          # plain text only: titles cannot format themselves
         self.waiting_heading = plain_label("Waiting for your answer: none", stretch=True)
@@ -84,6 +111,7 @@ class DownloadsPanel(QWidget):
         buttons.addStretch(1)
         layout = QVBoxLayout(self)
         layout.addLayout(top)
+        layout.addWidget(self.options)
         layout.addWidget(self.state, 2)
         layout.addWidget(self.waiting_heading)
         layout.addWidget(self.questions, 1)
@@ -167,7 +195,7 @@ class DownloadsPanel(QWidget):
 
     def download_typed(self) -> None:
         """Download what is typed in the box, as the chosen kind."""
-        target = self.target.text().strip()
+        target = clean(self.target.text(), _MAX_QUERY)
         if target:
             self.download(target, str(self.kind.currentData()), target)
 
@@ -182,6 +210,11 @@ class DownloadsPanel(QWidget):
         if client is None:
             return
         audio_format = str(self.audio_format.currentData())
+        fill_mode = self.album_fill.currentData()
+        index, limit = self.index.value(), self.limit.value()
+        album_fill = None if fill_mode == "ask" else str(fill_mode)
+        video, skip_existing = self.keep_video.isChecked(), not self.replace.isChecked()
+        never_ask, login = self.never_ask.isChecked(), self.login.value()
 
         def done(lines: list[str]) -> None:
             self._report("\n".join(lines), False)
@@ -192,9 +225,10 @@ class DownloadsPanel(QWidget):
             self.refresh()
 
         self._report(f"Looking up {label!r} to download ...", False)
-        self._work.submit(lambda: services.start_download(client, target, kind,
-                                                          audio_format=audio_format),
-                          done, failed, "Download")
+        self._work.submit(lambda: services.start_download(
+            client, target, kind, audio_format=audio_format, index=index, limit=limit,
+            album_fill=album_fill, video=video, skip_existing=skip_existing, never_ask=never_ask,
+            login=login), done, failed, "Download")
 
     # ---- answering ---------------------------------------------------------
 

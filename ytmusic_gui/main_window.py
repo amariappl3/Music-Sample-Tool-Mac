@@ -1,10 +1,13 @@
 """ytmusic_gui/main_window.py: MainWindow, which puts the panels together.
 
-    [ Listen | Downloads (2) | Logins ]           three tabs (14.0.1)
+    Settings ...                                  menu bar (settings.py, 14.1.0)
+    [ Listen | Downloads (2) | Logins | Browse | Help ]   five tabs
     +----------------------------+-------------------------+
     | Listen: SearchPanel        | QueuePanel              |
     | Downloads: DownloadsPanel  (downloads_panel.py)      |
     | Logins: LoginsPanel        (logins_panel.py)         |
+    | Browse: BrowsePanel        (browse_panel.py)         |
+    | Help: HelpPanel            (help_panel.py)           |
     +----------------------------+-------------------------+
     | LogPanel (messages)                                  |
     +------------------------------------------------------+
@@ -17,8 +20,10 @@ Start-up (start()): the same preparation as every command (services.
 startup), the YouTube Music client and the library folder are made on the
 work runner; until then search and the queue are disabled.
 Closing (closeEvent): timers stop, waiting questions get "no answer", the
-runners stop. The player is NOT stopped: music keeps playing, as with the
-command line's keep-alive. Press Stop to close it.
+runners stop, and the logins this window opened are deleted at once (a
+crash leaves a note, so the next start deletes them: services.startup).
+The player is NOT stopped: music keeps playing, as with the command
+line's keep-alive. Press Stop to close it.
 """
 
 from pathlib import Path
@@ -30,8 +35,14 @@ from PySide6.QtWidgets import QMainWindow, QMessageBox, QSplitter, QTabWidget, Q
 
 from ytmusic_cli import services
 
+from ytmusic_cli.constants import _DEFAULT_LIBRARY, YTMusicWrapperError
+from ytmusic_cli.keyring_logins import _delete_unlocked_copies
+
+from . import settings as window_settings
 from .bridge import QtUI
+from .browse_panel import BrowsePanel
 from .downloads_panel import DownloadsPanel
+from .help_panel import HelpPanel
 from .log_panel import LogPanel
 from .logins_panel import LoginsPanel
 from .player_bar import PlayerBar
@@ -49,7 +60,12 @@ class MainWindow(QMainWindow):
         """Build the panels and runners. Nothing slow happens here (see start())."""
         super().__init__()
         self._ui = ui
-        self._outdir, self._auth, self._use_tracker = outdir, auth, use_tracker
+        # Options given to `gui` win for this run; otherwise the saved settings count.
+        self._settings = window_settings.load()
+        self._given = (outdir != _DEFAULT_LIBRARY, auth is not None, not use_tracker)
+        self._outdir = outdir if self._given[0] else self._settings.outdir
+        self._auth = auth if self._given[1] else self._settings.auth
+        self._use_tracker = use_tracker if self._given[2] else self._settings.use_tracker
         self.setWindowTitle(f"YouTube Music {services.__version__}")
         self.resize(1100, 700)
 
@@ -66,6 +82,8 @@ class MainWindow(QMainWindow):
         self.player_bar = PlayerBar(self.player, self.poll, self.report)
         self.downloads = DownloadsPanel(self.work, self.poll, self.report)
         self.logins = LoginsPanel(self.logins_runner, self.report)
+        self.browse = BrowsePanel(self.work, self.report)
+        self.help = HelpPanel()
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self.search)
@@ -75,6 +93,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(split, "Listen")
         self._downloads_tab = self.tabs.addTab(self.downloads, "Downloads")
         self.tabs.addTab(self.logins, "Logins")
+        self.tabs.addTab(self.browse, "Browse")
+        self.tabs.addTab(self.help, "Help")
+        self.settings_action = self.menuBar().addAction("Settings ...")
         lower = QSplitter(Qt.Orientation.Vertical)
         lower.addWidget(self.tabs)
         lower.addWidget(self.log)
@@ -97,6 +118,35 @@ class MainWindow(QMainWindow):
         # The search panel's Download button hands the result to the Downloads tab.
         self.search.download_requested.connect(self.downloads.download)
         self.downloads.waiting_changed.connect(self._show_waiting)
+        # "Add" in the queue's options uses the search panel's album and playlist options.
+        self.queue.add_requested.connect(self.search.add)
+        # Every login list (Play, Play queue, Download) offers the same logins.
+        self.logins.choices_loaded.connect(self._set_login_choices)
+        self.settings_action.triggered.connect(self.edit_settings)
+
+    def _set_login_choices(self, choices: object) -> None:
+        """Give the logins the Logins tab read to every per-action login list."""
+        if isinstance(choices, list):
+            for box in (self.search.login, self.queue.login, self.downloads.login):
+                box.set_choices(choices)
+
+    def edit_settings(self) -> None:
+        """The Settings dialog; OK saves (0600) and reconnects with the new settings."""
+        current = window_settings.WindowSettings(self._outdir, self._use_tracker, self._auth)
+        dialog = window_settings.SettingsDialog(current, self)
+        if not dialog.exec():
+            return
+        new = dialog.result_settings()
+        try:
+            window_settings.save(new)
+        except (OSError, YTMusicWrapperError) as exc:
+            self.report(f"The settings could not be saved: {exc}", True)
+            return
+        self._settings = new
+        self._given = (False, False, False)
+        self._outdir, self._auth, self._use_tracker = new.outdir, new.auth, new.use_tracker
+        self.report("Settings saved. Reconnecting ...")
+        self.start()
 
     def report(self, message: str, error: bool = False) -> None:
         """Show a message in the log and the status bar. Errors are marked "!".
@@ -124,11 +174,17 @@ class MainWindow(QMainWindow):
         Called by: app.main(), right after the window is shown.
         """
         self.report(f"Starting YouTube Music {services.__version__} ...")
+        if any(self._given):
+            self.report("Options given to `gui` are used for this run instead of the saved settings.")
         outdir, auth, use_tracker = self._outdir, self._auth, self._use_tracker
+        self.search.set_ready(None, None)            # nothing runs against the old client meanwhile
+        self.downloads.set_ready(None)
+        self.browse.set_ready(None)
 
         def work() -> tuple[services.YouTubeMusic, Path]:
             services.startup(outdir)
-            client = services.make_client(auth=auth, use_tracker=use_tracker, outdir=outdir)
+            client = services.make_client(auth=window_settings.check_auth(auth),
+                                          use_tracker=use_tracker, outdir=outdir)
             return client, services.library_root(outdir)
 
         def ready(value: tuple[services.YouTubeMusic, Path]) -> None:
@@ -136,6 +192,7 @@ class MainWindow(QMainWindow):
             self.search.set_ready(client, root)
             self.queue.set_ready(root)
             self.downloads.set_ready(client)
+            self.browse.set_ready(client)
             self.logins.refresh()
             self.report(f"Ready. Library: {root}")
             self.search.words.setFocus()
@@ -163,4 +220,6 @@ class MainWindow(QMainWindow):
         self._ui.shutdown()
         for runner in self._runners:
             runner.stop()
+        # Logins this window opened (a password was typed) are deleted now, not at exit.
+        _delete_unlocked_copies()
         super().closeEvent(event)

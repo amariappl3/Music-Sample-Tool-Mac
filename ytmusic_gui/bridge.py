@@ -24,7 +24,7 @@ every waiting question with "no answer", so nothing waits forever.
 import threading
 from typing import Any, Optional
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QLineEdit, QListWidget, QVBoxLayout, QWidget,
 )
@@ -199,7 +199,11 @@ class QtUI(TerminalUI):
             field = QLineEdit()
             field.setMaxLength(_MAX_ANSWER)
             if question.kind == "secret":
+                # A password is hidden, cannot be copied, dragged or put in a menu's
+                # clipboard actions, and is cleared from the box after OK.
                 field.setEchoMode(QLineEdit.EchoMode.Password)
+                field.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+                field.setDragEnabled(False)
             layout.addWidget(field)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)

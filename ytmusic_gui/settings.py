@@ -1,0 +1,167 @@
+"""ytmusic_gui/settings.py: the window's own settings, and the Settings dialog (14.1.0).
+
+What the terminal sets with global options, the window keeps between runs:
+    library folder   --outdir FOLDER
+    tracker          --no-tracker (the call-budget checker in yt_tracker.py)
+    auth file        --auth FILE (a ytmusicapi auth file used from the start;
+                     anonymous first means: leave it empty)
+
+They are stored in window.json in your private config folder
+(~/.config/ytmusic-cli, made 0700), written atomically with 0600
+permissions, and read only if you own the file and it is small; anything
+unreadable or wrong is ignored with a message, never trusted. Options
+given to `gui` on the command line win for that run.
+"""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional
+
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
+)
+
+from ytmusic_cli.constants import _DEFAULT_LIBRARY, _MAX_INPUT, YTMusicWrapperError
+from ytmusic_cli.cookie_files import _atomic_write_private, _config_dir
+from ytmusic_cli.hardening import _read_small_file
+from ytmusic_cli.secret_files import sanitize_and_validate_auth_path
+from ytmusic_cli.ui import get_ui
+
+from .common import clean, plain_label, text_box
+
+_FILE_NAME = "window.json"
+_MAX_BYTES = 16 * 1024
+
+
+@dataclass
+class WindowSettings:
+    """The window's settings: library folder, tracker on/off, auth file (None: none)."""
+    outdir: str = _DEFAULT_LIBRARY
+    use_tracker: bool = True
+    auth: Optional[str] = None
+
+
+def _path() -> Path:
+    """Where the settings live: <config folder>/window.json. Called by: load(), save()."""
+    return _config_dir() / _FILE_NAME
+
+
+def load() -> WindowSettings:
+    """Read the saved settings; the defaults when there are none, or they cannot be trusted.
+
+    Only a small file you own is read (_read_small_file); wrong types are
+    ignored one by one, with a message, so a damaged file never breaks the
+    window. The auth file is checked again when it is used.
+    Called by: MainWindow, at start.
+    """
+    settings = WindowSettings()
+    try:
+        path = _path()
+    except YTMusicWrapperError:
+        return settings
+    if not path.exists() and not path.is_symlink():
+        return settings
+    data = _read_small_file(path, _MAX_BYTES, require_owner=True)
+    try:
+        raw: Any = json.loads(data.decode("utf-8")) if data is not None else None
+    except (ValueError, RecursionError):
+        raw = None
+    if not isinstance(raw, dict):
+        get_ui().say(f"Warning: {path} is unreadable, not yours, or damaged; using the defaults.",
+                     error=True)
+        return settings
+    if isinstance(raw.get("outdir"), str) and raw["outdir"].strip():
+        settings.outdir = clean(raw["outdir"])
+    if isinstance(raw.get("use_tracker"), bool):
+        settings.use_tracker = raw["use_tracker"]
+    if isinstance(raw.get("auth"), str) and raw["auth"].strip():
+        settings.auth = clean(raw["auth"])
+    return settings
+
+
+def save(settings: WindowSettings) -> None:
+    """Write the settings: atomically, 0600, in your private config folder.
+
+    Called by: MainWindow, after the Settings dialog.
+    """
+    body = {"outdir": settings.outdir, "use_tracker": settings.use_tracker, "auth": settings.auth}
+    _atomic_write_private(_path(), (json.dumps(body, indent=2) + "\n").encode("utf-8"))
+
+
+def check_auth(path: Optional[str]) -> Optional[str]:
+    """The auth file, checked like --auth (yours, private, in your home folder); None for none.
+
+    Raises YTMusicWrapperError with the reason when it cannot be used.
+    Called by: SettingsDialog (before saving), MainWindow (before using it).
+    """
+    if not path:
+        return None
+    return sanitize_and_validate_auth_path(path)
+
+
+class SettingsDialog(QDialog):
+    """Library folder, tracker, auth file. OK checks the auth file before anything is saved."""
+
+    def __init__(self, current: WindowSettings, parent: Optional[QWidget] = None) -> None:
+        """Start from `current`."""
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        self.setModal(True)
+        self.outdir = text_box("Library folder", _MAX_INPUT)
+        self.outdir.setText(current.outdir)
+        self.outdir_button = QPushButton("Choose ...")
+        self.tracker = QCheckBox("Use the call-budget tracker, yt_tracker.py (off: --no-tracker)")
+        self.tracker.setChecked(current.use_tracker)
+        self.auth = text_box("No auth file (anonymous first)", _MAX_INPUT)
+        self.auth.setText(current.auth or "")
+        self.auth_button = QPushButton("Choose ...")
+        self.problem = plain_label("")
+        layout = QVBoxLayout(self)
+        for label, box, button in (("Library folder (--outdir):", self.outdir, self.outdir_button),
+                                   ("Auth file used from the start (--auth), usually empty:",
+                                    self.auth, self.auth_button)):
+            layout.addWidget(plain_label(label))
+            row = QHBoxLayout()
+            row.addWidget(box, 1)
+            row.addWidget(button)
+            layout.addLayout(row)
+        layout.addWidget(self.tracker)
+        layout.addWidget(plain_label("Changes restart the window's connection to YouTube Music. "
+                                     "The player keeps playing."))
+        layout.addWidget(self.problem)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.outdir_button.clicked.connect(self._choose_outdir)
+        self.auth_button.clicked.connect(self._choose_auth)
+
+    def _choose_outdir(self) -> None:
+        """Pick the library folder."""
+        path = QFileDialog.getExistingDirectory(self, "Choose the library folder", str(Path.home()))
+        if path:
+            self.outdir.setText(path)
+
+    def _choose_auth(self) -> None:
+        """Pick a ytmusicapi auth file."""
+        path, _filter = QFileDialog.getOpenFileName(self, "Choose a ytmusicapi auth file",
+                                                    str(Path.home()), "JSON files (*.json);;All files (*)")
+        if path:
+            self.auth.setText(path)
+
+    def _ok(self) -> None:
+        """Accept only settings that can be used: the auth file passes the --auth checks."""
+        try:
+            check_auth(clean(self.auth.text()) or None)
+        except YTMusicWrapperError as exc:
+            self.problem.setText(f"Not saved: {exc}")
+            return
+        self.accept()
+
+    def result_settings(self) -> WindowSettings:
+        """What the dialog shows now, as settings. Called by: MainWindow, after OK."""
+        return WindowSettings(outdir=clean(self.outdir.text()) or _DEFAULT_LIBRARY,
+                              use_tracker=self.tracker.isChecked(),
+                              auth=clean(self.auth.text()) or None)

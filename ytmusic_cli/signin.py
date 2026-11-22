@@ -538,8 +538,10 @@ def _clear_all_logins() -> list[str]:
                   if entry.is_file() and not entry.is_symlink()]
         for entry in opened:
             entry.unlink()
-        if opened:
-            removed.append(f"{len(opened)} opened login(s)")
+        # .owner-<pid>.list files only name opened logins (keyring_logins); not counted.
+        count = sum(1 for entry in opened if not entry.name.startswith(".owner-"))
+        if count:
+            removed.append(f"{count} opened login(s)")
     for base in _all_signin_profile_bases():     # every install's folder, installed or not
         if base.is_dir() and not base.is_symlink():
             for entry in base.glob("profile-*"):
@@ -742,7 +744,7 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
         args.may_offer = may_offer
 
 
-# ---- a saved login for YouTube Music lookups (14.0.2) ---------------------
+# ---- a saved login for YouTube Music lookups (14.1.0) ---------------------
 # Album lookups go through ytmusicapi, not yt-dlp. ytmusicapi signs in with
 # request headers (a "browser.json"), not a cookies.txt file. These turn
 # the login `cookies login` saved into those headers, IN MEMORY: nothing

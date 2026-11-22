@@ -196,7 +196,7 @@ def _album_login() -> tuple[str, str, Optional[str]]:
               downloads, else for playback); a browser name does not count
         ("auth", "your auth file (/path)", "/path")    `cookies auth FILE`
         ("", "", None)                                 neither is saved
-    Your saved login comes first (14.0.2): the same sign-in as streaming and
+    Your saved login comes first (14.1.0): the same sign-in as streaming and
     downloading, so no separate browser.json is needed.
     Called by: _album_report(), _complete_album().
     """

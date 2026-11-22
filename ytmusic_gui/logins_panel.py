@@ -6,6 +6,10 @@
     [x] Hold a saved login's password for 15 minutes (gpg-agent)   [Test]
     [ ] Allow sign-in browsers owned by you, not root (less safe)
     Auth file for album lookups: none   [Choose file ...] [Forget]
+    Cookie profiles ▸   (cookies import / folder / remove)
+        [Import a cookies.txt ...] name [   ] [ ] replace (--force) for [None v]
+        Profile folder: ~/.config/...  [Change ...] [Default]
+        [Remove a profile ...]
 
 The same actions as the `cookies` command, run on the "logins" background
 thread (a browser sign-in waits until you close that browser, so it must
@@ -13,12 +17,15 @@ not hold up searches). Their messages go to the log at the bottom; any
 question they ask (which browser, a password, what to do with a new
 login) appears as a dialog. Anonymous first: nothing set here is used
 up front; a login is offered only after YouTube asks for a sign-in, and
-the auth file only when YouTube Music hides album tracks.
+the auth file only when YouTube Music hides album tracks (and only when
+no login is saved: a saved login is offered first).
+`cookies choose` needs no button: the "Default login" list is the same menu.
 """
 
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout,
     QWidget,
@@ -26,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from ytmusic_cli import services
 
-from .common import ask_choice, ask_yes_no, plain_label
+from .common import OptionsSection, ask_choice, ask_yes_no, clean, plain_label, text_box
 from .workers import JobRunner
 
 # What the "for" box offers: (label, the value services.login_use takes).
@@ -34,7 +41,14 @@ _USE_FOR = [("Both", "both"), ("Downloads", "download"), ("Playback (mpv)", "mpv
 
 
 class LoginsPanel(QWidget):
-    """Login status and settings, browser sign-in, log out, and the album auth file."""
+    """Login status and settings, browser sign-in, log out, the album auth file, cookie profiles.
+
+    Signal:
+        choices_loaded(choices)   the logins you can choose, (label, value) pairs, read
+                                  again: MainWindow gives them to every login list
+    """
+
+    choices_loaded = Signal(object)
 
     def __init__(self, logins: JobRunner, report: Callable[[str, bool], None],
                  parent: Optional[QWidget] = None) -> None:
@@ -62,6 +76,26 @@ class LoginsPanel(QWidget):
         self.auth_label = plain_label("Auth file for album lookups: none", stretch=True)
         self.auth_choose_button = QPushButton("Choose file ...")
         self.auth_forget_button = QPushButton("Forget")
+        self.profiles = OptionsSection("Cookie profiles")
+        self.import_button = QPushButton("Import a cookies.txt ...")
+        self.import_name = text_box("profile name (default: the file's name)", 40)
+        self.import_force = QCheckBox("Replace a profile with that name (--force)")
+        self.import_for = QComboBox()
+        self.import_for.addItem("Not a default", None)
+        for label, use in _USE_FOR:
+            self.import_for.addItem(label, use)
+        self.folder_label = plain_label("Profile folder: ...", stretch=True)
+        self.folder_change_button = QPushButton("Change ...")
+        self.folder_default_button = QPushButton("Default")
+        self.remove_button = QPushButton("Remove a profile ...")
+        folder_row = QWidget()
+        folder_layout = QHBoxLayout(folder_row)
+        for widget in (self.folder_label, self.folder_change_button, self.folder_default_button):
+            folder_layout.addWidget(widget)
+        for label, widget in (("cookies import:", self.import_button), ("Name (--name):", self.import_name),
+                              ("", self.import_force), ("Default for (--for):", self.import_for),
+                              ("cookies folder:", folder_row), ("cookies remove:", self.remove_button)):
+            self.profiles.add_row(label, widget)
 
         use_row = QHBoxLayout()
         use_row.addWidget(plain_label("Default login:"))
@@ -88,6 +122,7 @@ class LoginsPanel(QWidget):
         layout.addLayout(keep_row)
         layout.addWidget(self.user_browsers_box)
         layout.addLayout(auth_row)
+        layout.addWidget(self.profiles)
 
         self.use_button.clicked.connect(self.use_selected)
         self.signin_button.clicked.connect(self.sign_in)
@@ -98,6 +133,11 @@ class LoginsPanel(QWidget):
         self.user_browsers_box.clicked.connect(self.set_user_browsers)
         self.auth_choose_button.clicked.connect(self.choose_auth_file)
         self.auth_forget_button.clicked.connect(lambda: self._set_auth_file(None))
+        self.import_button.clicked.connect(self.import_profile)
+        self.folder_change_button.clicked.connect(self.change_folder)
+        self.folder_default_button.clicked.connect(lambda: self._run(
+            lambda: services.login_folder("default"), "Profile folder"))
+        self.remove_button.clicked.connect(self.remove_profile)
 
     # ---- showing the state ------------------------------------------------
 
@@ -127,6 +167,10 @@ class LoginsPanel(QWidget):
         self.user_browsers_box.setChecked(settings.user_browsers)
         self.auth_label.setText("Auth file for album lookups: " + (settings.auth_file or "none"))
         self.auth_forget_button.setEnabled(settings.auth_file is not None)
+        self.remove_button.setEnabled(bool(settings.profiles))
+        folder = next((line for line in lines if line.startswith("Cookie folder:")), "")
+        self.folder_label.setText("Profile folder: " + folder.removeprefix("Cookie folder:").strip())
+        self.choices_loaded.emit(choices)
 
     # ---- actions -------------------------------------------------------------
 
@@ -210,3 +254,35 @@ class LoginsPanel(QWidget):
         """Save (or with None, forget) the auth file; it is checked like --auth."""
         self._run(lambda: services.login_set_auth_file(path), "Auth file",
                   lambda message: self._report(str(message), False))
+
+    def import_profile(self) -> None:
+        """`cookies import PATH --name --force --for`: pick a cookies.txt, copy it in as a profile."""
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "Choose a cookies.txt export", str(Path.home()), "Cookie files (*.txt);;All files (*)")
+        if not path:
+            return
+        name = clean(self.import_name.text(), 40) or None
+        force, use_for = self.import_force.isChecked(), self.import_for.currentData()
+        self._run(lambda: services.login_import(path, name, force=force,
+                                                use_for=str(use_for) if use_for else None),
+                  "Import profile")
+
+    def change_folder(self) -> None:
+        """`cookies folder PATH`: choose a new folder (inside your home folder) for saved profiles."""
+        path = QFileDialog.getExistingDirectory(self, "Choose the folder for cookie profiles",
+                                                str(Path.home()))
+        if path:
+            self._run(lambda: services.login_folder(path), "Profile folder")
+
+    def remove_profile(self) -> None:
+        """`cookies remove NAME`: pick a saved profile, confirm, delete it."""
+        names = self._settings.profiles if self._settings is not None else []
+        if not names:
+            return
+        picked = ask_choice(self, "Remove a profile", "Which saved cookie profile should be deleted? "
+                            "Defaults that use it are turned off.", names)
+        if picked is None:
+            return
+        name = names[picked[0]]
+        if ask_yes_no(self, "Remove a profile", f"Delete the saved cookie profile '{name}'?"):
+            self._run(lambda: services.login_remove_profile(name), "Remove profile")

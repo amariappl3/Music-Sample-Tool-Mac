@@ -32,9 +32,11 @@ What it checks (a saved login is set up for every check unless it says otherwise
      as before
  11. album lookups: the saved auth file is offered only after YouTube Music
      hides tracks from a signed-out lookup, and kept only if it finds more
- 12. album lookups with your saved browser login (14.0.2): its cookies become
+ 12. album lookups with your saved browser login (14.1.0): its cookies become
      ytmusicapi's sign-in in memory; unsafe cookies are dropped; the opened
      copy is deleted at once; nothing reaches the trace
+ 13. opened logins left by a crashed run are deleted at the next window start,
+     and only those (keyring_logins._sweep_dead_owners)
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import builtins
@@ -808,7 +810,7 @@ except download.YTMusicWrapperError:
 check("cookies auth none: forgotten", "signed out" in cookie_files._store_auth_file("none")
       and cookie_files._saved_auth_file() is None)
 
-print("12. album lookups with your saved browser login, in memory (14.0.2)")
+print("12. album lookups with your saved browser login, in memory (14.1.0)")
 SAVED.update(SAVED_BEFORE)                                   # keyring:tester for downloads
 GOOD = ("# Netscape HTTP Cookie File\n"
         ".youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PAPISID\tabcDEF123/xyz-_\n"
@@ -909,6 +911,35 @@ else:
     check(f"ytmusicapi {ytmusicapi.__version__} accepts in-memory sign-in headers as a browser sign-in",
           kind == "BROWSER" or (renewed.startswith("SAPISIDHASH ") and renewed != "SAPISIDHASH 1_x"),
           f"auth_type {kind or 'unknown'}, authorization {renewed[:24]!r}")
+
+print("13. opened logins of a crashed run are deleted at the next window start (14.1.0)")
+import subprocess as _subprocess  # noqa: E402
+folder = keyring_logins._unlocked_dir()
+copy = keyring_logins._write_unlocked(b"# Netscape HTTP Cookie File\n")
+mine = folder / f".owner-{os.getpid()}.list"
+check("an opened login is listed (by name only) in this process's .owner-<pid>.list",
+      mine.exists() and mine.read_text().split() == [copy.name] and mine.stat().st_mode & 0o777 == 0o600)
+keyring_logins._delete_unlocked_copies()
+check("... and the list goes when its logins are deleted", not copy.exists() and not mine.exists())
+gone = _subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"],
+                       capture_output=True, text=True).stdout.strip()   # a process that has ended
+left = folder / "use-00112233445566aa.txt"
+left.write_text("x")
+victim = _home / "victim.txt"
+victim.write_text("keep me")
+(folder / "use-ffffffffffffffff.txt").symlink_to(victim)
+(folder / f".owner-{gone}.list").write_text("use-00112233445566aa.txt\n../victim.txt\n"
+                                           "use-ffffffffffffffff.txt\nonce.txt\n")
+(folder / "once.txt").write_text("a use-once login")
+alive = folder / "use-0000000000000001.txt"
+alive.write_text("x")
+(folder / f".owner-{os.getppid()}.list").write_text("use-0000000000000001.txt\n")
+removed = keyring_logins._sweep_dead_owners()
+check("a crashed process's opened login is deleted, and its list", removed == 1 and not left.exists()
+      and not (folder / f".owner-{gone}.list").exists(), str(removed))
+check("... but nothing outside the folder, no symlink target, no 'use once' login",
+      victim.read_text() == "keep me" and (folder / "once.txt").exists())
+check("... and nothing of a process that is still running", alive.exists())
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)

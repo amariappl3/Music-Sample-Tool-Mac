@@ -67,7 +67,7 @@ from .cookie_files import (
     _contexts_for, _cookie_folder, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
     _store_cookie_default,
 )
-from .keyring_logins import _keep_saved_login_enabled
+from .keyring_logins import _keep_saved_login_enabled, _sweep_dead_owners
 from .signin import _resolve_login, _user_browsers_allowed
 from .cookies_command import (
     _cookies_folder, _cookies_import, _cookies_keep, _cookies_login, _cookies_logout,
@@ -105,14 +105,16 @@ def startup(outdir: str = _DEFAULT_LIBRARY) -> None:
 
     Checks the mpv/yt-dlp settings in your environment, keeps yt-dlp away
     from your own yt-dlp configuration, warns when yt-dlp is too old, stops
-    mpv players lost by earlier runs, and forgets a queue session whose mpv
-    is gone. Call once, at start.
+    mpv players lost by earlier runs, deletes opened logins that a crashed
+    run left behind (keyring_logins._sweep_dead_owners), and forgets a
+    queue session whose mpv is gone. Call once, at start.
     Called by: the window, when it opens.
     """
     _validate_mpv_ytdl_options()
     _ytdlp_isolated()
     _check_ytdlp_version()          # warns (through get_ui) when yt-dlp is too old
     _reap_orphan_mpv()
+    _sweep_dead_owners()            # opened logins a crashed run left behind (14.1.0)
     PersistentQueue(library_root(outdir)).reconcile_on_startup()
 
 
@@ -517,7 +519,7 @@ def login_remove_profile(name: str) -> None:
     _cookies_remove(argparse.Namespace(name=_strip_control(name).strip(), yes=True))
 
 
-# ---- lookups, suggestions, charts and help: the window's Browse and Help tabs (14.0.2)
+# ---- lookups, suggestions, charts and help: the window's Browse and Help tabs (14.1.0)
 
 # The lookup commands the window offers, as on the command line.
 LOOKUPS = ("song", "album", "artist", "playlist", "lyrics", "related")
@@ -547,9 +549,9 @@ def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None
         text = yt.get_lyrics(target)
         return text if text else "No lyrics available for this track."
     if what == "playlist":
-        return _json_text(yt.get_playlist(target, limit=_checked_limit(limit or 100)))
+        return _json_text(yt.get_playlist(target, limit=_checked_limit(100 if limit is None else limit)))
     if what == "related":
-        return _json_text(yt.get_related_tracks(target, limit=_checked_limit(limit or 25)))
+        return _json_text(yt.get_related_tracks(target, limit=_checked_limit(25 if limit is None else limit)))
     getter = {"song": yt.get_song, "album": yt.get_album, "artist": yt.get_artist}[what]
     return _json_text(getter(target))
 

@@ -59,7 +59,7 @@ class YouTubeMusic:
             auth_headers   instead of a file: sign-in headers made in memory
                            from your saved login (signin._ytmusic_login_headers);
                            handed to ytmusicapi as JSON text, never written to
-                           disk (14.0.2)
+                           disk (14.1.0)
             use_tracker    False for --no-tracker
             library_root   the --outdir value
 

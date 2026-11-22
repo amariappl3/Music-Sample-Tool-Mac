@@ -1,12 +1,19 @@
 """ytmusic_gui/search_panel.py: SearchPanel, the search box and its results.
 
-    [ search words ............ ] [Everything v] [Search]
+    [ search words ............ ] [Everything v] [25] [Search] [Last search]
     results, one per line
     [Play]  [Add to queue]  [Download]
+    More options ▸   (the command line's options for play and queue add)
+        Play:  [ ] show video (--video)   [ ] skip the track playing now
+               (--skip-current)   [ ] start paused (--pause-at-start)
+               Login: [Anonymous first v] (--cookies)
+        Add:   Album gaps: [Ask v] (--album-fill)   Playlist tracks: [100] (--limit)
 
 Double-clicking a song plays it; double-clicking an album or playlist adds
 it to the queue. When a search finds nothing, the closest matches are
-offered instead ("Did you mean").
+offered instead ("Did you mean"). "Last search" shows the saved results of
+the last search, from the window or a terminal (what --use-last and
+--from-cache reuse); which result is used (--index) is the one you select.
 """
 
 from pathlib import Path
@@ -14,14 +21,14 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QListWidget, QListWidgetItem,
     QPushButton, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
-from ytmusic_cli.constants import _MAX_QUERY
+from ytmusic_cli.constants import _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY
 
-from .common import plain_label
+from .common import LoginBox, OptionsSection, clean, number_box, plain_label, text_box
 from .workers import JobRunner
 
 # What the kind box offers, and the search kind each means (None: everything).
@@ -66,13 +73,15 @@ class SearchPanel(QWidget):
         self._client: Optional[services.YouTubeMusic] = None
         self._root: Optional[Path] = None
 
-        self.words = QLineEdit()
-        self.words.setPlaceholderText("Search YouTube Music")
-        self.words.setMaxLength(_MAX_QUERY)
+        self.words = text_box("Search YouTube Music", _MAX_QUERY)
         self.kind = QComboBox()
         for label, _value in _KINDS:
             self.kind.addItem(label)
+        self.limit = number_box(1, _MAX_LIMIT, 25)
+        self.limit.setToolTip("How many results (--limit)")
         self.search_button = QPushButton("Search")
+        self.last_button = QPushButton("Last search")
+        self.last_button.setToolTip("Show the saved results of the last search (--use-last / --from-cache)")
         self.heading = plain_label("", stretch=True)
         self.results = QListWidget()
         self.results.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -80,11 +89,27 @@ class SearchPanel(QWidget):
         self.add_button = QPushButton("Add to queue")
         self.download_button = QPushButton("Download")
         self.download_button.setToolTip("Download into your library (format: see the Downloads tab)")
+        self.options = OptionsSection()
+        self.video = QCheckBox("Show video (--video)")
+        self.skip_current = QCheckBox("Skip the track playing now (--skip-current)")
+        self.pause_at_start = QCheckBox("Start paused (--pause-at-start)")
+        self.login = LoginBox()
+        self.album_fill = QComboBox()
+        for mode in _ALBUM_FILL_MODES:
+            self.album_fill.addItem("Ask (a menu)" if mode == "ask" else mode, mode)
+        self.playlist_limit = number_box(1, _MAX_LIMIT, 100)
+        for label, widget in (("Play:", self.video), ("", self.skip_current), ("", self.pause_at_start),
+                              ("Login for Play (--cookies):", self.login),
+                              ("Album gaps (--album-fill):", self.album_fill),
+                              ("Playlist tracks to add (--limit):", self.playlist_limit)):
+            self.options.add_row(label, widget)
 
         top = QHBoxLayout()
         top.addWidget(self.words, 1)
         top.addWidget(self.kind)
+        top.addWidget(self.limit)
         top.addWidget(self.search_button)
+        top.addWidget(self.last_button)
         actions = QHBoxLayout()
         actions.addWidget(self.play_button)
         actions.addWidget(self.add_button)
@@ -95,9 +120,11 @@ class SearchPanel(QWidget):
         layout.addWidget(self.heading)
         layout.addWidget(self.results, 1)
         layout.addLayout(actions)
+        layout.addWidget(self.options)
 
         self.words.returnPressed.connect(self.search)
         self.search_button.clicked.connect(self.search)
+        self.last_button.clicked.connect(self.show_last_search)
         self.play_button.clicked.connect(self.play_selected)
         self.add_button.clicked.connect(self.add_selected)
         self.download_button.clicked.connect(self.download_selected)
@@ -108,7 +135,7 @@ class SearchPanel(QWidget):
     def set_ready(self, client: Optional[services.YouTubeMusic], root: Optional[Path]) -> None:
         """Called by MainWindow once the YouTube Music client is ready (None: not yet)."""
         self._client, self._root = client, root
-        for widget in (self.words, self.kind, self.search_button):
+        for widget in (self.words, self.kind, self.limit, self.search_button, self.last_button):
             widget.setEnabled(client is not None)
         self._update_buttons()
 
@@ -128,17 +155,18 @@ class SearchPanel(QWidget):
 
     def search(self) -> None:
         """Search for the words in the box (on the work runner)."""
-        words = self.words.text().strip()
+        words = clean(self.words.text(), _MAX_QUERY)
         client = self._client
         if not words or client is None:
             return
         kind = _KINDS[self.kind.currentIndex()][1]
+        limit = self.limit.value()
         self.heading.setText(f"Searching for {words!r} ...")
         self.search_button.setEnabled(False)
 
         def work() -> tuple[list[services.SearchResult], list[services.SearchResult]]:
             """Search; when nothing is found, also look for close matches."""
-            found = services.search(client, words, kind, limit=25)
+            found = services.search(client, words, kind, limit=limit)
             return found, ([] if found else services.did_you_mean(client, words, kind))
 
         def failed(message: str, bug: bool) -> None:
@@ -167,6 +195,24 @@ class SearchPanel(QWidget):
         if shown:
             self.results.setCurrentRow(0)
         self._update_buttons()
+
+    def show_last_search(self) -> None:
+        """Show the saved results of the last search (window or terminal), if there are fresh ones."""
+        client = self._client
+        if client is None:
+            return
+
+        def done(saved: Optional[services.LastSearch]) -> None:
+            if saved is None or not saved.results:
+                self.heading.setText("No saved search (none yet, or older than 14 days).")
+                self.results.clear()
+                self._update_buttons()
+                return
+            self.show_results(saved.query, saved.results, [])
+            self.heading.setText(f"Last search: {len(saved.results)} result(s) for {saved.query!r}")
+
+        self._work.submit(lambda: services.last_search(client), done,
+                          lambda message, bug: self._report(message, True), "Last search")
 
     # ---- acting on a result --------------------------------------------
 
@@ -199,26 +245,51 @@ class SearchPanel(QWidget):
             else:
                 self._report(f"Playing {chosen.title!r}.", False)
 
+        video, skip, paused = (self.video.isChecked(), self.skip_current.isChecked(),
+                               self.pause_at_start.isChecked())
+        login = self.login.value()
+
+        def done_with_notes(outcome: services.PlayOutcome) -> None:
+            done(outcome)
+            if outcome.paused:
+                self._report("Started paused. Press Play/Pause to start it.", False)
+            if skip and outcome.skipped is False:
+                self._report("Nothing to skip to (already at the last track).", False)
+
         self._report(f"Starting {chosen.title!r} ...", False)
-        self._work.submit(lambda: services.play_result(client, chosen), done,
-                          lambda message, bug: self._report(message, True), "Play")
+        self._work.submit(lambda: services.play_result(client, chosen, video=video, skip_current=skip,
+                                                       pause_at_start=paused, login=login),
+                          done_with_notes, lambda message, bug: self._report(message, True), "Play")
 
     def add_selected(self) -> None:
         """Add the selected song, album or playlist to the end of the queue."""
-        chosen, client, root = self.selected(), self._client, self._root
-        if chosen is None or client is None or root is None or chosen.type not in _QUEUE_KIND:
+        chosen = self.selected()
+        if chosen is None or chosen.type not in _QUEUE_KIND:
             return
-        target = chosen.url or chosen.id
-        kind = _QUEUE_KIND[chosen.type]
+        self.add(chosen.url or chosen.id, _QUEUE_KIND[chosen.type], 1, chosen.title)
+
+    def add(self, target: str, kind: str, index: int = 1, label: str = "") -> None:
+        """`queue add TARGET --kind --index`, with the album-fill and playlist-limit options set here.
+
+        Called by: add_selected(), and MainWindow for the queue panel's "Add".
+        """
+        client, root = self._client, self._root
+        if client is None or root is None:
+            return
+        name = label or target
 
         def done(added: services.QueueAddResult) -> None:
             note = f"; {added.appended_live} also given to the player" if added.appended_live else ""
-            self._report(f"Added {len(added.entries)} track(s) from {chosen.title!r}. "
+            self._report(f"Added {len(added.entries)} track(s) from {name!r}. "
                          f"Queue now has {added.total}{note}.", False)
             self.queue_changed.emit()
 
-        self._report(f"Adding {chosen.title!r} to the queue ...", False)
-        self._work.submit(lambda: services.queue_add(client, root, target, kind),
+        album_fill = self.album_fill.currentData()
+        fill = None if album_fill == "ask" else str(album_fill)
+        limit = self.playlist_limit.value()
+        self._report(f"Adding {name!r} to the queue ...", False)
+        self._work.submit(lambda: services.queue_add(client, root, target, kind, index, limit,
+                                                     album_fill=fill),
                           done, lambda message, bug: self._report(message, True), "Add to queue")
 
     def download_selected(self) -> None:

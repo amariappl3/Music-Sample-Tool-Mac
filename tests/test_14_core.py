@@ -18,6 +18,8 @@ What it checks:
  10. nothing in the shared core reads the terminal directly (no input()/getpass
      outside ui.py), except the questions of `download --wait` and of
      `download --status` in a terminal
+ 11. every terminal option the window offers reaches the same code as the
+     command line, checked the same way (14.1.0)
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import ast
@@ -303,6 +305,91 @@ check("login_keep off", not services.login_settings().keep)
 settings = services.login_settings()
 check("the settings are data", settings.auth_file is None and settings.saved_logins == []
       and settings.user_browsers is False, repr(settings))
+
+print("11. every option the window offers, checked like the command line (14.1.0)")
+seen: dict = {}
+services.play_target = lambda target, **kw: (seen.update(play=kw), services.PlayOutcome(
+    outcome="playing", session_state="started"))[1]
+services.playable_target = lambda yt, result, label: ("https://music.youtube.com/watch?v=AAAAAAAAAAA", None)
+services.play_result(None, SearchResult(type="song", id="AAAAAAAAAAA", title="T"),  # type: ignore[arg-type]
+                     video=True, skip_current=True, pause_at_start=True, login="keyring:yt")
+check("play: --video, --skip-current, --pause-at-start, --cookies reach play_target",
+      seen["play"] == {"video": True, "skip_current": True, "pause_at_start": True,
+                       "explicit": "keyring:yt", "may_offer": True, "cookies_given": True}, str(seen))
+services.play_result(None, SearchResult(type="song", id="AAAAAAAAAAA", title="T"), login="none")  # type: ignore[arg-type]
+check("play --cookies none: no login and no 'sign in now?'",
+      seen["play"]["explicit"] == "none" and seen["play"]["may_offer"] is False)
+try:
+    services.play_result(None, SearchResult(type="song", id="AAAAAAAAAAA", title="T"),  # type: ignore[arg-type]
+                         login="keyring:no spaces allowed!")
+    check("a login text --cookies would refuse is refused", False)
+except services.YTMusicWrapperError:
+    check("a login text --cookies would refuse is refused", True)
+services.start_queue_with_login = lambda root, **kw: (seen.update(start=kw), services.QueueStartResult(1, 0, True))[1]
+services.start_queue(_home, 2, video=True, no_clear=True, login="firefox")
+check("queue play: --start, --video, --no-clear, --cookies reach start_queue_with_login",
+      seen["start"] == {"start": 2, "video": True, "no_clear": True, "explicit": "firefox",
+                        "may_offer": True, "cookies_given": True}, str(seen))
+got: dict = {}
+services._collect_download = lambda yt, target, kind, **kw: (got.update(collect=kw), (yt, plan))[1]
+plan.tracks[:] = [("AAAAAAAAAAA", "https://x/a", "A")]
+services._resolve_login = lambda context, explicit: explicit
+services.start_download(yt, "words", "song", audio_format="mp3", index=3, limit=9,  # type: ignore[arg-type]
+                        album_fill="loose", video=True, skip_existing=False, never_ask=True, login="firefox")
+added = SENT[-1][0]
+task = added["tasks"][0]
+check("download: --index, --limit, --album-fill reach the track list; --yes means no menu",
+      got["collect"] == {"index": 3, "limit": 9, "album_fill": "loose", "interactive": False}, str(got))
+check("... --format, --video, --no-skip-existing, --cookies reach the track; --yes is mode 'yes'",
+      task["audio_format"] == "mp3" and task["keep_video"] is True and task["skip_existing"] is False
+      and task["cookie_source"] == "firefox" and added["mode"] == "yes", str(task)[:200])
+try:
+    services.start_download(yt, "words", "song", album_fill="sideways")  # type: ignore[arg-type]
+    check("an unknown --album-fill is refused", False)
+except services.YTMusicWrapperError:
+    check("an unknown --album-fill is refused", True)
+
+
+class LookupYT:
+    """Records the lookups the window asks for."""
+    def get_playlist(self, target, limit=100):
+        return {"title": "P\u202eX", "limit": limit}
+    def get_related_tracks(self, target, limit=25):
+        return [{"limit": limit}]
+    def get_lyrics(self, target):
+        return ""
+    def suggestions(self, words):
+        return ["a", "b"]
+    def get_charts(self, country):
+        return {"country": country}
+
+
+lk = LookupYT()
+check("playlist --limit 7 -> JSON text, invisible characters escaped",
+      '"limit": 7' in services.lookup(lk, "playlist", "PLx", 7) and "\\u202e" in services.lookup(lk, "playlist", "PLx"))  # type: ignore[arg-type]
+check("related defaults to --limit 25", '"limit": 25' in services.lookup(lk, "related", "x"))  # type: ignore[arg-type]
+check("lyrics without lyrics says so, as the terminal does",
+      services.lookup(lk, "lyrics", "x") == "No lyrics available for this track.")  # type: ignore[arg-type]
+for bad in (("video", "x", None), ("song", "  ", None), ("playlist", "x", 0), ("playlist", "x", 501)):
+    try:
+        services.lookup(lk, *bad)  # type: ignore[arg-type]
+        check(f"lookup refuses {bad}", False)
+    except services.YTMusicWrapperError:
+        check(f"lookup refuses {bad}", True)
+check("suggest and charts (--country, upper-cased)", services.suggest(lk, "da") == ["a", "b"]  # type: ignore[arg-type]
+      and '"country": "GB"' in services.charts(lk, "gb"))  # type: ignore[arg-type]
+from ytmusic_cli.help_text import _print_help  # noqa: E402
+printed = io.StringIO()
+with contextlib.redirect_stdout(printed):
+    _print_help("cookies")
+check("help text in the window is exactly what `help cookies` prints",
+      services.help_text("cookies") + "\n" == printed.getvalue())
+check("help topics: overview first", services.help_topics()[0] == "overview")
+try:
+    services.help_text("nonsense")
+    check("an unknown help topic is refused", False)
+except services.YTMusicWrapperError:
+    check("an unknown help topic is refused", True)
 
 print("10. no terminal reads outside ui.py")
 offenders = []

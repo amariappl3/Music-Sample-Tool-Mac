@@ -12,6 +12,8 @@ Downloads tab (start, watch, answer, stop) and Logins tab (status, default
 login, sign-in, keep, browsers owned by you, log out, auth file).
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -20,6 +22,11 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Throw-away home, config and runtime folders: nothing here touches your real
+# settings, logins or a window you have open.
+_tmp = Path(tempfile.mkdtemp(prefix="t14gui-env-"))
+(_tmp / "run").mkdir(mode=0o700)
+os.environ.update(HOME=str(_tmp), XDG_CONFIG_HOME=str(_tmp / "cfg"), XDG_RUNTIME_DIR=str(_tmp / "run"))
 PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT))
 
@@ -120,6 +127,7 @@ STATE = {"search": [SONG, ALBUM, ARTIST], "queue": list(QUEUE), "playing": 0,
 
 def fake_search(client, words, kind=None, limit=10):
     CALLS.append(("search", words, kind))
+    OPTS.update(search_limit=limit)
     if STATE["fail_search"]:
         raise STATE["fail_search"]
     return [] if words == "nothing" else list(STATE["search"])
@@ -130,17 +138,20 @@ services.make_client = lambda **kw: "CLIENT"
 services.library_root = lambda outdir: _home
 services.search = fake_search
 services.did_you_mean = lambda client, words, kind=None: [SONG]
-services.play_result = lambda client, result: (CALLS.append(("play", result.id)),
-                                               services.PlayOutcome(outcome="playing", session_state="started"))[1]
-services.queue_add = lambda client, root, target, kind: (CALLS.append(("add", target, kind)),
-                                                         services.QueueAddResult([QUEUE[0]], 3, 0))[1]
+OPTS: dict = {}                    # the options each action was given last (14.1.0)
+services.play_result = lambda client, result, **kw: (CALLS.append(("play", result.id)), OPTS.update(play=kw),
+                                                     services.PlayOutcome(outcome="playing",
+                                                                          session_state="started"))[2]
+services.queue_add = lambda client, root, target, kind, index=1, limit=100, **kw: (
+    CALLS.append(("add", target, kind)), OPTS.update(add=dict(index=index, limit=limit, **kw)),
+    services.QueueAddResult([QUEUE[0]], 3, 0))[2]
 services.queue_state = lambda root: services.QueueState(list(STATE["queue"]), STATE["playing"])
 services.queue_remove = lambda root, n: (CALLS.append(("remove", n)),
                                          services.QueueRemoveResult(STATE["queue"][n - 1], 1, False))[1]
 services.queue_clear = lambda root, everything: (CALLS.append(("clear", everything)),
                                                  services.QueueClearResult(2, None, "stopped"))[1]
-services.start_queue = lambda root, start: (CALLS.append(("start", start)),
-                                            services.QueueStartResult(2, start - 1, True))[1]
+services.start_queue = lambda root, start, **kw: (CALLS.append(("start", start)), OPTS.update(start=kw),
+                                                  services.QueueStartResult(2, start - 1, True))[2]
 services.player_status = lambda details=True: STATE["status"]
 services.player_pause = lambda mode="toggle": (CALLS.append(("pause", mode)), True)[1]
 services.player_skip = lambda: (CALLS.append("skip"), False)[1]
@@ -155,8 +166,9 @@ STATE.update(dl_questions=[QUESTION], logins=["none (no login)"], keep=False, us
 services.download_status = lambda: services.DownloadStatus(
     True, ["Background downloader: running", f'  Download thread 1: downloading "{HTML_TITLE}"'],
     ["Recent jobs:", "  Job 1 (album): 3 of 4 ok"], list(STATE["dl_questions"]))
-services.start_download = lambda client, target, kind="song", audio_format="m4a": (
-    CALLS.append(("download", target, kind, audio_format)), ["Queued job 2: 1 track(s)."])[1]
+services.start_download = lambda client, target, kind="song", audio_format="m4a", **kw: (
+    CALLS.append(("download", target, kind, audio_format)), OPTS.update(download=kw),
+    ["Queued job 2: 1 track(s)."])[2]
 services.answer_download_question = lambda q, key, apply_all=False: (
     CALLS.append(("answer", q.id, key, apply_all)), STATE["dl_questions"].clear(),
     (True, "Answered. Download thread 3 will carry it out."))[2]
@@ -165,7 +177,16 @@ services.login_overview = lambda: ["Cookie folder: /x", f"Saved logins: {', '.jo
 services.login_choices = lambda: [("none (no login)", "none"), ("saved login 'yt' (keyring)", "keyring:yt"),
                                   ("browser: firefox", "firefox")]
 services.login_settings = lambda: services.LoginSettings(STATE["keep"], STATE["user_browsers"],
-                                                         STATE["auth"], list(STATE["saved"]))
+                                                         STATE["auth"], list(STATE["saved"]), ["main"])
+services.login_import = lambda path, name=None, force=False, use_for=None: CALLS.append(
+    ("import", path, name, force, use_for))
+services.login_folder = lambda path=None: CALLS.append(("folder", path))
+services.login_remove_profile = lambda name: CALLS.append(("remove profile", name))
+services.last_search = lambda client: services.LastSearch("old words", None, [SONG])
+services.lookup = lambda client, what, target, limit=None: (CALLS.append(("lookup", what, target, limit)),
+                                                            f'{{"title": "{HTML_TITLE}"}}')[1]
+services.suggest = lambda client, words: (CALLS.append(("suggest", words)), ["daft punk", "daft punk live"])[1]
+services.charts = lambda client, country="US": (CALLS.append(("charts", country)), '{"countries": []}')[1]
 services.login_use = lambda value, use_for="both": (CALLS.append(("use", value, use_for)),
                                                     f"Default set: {value}")[1]
 services.login_signin = lambda: CALLS.append("signin")
@@ -418,7 +439,193 @@ check("Cancel in a sign-in menu stops the sign-in (nothing was changed)",
 t.join(2)
 check("the window can show the sign-in's menus", services.get_ui().can_show_menus())
 
-print("9. closing")
+print("9. every terminal option reaches the core (14.1.0)")
+check("the login lists offer the saved logins once the Logins tab has read them",
+      wait_until(lambda: win.search.login.count() == 4 and win.queue.login.count() == 4
+                 and win.downloads.login.count() == 4), str(win.search.login.count()))
+win.search.limit.setValue(40)
+win.search.words.setText("abc\x1b[31m\u202e")             # escape codes and a direction mark
+win.search.search_button.click()
+check("search: --limit, and what was typed is cleaned of control characters",
+      wait_until(lambda: OPTS.get("search_limit") == 40) and ("search", "abc[31m", None) in CALLS,
+      str(CALLS[-2:]))
+wait_until(lambda: win.search.results.count() == 3)
+win.search.options.toggle.click()
+check("More options opens", win.search.options.body.isVisible() if SIMULATED else True)
+win.search.video.setChecked(True)
+win.search.skip_current.setChecked(True)
+win.search.pause_at_start.setChecked(True)
+win.search.login.setCurrentIndex(win.search.login.findData("keyring:yt"))
+win.search.results.setCurrentRow(0)
+win.search.play_button.click()
+check("play: --video, --skip-current, --pause-at-start and --cookies are passed",
+      wait_until(lambda: OPTS.get("play") == {"video": True, "skip_current": True,
+                                              "pause_at_start": True, "login": "keyring:yt"}),
+      str(OPTS.get("play")))
+win.search.album_fill.setCurrentIndex(win.search.album_fill.findData("search"))
+win.search.playlist_limit.setValue(50)
+win.search.results.setCurrentRow(1)
+win.search.add_button.click()
+check("queue add: --album-fill and --limit are passed",
+      wait_until(lambda: OPTS.get("add") == {"index": 1, "limit": 50, "album_fill": "search"}),
+      str(OPTS.get("add")))
+win.queue.add_target.setText("daft punk")
+win.queue.add_kind.setCurrentIndex(0)
+win.queue.add_index.setValue(3)
+win.queue.add_button.click()
+check("queue add TARGET --kind --index from the queue's options",
+      wait_until(lambda: ("add", "daft punk", "song") in CALLS and OPTS["add"]["index"] == 3), str(OPTS.get("add")))
+win.queue.no_clear.setChecked(True)
+win.queue.video.setChecked(True)
+win.queue.login.setCurrentIndex(win.queue.login.findData("none"))
+win.queue.entries.setCurrentRow(0)
+win.queue.play_button.click()
+check("queue play: --no-clear, --video and --cookies none are passed",
+      wait_until(lambda: OPTS.get("start") == {"video": True, "no_clear": True, "login": "none"}),
+      str(OPTS.get("start")))
+d = win.downloads
+d.index.setValue(2)
+d.limit.setValue(30)
+d.album_fill.setCurrentIndex(d.album_fill.findData("playlist"))
+d.keep_video.setChecked(True)
+d.replace.setChecked(True)
+d.never_ask.setChecked(True)
+d.login.setCurrentIndex(d.login.findData("firefox"))
+d.target.setText("some song")
+d.kind.setCurrentIndex(0)
+d.download_button.click()
+check("download: --index, --limit, --album-fill, --video, --no-skip-existing, --yes, --cookies",
+      wait_until(lambda: OPTS.get("download") == {"index": 2, "limit": 30, "album_fill": "playlist",
+                                                  "video": True, "skip_existing": False,
+                                                  "never_ask": True, "login": "firefox"}),
+      str(OPTS.get("download")))
+win.search.last_button.click()
+check("Last search shows the saved results (--use-last / --from-cache)",
+      wait_until(lambda: "Last search" in win.search.heading.text() and win.search.results.count() == 1),
+      win.search.heading.text())
+
+print("10. the Browse and Help tabs (14.1.0)")
+b = win.browse
+check("the tabs: Listen, Downloads, Logins, Browse, Help",
+      [win.tabs.tabText(i).split(" (")[0] for i in range(win.tabs.count())]
+      == ["Listen", "Downloads", "Logins", "Browse", "Help"])
+b.what.setCurrentIndex(b.what.findData("playlist"))
+check("playlist offers --limit (default 100)", b.limit.isEnabled() and b.limit.value() == 100)
+b.limit.setValue(7)
+b.target.setText("PLabc")
+b.lookup_button.click()
+check("Look up runs playlist ID --limit N and shows the answer as plain text",
+      wait_until(lambda: ("lookup", "playlist", "PLabc", 7) in CALLS)
+      and wait_until(lambda: HTML_TITLE in b.answer.toPlainText()))
+b.what.setCurrentIndex(b.what.findData("lyrics"))
+check("lyrics takes no --limit", not b.limit.isEnabled())
+b.words.setText("daft")
+b.suggest_button.click()
+check("Suggest lists the suggestions", wait_until(lambda: "daft punk live" in b.answer.toPlainText()))
+b.country.setText("gb")
+b.charts_button.click()
+check("Charts --country", wait_until(lambda: ("charts", "gb") in CALLS))
+h = win.help
+check("Help shows the overview first, as `help` does", "QUICK START" in h.text.toPlainText())
+h.topic.setCurrentIndex(h.topic.findData("cookies"))
+check("... and every topic", "ANONYMOUS FIRST" in h.text.toPlainText())
+h.topic.setCurrentIndex(h.topic.count() - 1)
+check("... and what is terminal-only, and why", "--no-keep-alive" in h.text.toPlainText())
+
+print("11. cookie profiles and settings (14.1.0)")
+from PySide6.QtWidgets import QFileDialog  # noqa: E402
+from ytmusic_gui import settings as window_settings  # noqa: E402
+if SIMULATED:
+    QFileDialog.ANSWER = (str(_home / "cookies.txt"), "")
+    logins.import_name.setText("main2")
+    logins.import_force.setChecked(True)
+    logins.import_for.setCurrentIndex(logins.import_for.findData("download"))
+    logins.import_button.click()
+    check("cookies import PATH --name --force --for",
+          wait_until(lambda: ("import", str(_home / "cookies.txt"), "main2", True, "download") in CALLS))
+    QFileDialog.FOLDER = str(_home / "profiles")
+    logins.folder_change_button.click()
+    check("cookies folder PATH", wait_until(lambda: ("folder", str(_home / "profiles")) in CALLS))
+logins.folder_default_button.click()
+check("cookies folder default", wait_until(lambda: ("folder", "default") in CALLS))
+answer_next_dialog(lambda dialog: dialog.accept())       # pick the first (only) profile
+answer_next_dialog(click_yes)
+logins.remove_button.click()
+check("cookies remove NAME (asks first)", wait_until(lambda: ("remove profile", "main") in CALLS))
+def settings_ok(dialog):
+    dialog.outdir.setText(str(_home / "Music2"))
+    dialog.tracker.setChecked(False)
+    dialog._ok()
+answer_next_dialog(settings_ok)
+CALLS.clear()
+win.settings_action.trigger()
+saved_file = _tmp / "cfg" / "ytmusic-cli" / "window.json"
+check("Settings: OK saves window.json, private (0600)",
+      wait_until(lambda: saved_file.exists()) and saved_file.stat().st_mode & 0o777 == 0o600)
+check("... with the library folder and the tracker setting (--outdir, --no-tracker)",
+      window_settings.load() == window_settings.WindowSettings(str(_home / "Music2"), False, None),
+      repr(window_settings.load()))
+check("... and the window reconnects with them", wait_until(lambda: ("startup", str(_home / "Music2")) in CALLS))
+def bad_auth(dialog):
+    dialog.auth.setText("/tmp/not-yours.json")
+    dialog._ok()
+    picks["problem"] = dialog.problem.text()
+    dialog.reject()
+answer_next_dialog(bad_auth)
+win.settings_action.trigger()
+check("an auth file that fails the --auth checks is not saved, and says why",
+      wait_until(lambda: "problem" in picks) and picks["problem"].startswith("Not saved:")
+      and window_settings.load().auth is None, picks.get("problem", ""))
+saved_file.write_text("[1, 2")
+check("a damaged settings file is ignored (defaults), never trusted",
+      window_settings.load() == window_settings.WindowSettings())
+
+print("12. hardening of the window (14.1.0)")
+import ast  # noqa: E402
+from ytmusic_gui import launch  # noqa: E402
+launch_saved = launch._running_as_root
+launch._running_as_root = lambda: True
+err_box = io.StringIO()
+with contextlib.redirect_stderr(err_box):
+    code = launch.run(outdir=str(_home), auth=None, use_tracker=False)
+launch._running_as_root = launch_saved
+check("the window refuses to run as root (or through sudo)", code == 1 and "root" in err_box.getvalue())
+check("one window: the first takes the lock", launch._take_window_lock())
+first_fd = launch._lock_fd
+check("... a second one is refused while it is open", not launch._take_window_lock())
+os.close(first_fd)
+launch._lock_fd = None
+check("... and it is free again once the first has ended", launch._take_window_lock())
+if launch._lock_fd is not None:
+    os.close(launch._lock_fd)
+    launch._lock_fd = None
+FORBIDDEN = ("QTextBrowser", "QDesktopServices", "openUrl", "setHtml", "appendHtml", "insertHtml",
+             "RichText", "QWebEngine", "setOpenExternalLinks(True)")
+gui_dir = PROJECT / "ytmusic_gui"
+found = [f"{path.name}: {word}" for path in sorted(gui_dir.glob("*.py"))
+         for word in FORBIDDEN if word in path.read_text(encoding="utf-8")]
+check("no links and no HTML anywhere in the window's code", not found, ", ".join(found))
+labels = [f"{path.name}:{node.lineno}" for path in sorted(gui_dir.glob("*.py"))
+          for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+          if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "QLabel"
+          and path.name != "common.py"]
+check("every label is a plain-text label (common.plain_label)", not labels, ", ".join(labels))
+tips = [f"{path.name}:{node.lineno}" for path in sorted(gui_dir.glob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "setToolTip"
+        and not (node.args and isinstance(node.args[0], ast.Constant))]
+check("every tooltip is fixed text (Qt reads a tooltip that looks like HTML as HTML)", not tips,
+      ", ".join(tips))
+boxes = [path.name for path in sorted(gui_dir.glob("*.py"))
+         if "QMessageBox(" in path.read_text(encoding="utf-8")
+         and "setTextFormat(Qt.TextFormat.PlainText)" not in path.read_text(encoding="utf-8")]
+check("every message box shows plain text", not boxes, ", ".join(boxes))
+from ytmusic_cli import keyring_logins  # noqa: E402
+opened_by_window = keyring_logins._unlocked_dir() / "use-0123456789abcdef.txt"
+opened_by_window.write_text("# Netscape HTTP Cookie File\n")
+keyring_logins._track_unlocked(opened_by_window)
+
+print("13. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))
 t.start()
@@ -430,6 +637,7 @@ check("closing answers a waiting question with 'no answer' (nothing hangs)",
 check("closing stops the timers", not win.queue._timer.isActive() and not win.player_bar._timer.isActive()
       and not win.downloads._timer.isActive())
 check("after closing, questions are not asked any more", not services.get_ui().interactive())
+check("closing deletes the logins the window opened, right away", not opened_by_window.exists())
 
 if SIMULATED:
     from PySide6.QtCore import USED
