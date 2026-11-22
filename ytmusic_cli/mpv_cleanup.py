@@ -26,13 +26,13 @@ from .storage import _read_last_socket, _say_once_a_day
 # 5e. STRAY MPV CLEANUP
 # ============================================================================
 
-_PROC = Path("/proc")        # Linux's live list of processes; a Mac has none (14.2.0: psutil)
+_PROC = Path("/proc")        # Linux's live list of processes; a Mac has none (14.1.3_Mac: psutil)
 
 def _pid_alive(pid: int) -> bool:
     """True while process `pid` exists (or exists as someone else's process).
 
     Linux: its /proc folder. Elsewhere (a Mac): os.kill(pid, 0), which
-    sends nothing and only asks whether the process is there. 14.2.0.
+    sends nothing and only asks whether the process is there. 14.1.3_Mac.
     Called by: _kill_with_escalation(), _reap_orphan_mpv().
     """
     if _PROC.is_dir():
@@ -126,7 +126,7 @@ def _scan_proc() -> list[_TaggedProcess]:
 
 
 def _scan_psutil() -> Optional[list[_TaggedProcess]]:
-    """Without /proc (a Mac): your tagged processes, through psutil. 14.2.0.
+    """Without /proc (a Mac): your tagged processes, through psutil. 14.1.3_Mac.
 
     None when psutil is not installed (the caller says so). A process that
     ends while it is read, or whose details macOS will not give, is skipped.
@@ -196,7 +196,7 @@ def _reap_orphan_mpv() -> None:
     A kept-alive mpv is spared if it is the remembered live session. A
     foreground mpv is spared while its owner process is alive. Anything
     younger than 15 seconds is spared. The processes are found through
-    /proc on Linux and through psutil on a Mac (14.2.0); the rules that
+    /proc on Linux and through psutil on a Mac (14.1.3_Mac); the rules that
     decide are the same. On a Mac without psutil it says so, once a day.
     Called by: main() at start and at exit, and MpvSession.refresh().
     """

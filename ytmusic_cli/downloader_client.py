@@ -62,7 +62,7 @@ def _desktop_notice() -> None:
     is run only from a trusted place (_resolve_tool) and only with a fixed
     list of arguments, never through a shell; it gets 5 seconds; and any
     failure is ignored. Who calls it once per batch: _sync_attention().
-    On a Mac (14.2.0) the notification is macOS's own (macos.desktop_notice).
+    On a Mac (14.1.3_Mac) the notification is macOS's own (macos.desktop_notice).
     Called by: DownloaderSession._sync_attention().
     """
     if IS_MAC:

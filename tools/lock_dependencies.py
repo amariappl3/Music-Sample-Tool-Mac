@@ -42,7 +42,7 @@ except ImportError:                      # pip always carries its own copy
 PROJECT = Path(__file__).resolve().parent.parent
 REQUIREMENTS_IN = PROJECT / "requirements.in"
 # One lock per system: a library's files (and so their hashes) differ between
-# Linux and a Mac, and a Mac needs two more libraries (psutil, keyring). 14.2.0.
+# Linux and a Mac, and a Mac needs two more libraries (psutil, keyring). 14.1.3_Mac.
 LOCK = PROJECT / ("requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock")
 
 

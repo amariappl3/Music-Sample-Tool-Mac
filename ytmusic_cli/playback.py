@@ -894,7 +894,7 @@ def _process_gone(pid: int) -> bool:
     except PermissionError:
         return False
     if not Path("/proc").is_dir():
-        # A Mac has no /proc (14.2.0): ask psutil whether it is a zombie.
+        # A Mac has no /proc (14.1.3_Mac): ask psutil whether it is a zombie.
         try:
             import psutil
             return bool(psutil.Process(pid).status() == psutil.STATUS_ZOMBIE)

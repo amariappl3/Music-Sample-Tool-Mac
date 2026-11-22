@@ -160,7 +160,7 @@ def _program_trust(path: str, _depth: int = 0) -> tuple[str, str]:
     looked up only in _TRUSTED_PATH_DIRS, which is also the PATH it runs with.
     "root" means no account but root can change anything on the way, so the
     program cannot be swapped between this check and its start.
-    On a Mac (14.2.0), a browser inside an .app is judged by Apple's
+    On a Mac (14.1.3_Mac), a browser inside an .app is judged by Apple's
     signature checks instead (_mac_app_trust): /Applications is writable by
     every admin and apps there are usually yours, so ownership says little.
     Called by: _signin_browser_scan(), _check_browser_program(), itself (interpreters).
@@ -222,7 +222,7 @@ def _program_trust(path: str, _depth: int = 0) -> tuple[str, str]:
 
 
 def _mac_app_trust(program: str) -> tuple[str, str]:
-    """A Mac browser app: ("root", "") when Apple's checks pass, else ("user", why). 14.2.0.
+    """A Mac browser app: ("root", "") when Apple's checks pass, else ("user", why). 14.1.3_Mac.
 
     "root" here means "as trusted as a root-owned program": macOS confirms
     every file of the app is exactly as its maker signed it (codesign) and
@@ -345,7 +345,7 @@ def _browser_launch_env() -> dict[str, str]:
     """The environment a sign-in browser starts with: yours, minus code-loading variables.
 
     Every LD_* variable (Linux) and DYLD_* variable (the Mac's equivalent,
-    14.2.0) and _UNSAFE_LAUNCH_ENV are removed, and PATH is only
+    14.1.3_Mac) and _UNSAFE_LAUNCH_ENV are removed, and PATH is only
     the _TRUSTED_PATH_DIRS that are root-owned, so a launcher script cannot
     be steered to a program in your home folder.
     Called by: _run_signin_browser().

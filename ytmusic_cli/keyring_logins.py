@@ -94,7 +94,7 @@ def _unlocked_dir() -> Path:
     On Linux an opened login is never written to disk. Without
     $XDG_RUNTIME_DIR (a folder in memory that only you can open, emptied
     when you log out) this refuses with YTMusicWrapperError.
-    On a Mac (14.2.0), which has no such folder, it is macOS's private
+    On a Mac (14.1.3_Mac), which has no such folder, it is macOS's private
     per-user temp folder ($TMPDIR, only you, wiped at reboot) - on disk,
     so a warning says so (once a day) when FileVault is not on. The opened
     copy is still deleted as soon as it was handed over.
@@ -371,7 +371,7 @@ def _ask_new_password() -> str:
 
 
 def _gpg_tool_paths(name: str) -> tuple[str, ...]:
-    """Where a gpg program may be: the system's, then Homebrew's (a Mac). 14.2.0.
+    """Where a gpg program may be: the system's, then Homebrew's (a Mac). 14.1.3_Mac.
 
     Called by: _gpg_base(), _agent_command(), _stop_tool_agent().
     """
@@ -599,7 +599,7 @@ def _secret_tool(arguments: list[str], data: bytes = b"") -> subprocess.Complete
 # ---- where the encrypted text is kept: the desktop keyring (Linux) or the Keychain (Mac) ----
 
 def _keyring_store(name: str, sealed: bytes) -> None:
-    """Keep a login's encrypted text: secret-tool on Linux, the Keychain on a Mac (14.2.0).
+    """Keep a login's encrypted text: secret-tool on Linux, the Keychain on a Mac (14.1.3_Mac).
 
     Raises YTMusicWrapperError when it was not kept. Called by: _save_keyring_login().
     """

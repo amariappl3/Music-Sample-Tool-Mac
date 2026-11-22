@@ -360,7 +360,7 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
         _RESOLVED_TOOLS[name] = str(p)
         return str(p)
     # On a Mac the usual source is Homebrew; some programs come in a package
-    # with another name (gpg in "gnupg", fpcalc in "chromaprint"). 14.2.0.
+    # with another name (gpg in "gnupg", fpcalc in "chromaprint"). 14.1.3_Mac.
     mac_hint = (f" On a Mac: brew install {_BREW_PACKAGES.get(name, name)}"
                 if IS_MAC and name in _BREW_PACKAGES else "")
     raise YTMusicWrapperError(
@@ -999,7 +999,7 @@ def _private_state_dir() -> Optional[Path]:
     """Find (or create) a folder only we can read, for small state files.
 
     Tries $XDG_RUNTIME_DIR/ytmusic-cli (Linux), then on a Mac the private
-    per-user temp folder (macos.user_temp_dir, 14.2.0), then
+    per-user temp folder (macos.user_temp_dir, 14.1.3_Mac), then
     ~/.cache/ytmusic-cli.
 
     Called by: _last_socket_file(), _private_cookie_copy().

@@ -10,7 +10,7 @@ yt-dlp[default]
 # The window (`python 14.1.3.py gui`). Essentials is the part of Qt it uses
 # (widgets), without the large add-ons. The command line works without it.
 PySide6-Essentials
-# On a Mac (14.2.0): psutil finds lost mpv players (Linux reads /proc instead),
+# On a Mac (14.1.3_Mac): psutil finds lost mpv players (Linux reads /proc instead),
 # and keyring reaches the macOS Keychain for saved logins (Linux: secret-tool).
 # The marker keeps them out of the Linux lock; a Mac's lock is
 # requirements-macos.lock, made on the Mac by tools/lock_dependencies.py.

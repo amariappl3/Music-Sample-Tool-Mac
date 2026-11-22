@@ -370,7 +370,7 @@ _INVISIBLE_RE = re.compile(
 _ALLOWED_HOSTS = ("music.youtube.com", "youtube.com", "youtu.be", "www.youtube.com")
 # /opt/homebrew/bin is Homebrew on an Apple-silicon Mac (on an Intel Mac it
 # is /usr/local/bin). A window started from the Dock does not have Homebrew
-# on its PATH, so the folder is listed here (14.2.0). _resolve_tool still
+# on its PATH, so the folder is listed here (14.1.3_Mac). _resolve_tool still
 # accepts only files owned by root or by you that nobody else can change.
 _TRUSTED_MPV = ("/usr/bin/mpv", "/usr/local/bin/mpv", "/snap/bin/mpv", "/opt/homebrew/bin/mpv")
 _TRUSTED_YTDLP = ("/usr/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/opt/homebrew/bin/yt-dlp")

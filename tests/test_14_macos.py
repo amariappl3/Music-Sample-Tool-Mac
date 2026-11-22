@@ -1,4 +1,4 @@
-"""Tests for the Mac support added in 14.2.0 (ytmusic_cli/macos.py and the code that uses it).
+"""Tests for the Mac support of 14.1.3_Mac (ytmusic_cli/macos.py and the code that uses it).
 
 Run from the project folder:
     python tests/test_14_macos.py

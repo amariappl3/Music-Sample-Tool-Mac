@@ -1,4 +1,4 @@
-"""ytmusic_cli/macos.py: what the tool does differently on a Mac (14.2.0).
+"""ytmusic_cli/macos.py: what the tool does differently on a Mac (14.1.3_Mac).
 
 Everything Mac-only is in this one file, so the rest of the code reads the
 same on Linux and a Mac, and a Linux reader can skip it. Each function is

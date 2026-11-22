@@ -17,7 +17,7 @@ MODULE MAP (14.1.3)   (the window, ytmusic_gui, has its own map in its __init__.
 
     file              sections   what it holds
     constants.py      top, 1     fixed limits/names; optional-library loaders
-    macos.py          -          what differs on a Mac (14.2.0): the private
+    macos.py          -          what differs on a Mac (14.1.3_Mac): the private
                                  temp folder, FileVault, the Keychain, app
                                  signatures, notifications
     hardening.py      3, 5       input checks, program paths, _trace, URLs
@@ -459,7 +459,7 @@ MESSAGE INDEX (what printed a line you saw)
 
 
 REQUIREMENTS
-    Python 3.9+, on Linux (primary target) or macOS (14.2.0: full support,
+    Python 3.9+, on Linux (primary target) or macOS (14.1.3_Mac: full support,
     tested by simulation; see help mac).
     Python packages : ytmusicapi (required); yt-dlp (download);
                       pyacoustid (optional, tag verification);
@@ -659,6 +659,30 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.1.3_Mac (over 14.1.3; the program still says 14.1.3) — a Mac
+    The Mac version is its own folder, 14.1.3_Mac. Linux behaves exactly
+    as 14.1.3 (every command's output is unchanged). All Mac-only code is
+    in macos.py. Built on Linux and checked there by simulating a Mac;
+    not yet run on a real Mac (tests/test_14_macos.py checks macOS itself).
+    - NEW  Private folder: macOS's per-user temp folder ($TMPDIR, only a
+           real 0700 folder of yours) instead of $XDG_RUNTIME_DIR, for
+           state, mpv sockets, the window lock and opened logins. It is on
+           disk: FileVault off is said once a day.
+    - NEW  Saved logins in the macOS Keychain (keyring library), still
+           gpg-encrypted; a keyring backend that is not the Keychain is
+           refused.
+    - NEW  The orphan reaper finds lost mpv players with psutil where there
+           is no /proc; same rules as Linux. Without psutil: said once a day.
+    - NEW  Sign-in browsers from /Applications, trusted when codesign and
+           Gatekeeper (spctl) accept them, checked again right before start;
+           DYLD_* removed like LD_*; "Quit with Cmd+Q".
+    - NEW  Homebrew paths and `brew install` hints; macOS notifications
+           (text passed only as data); help mac.
+    - CHG  requirements.in: psutil and keyring for a Mac only (markers);
+           the lock tool honours markers and writes requirements-macos.lock
+           on a Mac. stress: F1 and U5 adapted for a Mac; U4 runs
+           tests/test_14_macos.py.
 
 CHANGES IN 14.1.3 (over 14.1.2) — no silent library clean-up
     - FIX  A library record whose file was deleted or moved was removed

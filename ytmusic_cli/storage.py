@@ -209,7 +209,7 @@ _ONCE_A_DAY_KEY_RE = re.compile(r"^[a-z][a-z-]{0,30}$")
 
 
 def _say_once_a_day(key: str, message: str) -> None:
-    """Say a warning about a lasting condition at most once a day (per `key`). 14.2.0.
+    """Say a warning about a lasting condition at most once a day (per `key`). 14.1.3_Mac.
 
     Some problems last (psutil missing on a Mac, FileVault off). Saying them
     on every command would bury everything else; never saying them would

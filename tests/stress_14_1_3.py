@@ -123,7 +123,7 @@ def _holds_13(folder: Path) -> bool:
 PROJECT = (Path(OPT.project).resolve() if OPT.project
            else next((f for f in (_HERE, _HERE.parent) if _holds_13(f)), _HERE))
 ENTRY = PROJECT / "14.1.3.py"
-# The lock this system uses (14.2.0): a Mac has its own, made on the Mac.
+# The lock this system uses (14.1.3_Mac): a Mac has its own, made on the Mac.
 LOCK_NAME = "requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock"
 # The adapter for the old suites: next to this file, or in any tests* folder of the project.
 ADAPTER = next((p for p in [_HERE / "compat_single_module.py",
@@ -1574,7 +1574,7 @@ try:
     # ====================================================================== U
     if section("U", "14.1.3: the shared core and the window"):
         # U1-U4: the test files of 14.x, each line "  PASS  ..." / "  FAIL  ...".
-        # test_14_macos.py (14.2.0) simulates a Mac on Linux and checks macOS itself on a Mac.
+        # test_14_macos.py (14.1.3_Mac) simulates a Mac on Linux and checks macOS itself on a Mac.
         for name, limit in (("test_14_core.py", 300), ("test_14_logins.py", 300),
                             ("test_14_gui.py", 300), ("test_14_macos.py", 300)):
             path = PROJECT / "tests" / name

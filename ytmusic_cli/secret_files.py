@@ -101,7 +101,7 @@ def _private_runtime_dir() -> Optional[Path]:
         candidates.append(Path(raw))
     candidates.append(Path(f"/run/user/{os.getuid()}"))
     # A Mac has no such folder; its private per-user temp folder is the
-    # nearest thing (only you, wiped at reboot, but on disk). 14.2.0.
+    # nearest thing (only you, wiped at reboot, but on disk). 14.1.3_Mac.
     mac_temp = user_temp_dir()
     if mac_temp is not None:
         candidates.append(mac_temp)
