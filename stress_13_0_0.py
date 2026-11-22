@@ -39,7 +39,8 @@ SECTIONS (each result line starts with its letter and number)
     F  Browser check: ownership rules, every program in /usr/bin, long
        symlink chains, the browser start environment
     G  mpv's private folders and sockets, many at once
-    H  13.0.0.py refusing code another account could change
+    H  13.0.0.py refusing code another account could change; libraries
+       checked before loading; installed libraries match requirements.lock
     I  Background downloader: start/stop cycles, many status calls at once
     J  Speed: start-up time per command (and against 12.2.1 if found), and
        that a command loads only the modules it needs
@@ -1129,6 +1130,31 @@ try:
         found = ytm_constants._library_problem(fake)
         check("a symlink inside a library is found before loading",
               found is not None and found[1] == "is a symlink", str(found))
+        locker = PROJECT / "tools" / "lock_dependencies.py"
+        if not locker.is_file():
+            result("SKIP", "tools/lock_dependencies.py not found")
+        elif not (PROJECT / "requirements.lock").is_file():
+            result("SKIP", "no requirements.lock yet (pinned library versions and hashes)",
+                   "make it once, online:  python tools/lock_dependencies.py")
+        else:
+            start = time.monotonic()
+            done = subprocess.run([sys.executable, str(locker), "--check"], capture_output=True, text=True,
+                                  timeout=120, cwd=PROJECT, env=REAL_ENV)
+            check("installed libraries match requirements.lock exactly (versions)", done.returncode == 0,
+                  " | ".join(ln for ln in done.stdout.splitlines() if ln.startswith("MISMATCH"))[:400]
+                  + " -- if you upgraded on purpose: python tools/lock_dependencies.py",
+                  time.monotonic() - start)
+        auditor = checker_command("pip_audit") or ([shutil.which("pip-audit")] if shutil.which("pip-audit") else None)
+        if not OPT.network:
+            result("SKIP", "pip-audit (known vulnerabilities in your libraries)", "runs with --network")
+        elif auditor is None:
+            result("SKIP", "pip-audit is not installed", "install it with:  pip install pip-audit")
+        else:
+            start = time.monotonic()
+            done = subprocess.run([*auditor, "--progress-spinner", "off"], capture_output=True, text=True,
+                                  timeout=900, cwd=PROJECT, env=REAL_ENV)
+            check("pip-audit: no known vulnerabilities in the installed libraries", done.returncode == 0,
+                  (done.stdout + done.stderr).strip()[-400:], time.monotonic() - start)
 
     # ====================================================================== I
     if section("I", "Background downloader"):

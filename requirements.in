@@ -1,0 +1,10 @@
+# The libraries this tool needs directly. Everything they need in turn is
+# found by tools/lock_dependencies.py, which writes requirements.lock with
+# the exact version and file hash of each one.
+#
+#   Install exactly what was locked:   pip install --require-hashes -r requirements.lock
+#   After upgrading something:         python tools/lock_dependencies.py
+ytmusicapi
+yt-dlp[default]
+# Optional, for the AcoustID check of downloaded tracks (uncomment to lock it too):
+# pyacoustid

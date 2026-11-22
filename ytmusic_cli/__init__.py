@@ -669,6 +669,15 @@ password; root-owned browsers only; faster start
            it (Called by / Used by / Read by), 98% of all
            functions: 21 class methods and helpers that did not
            are filled in from the code.
+    - SEC  Pinned libraries: requirements.in lists what the tool
+           needs; tools/lock_dependencies.py (run once, online)
+           writes requirements.lock with the exact version and
+           file hash of every library in your .venv that the tool
+           runs. pip install --require-hashes -r requirements.lock
+           then refuses any file that differs. --check (offline)
+           and stress_13_0_0.py report when what is installed
+           drifts from the lock; with --network the stress test
+           also runs pip-audit when installed.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,
