@@ -694,8 +694,10 @@ CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
            queue play, --no-keep-alive, download --wait, the background
            downloader and download --status (stress U2), and real error
            wordings that must keep sorting right (section 8). With
-           --network, stress H15 fetches an age-restricted video without
-           a login and FAILs if its error is not recognised. The old trace
+           --network, stress H15 asks yt-dlp (its default clients, no
+           login) about 3 age-restricted videos (CANARY_URLS): one
+           recognised sign-in error passes, any unrecognised error FAILs,
+           and none refused WARNs, naming the videos to replace. The old trace
            suite now expects _stream_login where a local queue used to
            reach _mpv_cookie_entry (local files get no login any more).
     - TEST tests/test_14_core.py (27 checks) and tests/test_14_gui.py

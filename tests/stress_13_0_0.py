@@ -371,10 +371,50 @@ def internet_reachable(host: str = "pypi.org", port: int = 443, timeout: float =
         return False
 
 
-# H15's test video: age-restricted, so YouTube refuses it without a login.
-# If H15 says it plays without a login or is gone, put another
-# age-restricted video here.
-CANARY_URL = "https://www.youtube.com/watch?v=HtVdAasjOgU"
+# H15's test videos: age-restricted, so YouTube should refuse them without
+# a login. One that gives a recognised sign-in error is enough; several
+# are tried so that one video changing (removed, or no longer age-checked)
+# does not make the check useless. If H15 warns that none gave a sign-in
+# error, replace the ones it names with other age-restricted videos.
+CANARY_URLS = (
+    "https://www.youtube.com/watch?v=HtVdAasjOgU",
+    "https://www.youtube.com/watch?v=Tq92D6wQ1mg",
+    "https://www.youtube.com/watch?v=LeAltgu_pbM",
+)
+
+
+def canary_answers(probe, classify) -> list[tuple[str, str, str]]:
+    """Ask yt-dlp about every CANARY_URLS video, anonymously: [(url, kind, what it said)].
+
+        probe     playback._probe_stream_error (the program's own check)
+        classify  download._classify_error
+    kind is "played" (no error), "could not run" (the check itself failed,
+    e.g. no yt-dlp), or what classify() says: "login", "other", "unknown".
+    yt-dlp uses its own default clients (MPV_YTDL_OPTIONS=none), not the
+    android client the player uses by default: that client often gets past
+    the age check, so it would never show the sign-in error. Your
+    MPV_YTDL_COOKIES and MPV_YTDL_OPTIONS are put back afterwards.
+    Called by: section H (H15).
+    """
+    from ytmusic_cli.hardening import _ToolMessage
+    saved = {name: os.environ.pop(name, None) for name in ("MPV_YTDL_COOKIES", "MPV_YTDL_OPTIONS")}
+    os.environ["MPV_YTDL_OPTIONS"] = "none"
+    answers = []
+    try:
+        for url in CANARY_URLS:
+            said = probe(url)
+            if not said:
+                answers.append((url, "played", ""))
+            elif isinstance(said, _ToolMessage):
+                answers.append((url, "could not run", str(said)))
+            else:
+                answers.append((url, classify(said)[0], str(said)))
+    finally:
+        for name, value in saved.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+    return answers
 
 
 def call_problems(project: Path) -> tuple[list[str], int]:
@@ -1258,31 +1298,25 @@ try:
             result("SKIP", canary_label, "runs with --network")
         else:
             from ytmusic_cli.download import _classify_error
-            from ytmusic_cli.hardening import _ToolMessage
             from ytmusic_cli.playback import _probe_stream_error
             start = time.monotonic()
-            yours = os.environ.pop("MPV_YTDL_COOKIES", None)      # without a login, always
-            try:
-                said = _probe_stream_error(CANARY_URL)
-            finally:
-                if yours is not None:
-                    os.environ["MPV_YTDL_COOKIES"] = yours
-            kind, reason, _note = _classify_error(said)
+            answers = canary_answers(_probe_stream_error, _classify_error)
             took = time.monotonic() - start
-            if not said:
-                result("WARN", canary_label, "the test video now plays without a login, so it tests "
-                       "nothing: put another age-restricted video in CANARY_URL", took)
-            elif kind == "unknown":
-                check(canary_label, False, f"yt-dlp said: {said[:300]} -- update yt-dlp (python -m pip "
-                      "install --upgrade yt-dlp); if this stays, add the wording to _LOGIN_ERRORS in "
-                      "ytmusic_cli/download.py", took)
-            elif isinstance(said, _ToolMessage):
-                result("WARN", canary_label, f"the check could not run: {said[:300]}", took)
-            elif kind == "other":
-                result("WARN", canary_label, f"yt-dlp gave another kind of error: {reason} ({said[:200]}). "
-                       "If the video is gone, put another age-restricted one in CANARY_URL", took)
-            else:
+            unknown = [(url, said) for url, kind, said in answers if kind == "unknown"]
+            if unknown:
+                url, said = unknown[0]
+                check(canary_label, False, f"{url[-11:]}: yt-dlp said: {said[:300]} -- update yt-dlp "
+                      "(python -m pip install --upgrade yt-dlp); if this stays, add the wording to "
+                      "_LOGIN_ERRORS in ytmusic_cli/download.py", took)
+            elif any(kind == "login" for _url, kind, _said in answers):
                 check(canary_label, True, "", took)
+            elif all(kind == "could not run" for _url, kind, _said in answers):
+                result("WARN", canary_label, f"the check could not run: {answers[0][2][:300]}", took)
+            else:
+                summary = "; ".join(f"{url[-11:]} {kind}" + (f" ({said[:80]})" if said else "")
+                                    for url, kind, said in answers)
+                result("WARN", canary_label, "none of the test videos gave a sign-in error, so this "
+                       f"tested nothing: {summary}. Replace them in CANARY_URLS", took)
 
     # ====================================================================== I
     if section("I", "Background downloader"):
