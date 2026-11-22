@@ -8,12 +8,16 @@ All of the program is in the ytmusic_cli folder next to this file. Keep the
 two together. To read the code, start at ytmusic_cli/__init__.py (the module
 map and the full guide) or ytmusic_cli/cli.py (main()).
 
+The window (`python 14.0.0.py gui`) is in the ytmusic_gui folder, also next
+to this file; it needs PySide6 (see requirements.in).
+
 This file does one thing before loading that code: it makes sure no other
 account could have changed it. Python runs whatever .py (or cached .pyc)
 files it finds, so a folder another account can write to would let that
-account run code as you. Checked: the ytmusic_cli folder (_check_package)
-and your library folders' .pth files (_check_libraries); the libraries
-themselves are checked by the package right before it loads each one.
+account run code as you. Checked: the ytmusic_cli folder and, when it is
+there, the ytmusic_gui folder (_check_package), and your library folders'
+.pth files (_check_libraries); the libraries themselves are checked by the
+package right before it loads each one.
 """
 import os
 import stat
@@ -22,6 +26,7 @@ from pathlib import Path
 
 _PROJECT = Path(__file__).resolve().parent      # this file's folder
 _PACKAGE = _PROJECT / "ytmusic_cli"             # the program's code
+_GUI_PACKAGE = _PROJECT / "ytmusic_gui"         # the window's code (optional)
 _GROUP_OK: dict[int, bool] = {}                 # group id -> "only you are in it" (checked once)
 def _others_can_write(st: os.stat_result) -> bool:
     """True when an account other than the owner could modify the file or folder.
@@ -108,22 +113,19 @@ def _refuse(path: Path, problem: str, library: str = "") -> None:
              "(a __pycache__ file can simply be deleted; Python rebuilds it).")
 
 
-def _check_package() -> None:
-    """Stop with a clear message if another account could change the program's code.
+def _check_folder(package: Path) -> int:
+    """Refuse if another account could change `package`; return how many .py files it has.
 
-    Checks the ytmusic_cli folder, every .py file in it, and its __pycache__
-    folder and files: each must be a real file/folder (not a symlink), owned
-    by you or root, and not writable by any other account.
-    Called by: the start of this file, before anything is imported from ytmusic_cli.
+    Checks the folder, every .py file in it, and its __pycache__ folder and
+    files: each must be a real file/folder (not a symlink), owned by you or
+    root, and not writable by any other account.
+    Called by: _check_package().
     """
     me = os.getuid()
-    if not _PACKAGE.is_dir():
-        sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 14.0.0.py.")
-    targets = [_PACKAGE]
     try:
-        targets += sorted(_PACKAGE.glob("*.py"))
-        cache = _PACKAGE / "__pycache__"
+        sources = sorted(package.glob("*.py"))
+        targets = [package, *sources]           # the folder itself is checked first
+        cache = package / "__pycache__"
         if cache.exists():
             targets += [cache, *sorted(cache.iterdir())]
         for path in targets:
@@ -131,10 +133,26 @@ def _check_package() -> None:
             if problem:
                 _refuse(path, problem)
     except OSError as exc:
-        sys.exit(f"Refusing to start: cannot check {_PACKAGE}: {exc.strerror or exc}")
-    if len(targets) < 2:
+        sys.exit(f"Refusing to start: cannot check {package}: {exc.strerror or exc}")
+    return len(sources)
+
+
+def _check_package() -> None:
+    """Stop with a clear message if another account could change the program's code.
+
+    ytmusic_cli must be there; ytmusic_gui (the window) is checked whenever
+    it is there, even for commands that never open the window, because any
+    command could import it.
+    Called by: the start of this file, before anything is imported from either folder.
+    """
+    if not _PACKAGE.is_dir():
+        sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
+                 "Keep the ytmusic_cli folder next to 14.0.0.py.")
+    if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
                  "Copy the whole ytmusic_cli folder from the 14.0.0 download.")
+    if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
+        _check_folder(_GUI_PACKAGE)
 
 
 if __name__ == "__main__":

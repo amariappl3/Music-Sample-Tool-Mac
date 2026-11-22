@@ -34,6 +34,13 @@ INSTALL (one time)
         pip install pyacoustid        # optional: AcoustID tag checking
         sudo apt install mpv ffmpeg libchromaprint-tools
 
+THE WINDOW (14.0.0)
+    {prog} gui              search, play, the player and the queue in a window.
+                            Needs PySide6:  pip install PySide6-Essentials
+                            (or, pinned: pip install --require-hashes -r requirements.lock)
+                            The commands below keep working as before; both use
+                            the same queue, player and logins.
+
 QUICK START
     {prog} search "daft punk around the world"
     {prog} play "daft punk around the world"
@@ -230,6 +237,9 @@ QUEUE
     {prog} queue play|sync [--start N] [--no-clear] [--video]
                            [--no-keep-alive]
                            [--cookies SOURCE]
+
+WINDOW
+    {prog} gui                          open the window (needs PySide6)
 
 DOWNLOAD
     {prog} download TARGET [--kind song|album|playlist] [--index N]

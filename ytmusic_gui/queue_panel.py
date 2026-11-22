@@ -1,0 +1,212 @@
+"""ytmusic_gui/queue_panel.py: QueuePanel, the stored queue and what you can do with it.
+
+    Queue: 12 track(s)
+    > 1. Artist - Title  [local]        (">" marks the track playing now)
+      2. ...
+    [Play queue] [Remove] [Clear] [Clear all]
+
+The list is the same stored queue the command line uses (`queue list`),
+so changes made in a terminal show up here too: it is re-read every few
+seconds and after every change. Play queue starts at the selected track.
+"""
+
+from pathlib import Path
+from typing import Callable, Optional
+
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+)
+
+from ytmusic_cli import services
+from ytmusic_cli.constants import YTMusicWrapperError
+
+from .common import ask_yes_no, plain_label
+from .workers import JobRunner
+
+_REFRESH_MS = 3000        # re-read the stored queue this often
+
+
+class QueuePanel(QWidget):
+    """The stored queue: Play queue, Remove, Clear, Clear all."""
+
+    def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
+                 parent: QWidget | None = None) -> None:
+        """`work` runs changes, `poll` re-reads the queue; `report(message, is_error)` shows results."""
+        super().__init__(parent)
+        self._work, self._poll, self._report = work, poll, report
+        self._root: Optional[Path] = None
+        self._entries: list[services.QueueEntry] = []
+        self._again = False                   # a refresh was asked while the poller was busy
+
+        self.heading = plain_label("Queue", stretch=True)
+        self.entries = QListWidget()
+        self.entries.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.play_button = QPushButton("Play queue")
+        self.play_button.setToolTip("Play the queue, starting at the selected track")
+        self.remove_button = QPushButton("Remove")
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.setToolTip("Remove every track except the one playing now")
+        self.clear_all_button = QPushButton("Clear all")
+        self.clear_all_button.setToolTip("Remove every track, and stop the player")
+
+        buttons = QHBoxLayout()
+        for button in (self.play_button, self.remove_button, self.clear_button, self.clear_all_button):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.heading)
+        layout.addWidget(self.entries, 1)
+        layout.addLayout(buttons)
+
+        self.play_button.clicked.connect(self.play_queue)
+        self.remove_button.clicked.connect(self.remove_selected)
+        self.clear_button.clicked.connect(lambda: self.clear(False))
+        self.clear_all_button.clicked.connect(lambda: self.clear(True))
+        self.entries.itemDoubleClicked.connect(lambda _item: self.play_queue())
+        self.entries.currentItemChanged.connect(lambda *_: self._update_buttons())
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
+        poll.busy_changed.connect(self._poll_idle)
+        self._update_buttons()
+
+    def set_ready(self, root: Optional[Path]) -> None:
+        """Called by MainWindow once the library folder is known; starts the refresh timer."""
+        self._root = root
+        if root is not None:
+            self._timer.start(_REFRESH_MS)
+            self.refresh()
+        self._update_buttons()
+
+    def stop_polling(self) -> None:
+        """Stop re-reading the queue. Called by: MainWindow.closeEvent()."""
+        self._timer.stop()
+
+    def _update_buttons(self) -> None:
+        """Buttons only work when there is something to act on."""
+        ready, has = self._root is not None, bool(self._entries)
+        self.play_button.setEnabled(ready and has)
+        self.remove_button.setEnabled(ready and self.entries.currentRow() >= 0)
+        self.clear_button.setEnabled(ready and has)
+        self.clear_all_button.setEnabled(ready)
+
+    # ---- showing the queue ----------------------------------------------
+
+    def refresh(self) -> None:
+        """Re-read the stored queue on the poll runner.
+
+        If the poller is busy, the refresh is remembered and runs as soon as
+        it is free (_poll_idle), so a refresh asked after a change is never lost.
+        """
+        root = self._root
+        if root is None:
+            return
+        if self._poll.busy:
+            self._again = True
+            return
+        self._again = False
+        self._poll.submit(lambda: services.queue_state(root), self.show_state,
+                          lambda message, bug: self._report(message, True), "Read queue")
+
+    def _poll_idle(self, busy: bool) -> None:
+        """The poller is free again: run a refresh that had to wait."""
+        if not busy and self._again:
+            self.refresh()
+
+    def show_state(self, state: services.QueueState) -> None:
+        """Show `state`, keeping the selection on the same track where possible."""
+        selected = self._selected_entry()
+        self._entries = state.entries
+        self.entries.clear()
+        for number, entry in enumerate(state.entries, 1):
+            mark = ">" if number - 1 == state.playing_index else " "
+            item = QListWidgetItem(f"{mark} {number:>3}. {entry.label()}  [{entry.source or 'remote'}]")
+            item.setData(Qt.ItemDataRole.UserRole, entry.video_id)
+            self.entries.addItem(item)
+            if selected is not None and entry.video_id == selected:
+                self.entries.setCurrentItem(item)
+        self.heading.setText(f"Queue: {len(state.entries)} track(s)"
+                             + ("" if state.playing_index is None
+                                else f", playing entry {state.playing_index + 1}"))
+        self._update_buttons()
+
+    def _selected_entry(self) -> Optional[str]:
+        """The video ID of the selected entry, or None."""
+        item = self.entries.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    # ---- changing the queue -----------------------------------------------
+
+    def _run(self, work: Callable[[], object], done: Callable[[object], None], label: str) -> None:
+        """Run a change on the work runner; refresh the list afterwards, also on failure."""
+        def finished(value: object) -> None:
+            done(value)
+            self.refresh()
+
+        def failed(message: str, bug: bool) -> None:
+            self._report(message, True)
+            self.refresh()
+        self._work.submit(work, finished, failed, label)
+
+    def play_queue(self) -> None:
+        """Play the queue from the selected entry (or entry 1)."""
+        root = self._root
+        if root is None or not self._entries:
+            return
+        start = max(self.entries.currentRow(), 0) + 1
+
+        def done(result: object) -> None:
+            assert isinstance(result, services.QueueStartResult)
+            if result.playing:
+                self._report(f"Playing {result.count} track(s) from entry {result.start_index + 1}.", False)
+            else:
+                self._report(f"Queued {result.count} track(s), but mpv is not playing. "
+                             + (result.probe_msg or result.stderr_tail or ""), True)
+
+        self._report("Starting the queue ...", False)
+        self._run(lambda: services.start_queue(root, start), done, "Play queue")
+
+    def remove_selected(self) -> None:
+        """Remove the selected entry, but only if it is still the same track.
+
+        The queue may have changed since the list was drawn (a terminal can
+        change it too); removing "entry N" then would remove another track.
+        So the track is checked right before removing.
+        """
+        root, number, expected = self._root, self.entries.currentRow() + 1, self._selected_entry()
+        if root is None or number < 1 or expected is None:
+            return
+
+        def work() -> services.QueueRemoveResult:
+            entries = services.queue_state(root).entries
+            if number > len(entries) or entries[number - 1].video_id != expected:
+                raise YTMusicWrapperError("The queue changed in the meantime; nothing was removed. "
+                                          "Select the track again.")
+            return services.queue_remove(root, number)
+
+        def done(result: object) -> None:
+            assert isinstance(result, services.QueueRemoveResult)
+            self._report(f"Removed {result.removed.label()}. Queue now has {result.total}.", False)
+
+        self._run(work, done, "Remove")
+
+    def clear(self, clear_all: bool) -> None:
+        """Clear the queue (keeping the playing track), or everything with `clear_all`; asks first."""
+        root = self._root
+        if root is None:
+            return
+        question = ("Remove every track from the queue and stop the player?" if clear_all
+                    else "Remove every track from the queue except the one playing now?")
+        if not ask_yes_no(self, "Clear the queue", question):
+            return
+
+        def done(result: object) -> None:
+            assert isinstance(result, services.QueueClearResult)
+            kept = f"; kept {result.kept.label()} (playing now)" if result.kept else ""
+            self._report(f"Cleared {result.removed_count} track(s){kept}.", False)
+            if result.mpv_action == "error":
+                self._report("The player did not answer, so its playlist was left alone. "
+                             "Press Stop, or Play queue to start again.", True)
+
+        self._run(lambda: services.queue_clear(root, clear_all), done, "Clear")

@@ -49,12 +49,16 @@ SECTIONS (each result line starts with its letter and number)
     L  Your old suites (tests/legacy), run unchanged through the
        adapter; checks that only applied to an older version are shown as
        OBSOLETE, not FAIL
+    U  14.0.0: the shared core (tests/test_14_core.py) and the window
+       (tests/test_14_gui.py, skipped without PySide6); `gui` without a
+       desktop; the window's code checked at start; the command line never
+       loads the window
 
 YOUR POINTS A-D
     The summary ends with a scorecard that adds the sections up under the
     four goals of this project: A works with no silent errors (sections
-    A B D I L), B runs quickly (J), C is easy to follow (R), D is secure and
-    hardened (C E F G H).
+    A B D I L U), B runs quickly (J), C is easy to follow (R), D is secure
+    and hardened (C E F G H).
 
 READING THE OUTPUT
     PASS / FAIL / SKIP / WARN per check, with the time it took. A FAIL
@@ -115,7 +119,7 @@ if not _holds_13(PROJECT):
              "Pass the folder that does, e.g.:  python tests/stress_13_0_0.py ~/path/to/folder")
 if os.getuid() == 0:
     sys.exit("Run this as your normal account, not root: the ownership checks need it.")
-ONLY = set((OPT.only or "SABCDEFGHIJRL").upper().replace(",", ""))
+ONLY = set((OPT.only or "SABCDEFGHIJRLU").upper().replace(",", ""))
 REPS = {"fuzz": 400 if OPT.quick else 3000, "cli_values": 8 if OPT.quick else 24,
         "workers": 4 if OPT.quick else 8, "per_worker": 10 if OPT.quick else 25,
         "unlocks": 8 if OPT.quick else 30, "threads": 3 if OPT.quick else 6,
@@ -1402,6 +1406,75 @@ try:
                     check(summary, not fails, " | ".join(fails[:6]), secs)
                 for label in obsolete:
                     result("OBSOLETE", f"{name}: {label}", OBSOLETE[label])
+
+    # ====================================================================== U
+    if section("U", "14.0.0: the shared core and the window"):
+        # U1, U2: the two 14.0.0 test files, each line "  PASS  ..." / "  FAIL  ...".
+        for name, limit in (("test_14_core.py", 300), ("test_14_gui.py", 300)):
+            path = PROJECT / "tests" / name
+            if not path.is_file():
+                result("SKIP", f"{name}: not found in tests/")
+                continue
+            start = time.monotonic()
+            try:
+                done = subprocess.run([sys.executable, str(path)], capture_output=True, text=True,
+                                      errors="replace", timeout=limit, cwd=PROJECT, env=dict(TEST_ENV),
+                                      stdin=subprocess.DEVNULL)
+                raw, code = done.stdout + done.stderr, done.returncode
+            except subprocess.TimeoutExpired as exc:
+                raw, code = f"{exc.stdout or ''}\ntimed out after {limit}s", -999
+            secs = time.monotonic() - start
+            RAW_LOGS.append((name, raw))
+            if raw.lstrip().startswith("SKIP:"):
+                result("SKIP", f"{name}: " + raw.strip().splitlines()[0][5:].strip(), seconds=secs)
+                continue
+            passes = len(re.findall(r"^\s*PASS\s", raw, re.M))
+            fails = [line.strip() for line in raw.splitlines() if re.match(r"^\s*FAIL\s", line)]
+            summary = f"{name}: {passes} passed, {len(fails)} failed"
+            if code == -999:
+                check(summary, False, "timed out", secs)
+            elif not fails and code != 0:
+                check(summary, False, "crashed: " + (raw.strip().splitlines() or ["(no output)"])[-1][:200], secs)
+            else:
+                check(summary, not fails and passes > 0, " | ".join(fails[:6]), secs)
+
+        # U3: `gui` without a desktop session: one clear line, no Qt crash.
+        env = {k: v for k, v in TEST_ENV.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
+        done = subprocess.run([sys.executable, str(ENTRY), "gui"], capture_output=True, text=True,
+                              timeout=60, cwd=WORK, env=env, stdin=subprocess.DEVNULL)
+        text = done.stdout + done.stderr
+        check("`gui` without a desktop session: a clear message, exit 1",
+              done.returncode == 1 and "needs a desktop session" in text and not has_traceback(text),
+              text.strip()[:200])
+
+        # U4: the window's code is checked at start like the program's own.
+        gui_dir = PROJECT / "ytmusic_gui"
+        if gui_dir.is_dir():
+            copy = SCRATCH / "copy-gui"
+            shutil.copytree(PROJECT / "ytmusic_cli", copy / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(gui_dir, copy / "ytmusic_gui", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copy2(ENTRY, copy / ENTRY.name)
+            victim = copy / "ytmusic_gui" / "bridge.py"
+            victim.chmod(0o646)
+            done = subprocess.run([sys.executable, str(copy / ENTRY.name), "--version"], capture_output=True,
+                                  text=True, timeout=60, env=dict(TEST_ENV))
+            check("a window module others can write stops every command",
+                  done.returncode != 0 and "Refusing to start" in done.stderr and "bridge.py" in done.stderr,
+                  (done.stdout + done.stderr).strip()[:200])
+            victim.chmod(0o644)
+            shutil.rmtree(copy, ignore_errors=True)
+        else:
+            result("SKIP", "the window's folder (ytmusic_gui) is not there")
+
+        # U5: the command line never loads the window or PySide6.
+        probe = ("import sys; sys.argv = ['14.0.0.py', 'cookies', 'status']; sys.path.insert(0, %r); "
+                 "from ytmusic_cli.cli import main\ntry:\n    main()\nexcept SystemExit:\n    pass\n"
+                 "print('LOADED:', sorted(m for m in sys.modules if m.split('.')[0] in "
+                 "('PySide6', 'shiboken6', 'ytmusic_gui')))" % str(PROJECT))
+        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=WORK,
+                              env=dict(TEST_ENV), timeout=60)
+        check("commands other than `gui` never load the window or PySide6",
+              "LOADED: []" in done.stdout, (done.stdout + done.stderr).strip()[-200:])
 finally:
     end_section()
     with contextlib.suppress(Exception):
@@ -1426,7 +1499,7 @@ total_time = sum(SECTION_TIME.values())
 out(f"  {'TOTAL':<44}{grand['PASS']:>6}{grand['FAIL']:>6}{grand['SKIP']:>6}{grand['WARN']:>6}"
     f"{grand['OBSOLETE']:>5}{total_time:>8.1f}s")
 out("")
-POINTS = [("A", "works, with no silent errors", "ABDIL"), ("B", "runs quickly", "J"),
+POINTS = [("A", "works, with no silent errors", "ABDILU"), ("B", "runs quickly", "J"),
           ("C", "easy to follow", "R"), ("D", "secure and hardened", "CEFGH")]
 out("  YOUR POINTS A-D                               PASS  FAIL  SKIP  WARN   sections", "H")
 for point, title, letters in POINTS:

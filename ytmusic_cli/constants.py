@@ -37,7 +37,13 @@ _LIBRARY_GROUPS: dict[str, tuple[str, ...]] = {
     "yt_dlp": ("yt_dlp", "yt_dlp_ejs", "requests", "urllib3", "certifi", "idna", "charset_normalizer",
                "websockets", "brotli", "mutagen", "Cryptodome"),
     "acoustid": ("acoustid", "audioread"),
+    # The window (ytmusic_gui) only; the command line never loads it.
+    "PySide6": ("PySide6", "shiboken6"),
 }
+
+# The name pip installs a library under, where it differs from the name
+# Python imports it by (used in the "reinstall it" hint).
+_PIP_NAMES = {"PySide6": "PySide6-Essentials", "Cryptodome": "pycryptodomex"}
 
 
 def _library_problem(root: Path) -> tuple[Path, str] | None:
@@ -97,14 +103,16 @@ def _check_library(name: str) -> None:
     if found:
         path, why = found
         fix = (f"chmod -R go-w '{path}'" if why.startswith("can be changed")
-               else f"reinstall it:  pip install --force-reinstall {name.replace('_', '-')}")
+               else "reinstall it:  pip install --force-reinstall "
+               + _PIP_NAMES.get(name, name.replace('_', '-')))
         raise YTMusicWrapperError(f"Refusing to load {name}: {path} {why}. Fix: {fix}")
 
 
 def _check_libraries_for(library: str) -> None:
     """Check `library` and every library it runs (_LIBRARY_GROUPS) before it is loaded.
 
-    Called by: _ytmusicapi_class(), _yt_dlp(), _yt_dlp_installed(), _acoustid().
+    Called by: _ytmusicapi_class(), _yt_dlp(), _yt_dlp_installed(), _acoustid(),
+    ytmusic_gui.launch.run() (for PySide6).
     """
     for name in _LIBRARY_GROUPS[library]:
         _check_library(name)

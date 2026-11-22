@@ -5,10 +5,11 @@ in the background on their own threads.
 
 HOW TO RUN
     python 14.0.0.py <command> ...      (same commands as 12.2.1)
+    python 14.0.0.py gui                (the window; needs PySide6)
     14.0.0.py is only the starting point; all code is in this folder,
-    ytmusic_cli/. Keep the two together.
+    ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.0.0)
+MODULE MAP (14.0.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -623,6 +624,32 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
+    - NEW  `gui`: a window for search, play, the player and the queue
+           (ytmusic_gui, PySide6-Essentials). The commands work as before;
+           the window and the commands share one queue, player and logins.
+    - CHG  The shared core: ui.py (every message and question goes through
+           get_ui(); the terminal is TerminalUI, the window QtUI) and
+           services.py (search, play, the player and the queue as functions
+           that return data). `play`, `skip`, `pause` and `queue` now print
+           what those functions return: same words, exit codes and mpv
+           calls as 13.1.0 (60 scenarios compared with a simulated mpv).
+    - SEC  A saved login opened for the window is deleted as soon as the
+           new mpv has its own copy (services.mpv_login), not when the
+           program ends.
+    - SEC  14.0.0.py also checks the ytmusic_gui folder at start, and
+           PySide6 is checked like every library before it loads. The
+           window shows text from YouTube only as plain text (Qt reads text
+           that looks like HTML as formatting otherwise).
+    - SEC  Warnings about an old yt-dlp, a vulnerable mpv and an ignored
+           MPV_YTDL_COOKIES reach the window too (through get_ui()).
+    - NEW  MpvSession.media_title(), progress() and back(), for the window.
+    - TEST tests/test_14_core.py (27 checks) and tests/test_14_gui.py
+           (37 checks, needs PySide6; runs without a screen); stress
+           section U runs both and checks the window's start-up rules.
+    - NOT YET  Downloads, `cookies` and browser sign-in in the window
+           (next round); the download questions still ask in the terminal.
 
 CHANGES IN 13.1.0 (over 13.0.0) — under git; checked libraries; smaller modules
     - NEW  The project folder is a git repository. Each change below is

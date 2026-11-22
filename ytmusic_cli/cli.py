@@ -556,6 +556,12 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("--country", default="US")
     _add_output_opts(c)
 
+    gw = sub.add_parser("gui", help="Open the window (needs PySide6; see `help overview`)",
+                        description="Open the YouTube Music window: search, play, the player "
+                                    "and the queue. Uses --outdir, --auth and --no-tracker "
+                                    "like every command.")
+    _add_library_opts(gw)
+
     return p
 
 
@@ -657,6 +663,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.command in (None, "help"):
             _print_help(getattr(args, "topic", None))
             return 0
+        # The window. It chooses logins itself (services.mpv_login) and asks
+        # its questions in dialogs, so it skips _prepare_login below. It is
+        # the one place this package imports the window's package, and only
+        # here, so commands that never open a window never load PySide6.
+        if args.command == "gui":
+            try:
+                from ytmusic_gui.launch import run as run_window
+            except ImportError as exc:
+                if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
+                    raise
+                print("Error: the window's code folder (ytmusic_gui) is missing. "
+                      "Keep it next to 14.0.0.py.", file=sys.stderr)
+                return 1
+            return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
         # The login for download / play / queue play|sync: --cookies, a "use
         # once" sign-in or your saved default (a saved keyring login asks its
         # password here); with none, a terminal is asked whether to sign in.
