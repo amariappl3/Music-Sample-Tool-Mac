@@ -111,6 +111,11 @@ class TerminalUI:
 
 # The interface in use. One per process: the command line never changes it;
 # the window replaces it once, at start, before any work begins.
+# Only one terminal question may be on screen at a time, even when tracks
+# download in parallel or the queue watcher runs (14.0.1: moved here from
+# download.py, so every module that asks can share it).
+_PROMPT_LOCK = threading.Lock()
+
 _current: TerminalUI = TerminalUI()
 _current_lock = threading.Lock()
 

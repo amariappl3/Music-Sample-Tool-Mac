@@ -221,8 +221,11 @@ for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")):
             name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
             if name in ("input", "getpass"):
                 offenders.append(f"{path.name}:{node.lineno}")
-# Still reading the terminal directly (moved in a later round): the download questions.
-EXPECTED = {"download.py", "commands_download.py"}
+# Still reading the terminal directly: the questions of `download --wait` and
+# `download --status` in a terminal (the window answers the background
+# downloader's questions through services instead). 14.0.1 moved some of
+# them from download.py to tagging.py and login_errors.py.
+EXPECTED = {"download.py", "tagging.py", "login_errors.py", "commands_download.py"}
 others = [o for o in offenders if o.split(":")[0] not in EXPECTED]
 check("only the download questions (next round) still read the terminal", not others, ", ".join(others))
 

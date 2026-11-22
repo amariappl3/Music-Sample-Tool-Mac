@@ -32,9 +32,16 @@ MODULE MAP (14.0.0)   (the window, ytmusic_gui, has its own map in its __init__.
     signin.py         5c-2       browser sign-in, the browser check,
                                  which login a command uses
     cookies_command.py 14b       the `cookies` command
-    download.py       6, 7, 8    yt-dlp downloads, AcoustID check
+    tagging.py        7          AcoustID check, the tag and "already
+                                 downloaded" questions, re-tagging
+    login_errors.py   8          which errors a login can fix, the loud
+                                 "unrecognised error" warning, the
+                                 "retry with a login?" question
+    download.py       6, 8       yt-dlp downloads, one track, --wait
     ytmusic_api.py    12         the YouTubeMusic class (network calls)
     downloader_state.py 8b       the downloader's state files, the banners
+    downloader_client.py 8b      reaching the downloader: its socket, the
+                                 saved reports, the question choices
     background.py     8b         the background downloader process
     playback.py       10, 11     mpv control, look-ahead, playback
     commands_player.py 14        `skip`, `pause`

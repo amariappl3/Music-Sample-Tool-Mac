@@ -32,7 +32,7 @@ from .storage import (
 )
 from .mpv_cleanup import _remove_socket_dir
 from .downloader_state import _notice_set
-from .download import _PROMPT_LOCK
+from .ui import _PROMPT_LOCK
 from .ytmusic_api import YouTubeMusic
 from .playback import (
     _block_until_idle, _playback_failed_hint, _probe_stream_error, _wait_for_process_exit,

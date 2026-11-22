@@ -387,7 +387,7 @@ def canary_answers(probe, classify) -> list[tuple[str, str, str]]:
     """Ask yt-dlp about every CANARY_URLS video, anonymously: [(url, kind, what it said)].
 
         probe     playback._probe_stream_error (the program's own check)
-        classify  download._classify_error
+        classify  login_errors._classify_error
     kind is "played" (no error), "could not run" (the check itself failed,
     e.g. no yt-dlp), or what classify() says: "login", "other", "unknown".
     yt-dlp uses its own default clients (MPV_YTDL_OPTIONS=none), not the
@@ -607,7 +607,7 @@ try:
                   (done.stdout + done.stderr).strip()[-300:], time.monotonic() - start)
 
     # import the package in this process (after HOME was replaced)
-    from ytmusic_cli import background, cli as climod, hardening, models, playback, storage  # noqa: E402
+    from ytmusic_cli import cli as climod, downloader_client, hardening, models, playback, storage  # noqa: E402
     from ytmusic_cli import cookie_files, cookies_command, keyring_logins, signin  # noqa: E402
     logins = _Joined(signin, keyring_logins, cookie_files, cookies_command)
     from ytmusic_cli.constants import BASE_URL, UntrustedProgramError, YTMusicWrapperError  # noqa: E402
@@ -1297,7 +1297,7 @@ try:
         if not OPT.network:
             result("SKIP", canary_label, "runs with --network")
         else:
-            from ytmusic_cli.download import _classify_error
+            from ytmusic_cli.login_errors import _classify_error
             from ytmusic_cli.playback import _probe_stream_error
             start = time.monotonic()
             answers = canary_answers(_probe_stream_error, _classify_error)
@@ -1307,7 +1307,7 @@ try:
                 url, said = unknown[0]
                 check(canary_label, False, f"{url[-11:]}: yt-dlp said: {said[:300]} -- update yt-dlp "
                       "(python -m pip install --upgrade yt-dlp); if this stays, add the wording to "
-                      "_LOGIN_ERRORS in ytmusic_cli/download.py", took)
+                      "_LOGIN_ERRORS in ytmusic_cli/login_errors.py", took)
             elif any(kind == "login" for _url, kind, _said in answers):
                 check(canary_label, True, "", took)
             elif all(kind == "could not run" for _url, kind, _said in answers):
@@ -1332,7 +1332,7 @@ try:
         else:
             for cycle in range(1, REPS["dl_cycles"] + 1):
                 start = time.monotonic()
-                background._dl_start_session()
+                downloader_client._dl_start_session()
                 deadline = time.monotonic() + 10
                 code, text = 1, ""
                 while time.monotonic() < deadline:

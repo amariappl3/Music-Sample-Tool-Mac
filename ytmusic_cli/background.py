@@ -15,8 +15,6 @@ import shutil
 import signal
 import socket
 import stat
-import subprocess
-import sys
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -24,22 +22,23 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    _ATTENTION_TEXT, _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_REPORTS,
-    _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
-    _DL_READ_TIMEOUT, _DL_REPORTS_NAME, _DL_REQUEST_MAX, _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
-    _DL_START_LOCK_NAME, _DL_START_WAIT, _DL_STOP_WAIT, _DL_TRACE_NAME, _entry_script,
-    _MAX_INPUT, _TRUSTED_NOTIFY, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
+    _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
+    _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
+    _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
     FALLBACK_ARTIST, YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _env_flag, _is_valid_id, _new_staging_dir, _peer_credentials_ok,
-    _resolve_tool, _safe_json_load, _set_trace_file, _trace, song_url,
+    _set_trace_file, _trace, song_url,
 )
-from .storage import _file_lock, _true_category, LibraryIndex
-from .cookie_files import _atomic_write_private
+from .storage import _true_category, LibraryIndex
 from .downloader_state import _dl_file, _notice_set
 from .keyring_logins import _is_unlocked_copy
-from .download import _download_track_safely, _retag_existing, Question, TrackTask
+from .download import _download_track_safely, Question, TrackTask
+from .tagging import _retag_existing
+from .downloader_client import (
+    _desktop_notice, _dl_connect, _dl_read_line, _load_reports, _QUESTION_CHOICES, _save_report,
+)
 
 
 # ============================================================================
@@ -96,18 +95,7 @@ from .download import _download_track_safely, _retag_existing, Question, TrackTa
 #   downloader.sock, downloader.lock, download-attention,
 #   download-albumfill, download-reports.json, downloader.trace (only with YTMUSIC_TRACE=1)
 
-# What each kind of question offers: (answer word, text shown to you).
-_QUESTION_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
-    "exists": (("replace", "Replace the track"), ("retag", "Re-tag only"),
-               ("skip", "Do nothing")),
-    # "login" offers your saved login (opened where you answer) or Firefox.
-    "login": (("login", "Retry with a login"),
-              ("nologin", "Do not use one (the track stays undownloaded)")),
-    "tags": (("keep", "Keep YouTube's tags"), ("acoustid", "Use AcoustID's tags")),
-    # Made only when a SAVED answer was tried and did not work (see
-    # DownloaderSession._resolve_question). It always waits for you.
-    "failed": (("retry", "Try the same answer again"), ("drop", "Give up on this track")),
-}
+
 
 
 def _question_signature(question: "Question") -> Optional[str]:
@@ -175,227 +163,6 @@ def _task_from_dict(data: Any) -> TrackTask:
     if source is not None and (len(source) > _MAX_INPUT or _CONTROL_RE.search(source)):
         raise YTMusicWrapperError("a track has an invalid login source")
     return TrackTask(**values)
-
-
-# ---- the banner file, the desktop notice and the reports -------------------
-
-
-def _desktop_notice() -> None:
-    """Show ONE desktop notification with the fixed sentence, when that is possible.
-
-    Safeguards: it is skipped unless a desktop session is reachable
-    (DISPLAY, WAYLAND_DISPLAY or DBUS_SESSION_BUS_ADDRESS is set); notify-send
-    is run only from a trusted place (_resolve_tool) and only with a fixed
-    list of arguments, never through a shell; it gets 5 seconds; and any
-    failure is ignored. Who calls it once per batch: _sync_attention().
-    Called by: DownloaderSession._sync_attention().
-    """
-    if not any(os.environ.get(name) for name in
-               ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")):
-        _trace("_desktop_notice", "no desktop session here: no notification")
-        return
-    try:
-        tool = _resolve_tool("notify-send", _TRUSTED_NOTIFY)
-    except YTMusicWrapperError:
-        _trace("_desktop_notice", "notify-send is not installed in a trusted place: no notification")
-        return
-    try:
-        subprocess.run(
-            [tool, "--app-name=YTMusic CLI", "--expire-time=20000",
-             "YouTube Music downloads", _ATTENTION_TEXT],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=5.0, check=False, shell=False,
-        )
-        _trace("_desktop_notice", "notification sent")
-    except (OSError, subprocess.TimeoutExpired):
-        _trace("_desktop_notice", "notify-send failed: no notification")
-
-
-def _load_reports() -> list[dict[str, Any]]:
-    """Read the saved job reports, oldest first (one report per job).
-
-    An empty list when there are none or the file is damaged. Each report is
-    rebuilt field by field (whole numbers, cleaned short texts), so a
-    damaged or hand-edited file can never put odd values or terminal
-    control codes on your screen.
-        job, label        job number and kind (song, album, playlist)
-        tracks, ok        tracks in the job, tracks downloaded
-        failed            [{title, error}] for each track that did not work
-        parked            questions of this job still waiting
-        answered, auto    questions answered by you / by a saved answer
-        notes             e.g. the album length check when tracks are missing
-    Called by: _save_report(), _cmd_download_status(), DownloaderSession.__init__().
-    """
-    try:
-        path = _dl_file(_DL_REPORTS_NAME)
-    except YTMusicWrapperError:
-        return []
-    raw = _safe_json_load(path)
-    if not isinstance(raw, list):
-        return []
-    whole = lambda value: value if type(value) is int and value >= 0 else 0
-    signed = lambda value: value if type(value) is int else 0
-    listed = lambda value: value if isinstance(value, list) else []
-    reports: list[dict[str, Any]] = []
-    for r in raw[-_DL_MAX_REPORTS:]:
-        if not isinstance(r, dict):
-            continue
-        failed = [f for f in listed(r.get("failed")) if isinstance(f, dict)]
-        reports.append({
-            "job": whole(r.get("job")), "label": _clamp_text(str(r.get("label") or ""), 30),
-            "tracks": whole(r.get("tracks")), "ok": whole(r.get("ok")),
-            "parked": signed(r.get("parked")), "when": whole(r.get("when")),
-            "answered": whole(r.get("answered")), "auto": whole(r.get("auto")),
-            "notes": [_clamp_text(str(n), 300) for n in listed(r.get("notes"))
-                      if isinstance(n, str)][:10],
-            "failed": [{"title": _clamp_text(str(f.get("title") or ""), 120),
-                        "error": _clamp_text(str(f.get("error") or ""), 300)}
-                       for f in failed][:_DL_MAX_TRACKS],
-        })
-    return reports
-
-
-def _save_report(entry: dict[str, Any]) -> None:
-    """Add results to the job's report, keeping the newest _DL_MAX_REPORTS jobs.
-
-    There is ONE report per job: an answered question adds its result to
-    the report of the job it came from (numbers are added up, failures and
-    notes appended), and that report moves to the end as the newest. It may
-    arrive before the job's own report; the sums come out the same.
-    Called by: DownloaderSession._report().
-    """
-    with contextlib.suppress(YTMusicWrapperError, OSError):
-        path = _dl_file(_DL_REPORTS_NAME)
-        with _file_lock(path.with_name(path.name + ".lock")):
-            reports = _load_reports()
-            old = next((r for r in reports if r["job"] == entry["job"]), None)
-            if old is not None:
-                reports.remove(old)
-                for key in ("tracks", "ok", "parked", "answered", "auto"):
-                    entry[key] = old[key] + entry[key]
-                entry["label"] = entry["label"] or old["label"]
-                entry["notes"] = old["notes"] + entry["notes"]
-                entry["failed"] = old["failed"] + entry["failed"]
-            reports = (reports + [entry])[-_DL_MAX_REPORTS:]
-            _atomic_write_private(path, json.dumps(reports).encode("utf-8"))
-
-
-# ---- talking to the session -------------------------------------------------
-
-def _dl_read_line(sock: socket.socket) -> bytes:
-    """Read one newline-ended message from a socket.
-
-    Limits: at most _DL_REQUEST_MAX bytes, and _DL_READ_TIMEOUT seconds in
-    total, so a client that sends a byte now and then cannot hold the
-    downloader up forever. (The socket's own timeout covers each single read.)
-    Called by: _dl_request(), DownloaderSession._handle().
-    """
-    data = bytearray()                      # grows in place: no copy per chunk
-    deadline = time.monotonic() + _DL_READ_TIMEOUT
-    while b"\n" not in data:
-        if time.monotonic() > deadline:
-            raise YTMusicWrapperError("message took too long to arrive")
-        chunk = sock.recv(65536)
-        if not chunk:
-            break
-        data += chunk
-        if len(data) > _DL_REQUEST_MAX:
-            raise YTMusicWrapperError("message too large")
-    return bytes(data)
-
-
-def _dl_connect() -> Optional[socket.socket]:
-    """Connect to the running downloader session, or return None if there is none.
-
-    The socket file must be a socket owned by you, and (on Linux) the
-    process answering must run as you.
-    Called by: _dl_request(), _dl_start_session(), _downloader_main().
-    """
-    try:
-        path = _dl_file(_DL_SOCKET_NAME)
-        st = path.lstat()
-    except (YTMusicWrapperError, OSError):
-        return None
-    if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
-        return None
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.settimeout(5.0)
-    try:
-        sock.connect(str(path))
-    except OSError:
-        sock.close()
-        return None
-    if not _peer_credentials_ok(sock):
-        sock.close()
-        return None
-    return sock
-
-
-def _dl_start_session() -> Optional[socket.socket]:
-    """Start the downloader session and return a connection to it (None if it would not start).
-
-    Only one copy of the tool does this at a time (a file lock): two
-    commands started together make ONE session, and the second reuses it.
-    Called by: _dl_request().
-    """
-    lock_path = _dl_file(_DL_START_LOCK_NAME)
-    if len(str(lock_path.with_name(_DL_SOCKET_NAME))) > _DL_SOCKET_PATH_MAX:
-        _trace("_dl_start_session", "the socket path would be too long: not starting")
-        return None
-    with _file_lock(lock_path):
-        sock = _dl_connect()
-        if sock is not None:
-            return sock
-        _trace("_dl_start_session", "no session is running: starting one")
-        try:
-            subprocess.Popen(
-                [sys.executable, str(_entry_script()), "_downloader"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, cwd=str(lock_path.parent),
-                start_new_session=True, close_fds=True,
-            )
-        except OSError:
-            _trace("_dl_start_session", "the session could not be started")
-            return None
-        deadline = time.monotonic() + _DL_START_WAIT
-        while time.monotonic() < deadline:
-            sock = _dl_connect()
-            if sock is not None:
-                return sock
-            time.sleep(0.1)
-    _trace("_dl_start_session", "the session did not answer in time")
-    return None
-
-
-def _dl_request(payload: dict[str, Any], *, start: bool) -> Optional[dict[str, Any]]:
-    """Send one request to the session and return its reply.
-
-    Returns None when no session is running (and start is False, or one
-    could not be started). start=True starts a session first.
-    Called by: _queue_download(), _cmd_download_status(),
-    _ask_waiting_questions(), _cmd_download_stop().
-    """
-    sock = _dl_connect()
-    if sock is None and start:
-        sock = _dl_start_session()
-    if sock is None:
-        return None
-    try:
-        sock.sendall(json.dumps(payload).encode("utf-8") + b"\n")
-        raw = _dl_read_line(sock)
-    except OSError as exc:
-        raise YTMusicWrapperError(
-            f"The background downloader stopped answering: {exc.strerror or exc}"
-        ) from None
-    finally:
-        sock.close()
-    try:
-        reply = json.loads(raw.decode("utf-8"))
-    except (ValueError, RecursionError):
-        reply = None
-    if not isinstance(reply, dict):
-        raise YTMusicWrapperError("The background downloader sent an answer that could not be read.")
-    return reply
 
 
 # ---- the session itself -----------------------------------------------------

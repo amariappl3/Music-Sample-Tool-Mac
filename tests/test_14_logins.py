@@ -45,7 +45,8 @@ for _name in ("MPV_YTDL_COOKIES", "YTMUSIC_NO_COOKIE_FALLBACK", "YTMUSIC_TRACE")
 (_home / "run").mkdir(mode=0o700)
 
 from ytmusic_cli import (  # noqa: E402
-    background, commands_download, commands_player, commands_queue, download, keyring_logins, signin,
+    background, commands_download, commands_player, commands_queue, download, keyring_logins, login_errors,
+    signin,
 )
 from ytmusic_cli.download import Question, TrackTask  # noqa: E402
 from ytmusic_cli.models import QueueEntry  # noqa: E402
@@ -346,10 +347,10 @@ def wait_download(answers=(), interactive=True, cookie_source=None):
 
 def new_run():
     """Forget the answers and the opened login of the previous run."""
-    download._cookie_fallback_for_run = False
-    download._cookie_hint_shown = False
-    download._fallback_opened = None
-    download._fallback_open_failed = False
+    login_errors._cookie_fallback_for_run = False
+    login_errors._cookie_hint_shown = False
+    login_errors._fallback_opened = None
+    login_errors._fallback_open_failed = False
     OPENED.clear()
 
 
@@ -479,7 +480,7 @@ print("8. errors are sorted, and an unrecognised one is never quiet")
 from ytmusic_cli.hardening import _ToolMessage  # noqa: E402
 from ytmusic_cli.storage import LibraryIndex  # noqa: E402
 # Real wordings from yt-dlp and YouTube. If one stops sorting as listed,
-# a table in download.py was broken by an edit.
+# a table in login_errors.py was broken by an edit.
 WORDINGS = [
     ("login", AGE),
     ("login", "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser "
@@ -507,21 +508,21 @@ WORDINGS = [
     ("unknown", "yt-dlp failed without saying why"),
     ("other", ""),
 ]
-wrong = [(want, text[:60]) for want, text in WORDINGS if download._classify_error(text)[0] != want]
+wrong = [(want, text[:60]) for want, text in WORDINGS if login_errors._classify_error(text)[0] != want]
 check(f"all {len(WORDINGS)} wordings sort as login / other / unknown", not wrong, str(wrong))
 
 rec = Recorder()
 set_ui(rec)
-download._warned_unrecognised.clear()
+login_errors._warned_unrecognised.clear()
 os.environ["YTMUSIC_TRACE"] = "1"
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
-    first = download._login_problem("ERROR: [youtube] abc: Something new happened on YouTube's side")
-    download._login_problem("ERROR: [youtube] xyz: Something new happened on YouTube's side")
-    download._login_problem("ERROR: [youtube] abc: A different new thing")
+    first = login_errors._login_problem("ERROR: [youtube] abc: Something new happened on YouTube's side")
+    login_errors._login_problem("ERROR: [youtube] xyz: Something new happened on YouTube's side")
+    login_errors._login_problem("ERROR: [youtube] abc: A different new thing")
 os.environ.pop("YTMUSIC_TRACE")
 loud = [s for s in rec.said if "UNRECOGNISED ERROR" in s]
-check("an unrecognised error still offers the login (returns a reason)", first == download._UNRECOGNISED)
+check("an unrecognised error still offers the login (returns a reason)", first == login_errors._UNRECOGNISED)
 check("... with a loud warning naming the error and the fix",
       bool(loud) and "Something new happened" in loud[0] and "--upgrade yt-dlp" in loud[0], str(rec.said))
 check("... once per wording: the same error for another video is not repeated; a new wording is",
@@ -529,7 +530,7 @@ check("... once per wording: the same error for another video is not repeated; a
 check("... the trace records the fact, never the error text",
       "_warn_unrecognised" in err.getvalue() and "Something new" not in err.getvalue(), err.getvalue())
 rec.said.clear()
-check("a recognised error gives no warning", download._login_problem(AGE) is not None and not rec.said)
+check("a recognised error gives no warning", login_errors._login_problem(AGE) is not None and not rec.said)
 
 UNKNOWN = "ERROR: [youtube] abc: Yet another new wording"
 
@@ -544,7 +545,7 @@ def odd_ytdlp(url, outdir, fmt, *, cookie_source=None, **kw):
 
 download._run_ytdlp = odd_ytdlp
 new_run()
-download._warned_unrecognised.clear()
+login_errors._warned_unrecognised.clear()
 ok, out, _err = wait_download(["1"])
 check("download --wait, unrecognised error: warned, asked, and Yes retries with the saved login",
       ok and calls[1] == str(OPENED[-1]) and "RECOGNISE" in out.upper()
@@ -569,17 +570,17 @@ lib = LibraryIndex(root)
 task8 = TrackTask(video_id="CCCCCCCCCCC", url=STREAM, title="T", library_root=str(root))
 _url, ok, msg, q = download._download_track(task8, lib, _home, mode="yes")
 check("a track that failed with an unrecognised error is tagged in its failure message",
-      not ok and msg.startswith(download._UNRECOGNISED_TAG) and q is None, msg)
+      not ok and msg.startswith(login_errors._UNRECOGNISED_TAG) and q is None, msg)
 _url, ok, msg, q = download._download_track(task8, lib, _home, mode="park")
 check("a background track with an unrecognised error parks a login question naming it",
-      q is not None and q.kind == "login" and q.detail["reason"] == download._UNRECOGNISED[0], repr(q))
+      q is not None and q.kind == "login" and q.detail["reason"] == login_errors._UNRECOGNISED[0], repr(q))
 download._download_one = lambda *a, **k: (False, Path(), _ToolMessage("refusing a file outside the staging folder"), {})
 _url, ok, msg, q = download._download_track(task8, lib, _home, mode="park")
 check("the tool's own message is not tagged and parks no question", not ok and q is None
-      and not msg.startswith(download._UNRECOGNISED_TAG), msg)
+      and not msg.startswith(login_errors._UNRECOGNISED_TAG), msg)
 download._download_one = real_one
 
-download._warned_unrecognised.clear()
+login_errors._warned_unrecognised.clear()
 OPENED.clear()
 rec = Recorder(choices=[0])
 set_ui(rec)
@@ -590,7 +591,7 @@ check("a stream with an unrecognised yt-dlp error: loud warning, then the login 
       str(rec.said))
 rec = Recorder(choices=[0])
 set_ui(rec)
-download._warned_unrecognised.clear()
+login_errors._warned_unrecognised.clear()
 simulate(needs_login=True, why=UNKNOWN)
 commands_player.play_target(STREAM, explicit="none")
 check("--cookies none: still warned, never asked", not rec.asked

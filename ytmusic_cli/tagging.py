@@ -1,0 +1,304 @@
+"""ytmusic_cli/tagging.py: checking and fixing the tags of a downloaded track.
+
+The AcoustID fingerprint check (the "sidecar": does the audio really match
+the title YouTube gave it?), the two questions a download may ask about the
+library (keep which tags; the track is already downloaded: replace, re-tag
+or skip), and re-tagging a file in place with ffmpeg.
+
+14.0.1: moved here unchanged from download.py (its section 7), to keep
+every module under 1,300 lines.
+
+Sections in this file (same numbers as in 12.2.1):
+    7. SIDECAR (AcoustID fingerprint verification)
+"""
+
+
+import contextlib
+import functools
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+from .constants import (
+    _acoustid, _FFMPEG_TIMEOUT, _MAX_PROMPT_INVALID,
+    _SAFE_KEY_RE, _TRUSTED_FFMPEG,
+    _TRUSTED_FPCALC, YTMusicWrapperError,
+)
+from .hardening import (
+    _clamp_text, _ensure_not_symlink, _resolve_tool,
+    _safe_metadata_value, _trace, _validate_prompt_input,
+)
+from .secret_files import _acoustid_api_key
+from .ui import _PROMPT_LOCK
+
+
+# ============================================================================
+# 7. SIDECAR (AcoustID fingerprint verification)
+# ============================================================================
+
+@functools.lru_cache(maxsize=1)
+def _harden_acoustid() -> bool:
+    """Make the acoustid library use HTTPS and a trusted fpcalc program.
+
+    Returns True when the library's address is HTTPS (or it has none to
+    change). False, with a warning, if it is still plain HTTP after trying:
+    then no fingerprint is sent (13.0.0; 12.2.1 hid that failure).
+    Called by: _sidecar_fingerprint_lookup().
+    """
+    acoustid = _acoustid()
+    if acoustid is None:
+        return False
+    base = getattr(acoustid, "API_BASE_URL", "")
+    if isinstance(base, str) and base.startswith("http://api.acoustid.org"):
+        secure = "https://" + base[len("http://"):]
+        try:
+            setter = getattr(acoustid, "set_base_url", None)
+            if callable(setter):
+                setter(secure)
+            else:
+                acoustid.API_BASE_URL = secure
+        except Exception as exc:  # noqa: BLE001 - any library change lands here; reported below
+            _trace("_harden_acoustid", f"switching to HTTPS failed: {exc!r}")
+    still = getattr(acoustid, "API_BASE_URL", "")
+    if isinstance(still, str) and still.startswith("http://"):
+        print("  [sidecar] The acoustid library could not be switched to HTTPS; "
+              "AcoustID checks are skipped.", file=sys.stderr)
+        return False
+    if "FPCALC" not in os.environ:
+        with contextlib.suppress(YTMusicWrapperError):
+            os.environ["FPCALC"] = _resolve_tool("fpcalc", _TRUSTED_FPCALC)
+    return True
+
+
+def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[str, Any]]:
+    """Fingerprint a file and ask AcoustID what recording it is.
+
+    Returns {"artist", "album", "title", ...} for a confident match, else
+    None. This sends the fingerprint (not the audio) to acoustid.org.
+
+    Called by: _sidecar_verify().
+    """
+    acoustid = _acoustid()
+    if acoustid is None or not _SAFE_KEY_RE.match(api_key):
+        return None
+    if not _harden_acoustid():          # never send a fingerprint over plain HTTP
+        return None
+    try:
+        duration, fingerprint = acoustid.fingerprint_file(str(file_path))
+    except acoustid.NoBackendError:
+        print("  [sidecar] Chromaprint not found. Install: sudo apt install libchromaprint-tools", file=sys.stderr)
+        return None
+    except acoustid.FingerprintGenerationError:
+        print(f"  [sidecar] Could not fingerprint {file_path.name}", file=sys.stderr)
+        return None
+    try:
+        response = acoustid.lookup(api_key, fingerprint, duration,
+                                   meta="recordings releasegroups")
+    except acoustid.WebServiceError as exc:
+        print(f"  [sidecar] AcoustID error: {exc}", file=sys.stderr)
+        return None
+    if not isinstance(response, dict) or response.get("status") != "ok":
+        return None
+    results = response.get("results") or []
+    if not results:
+        return None
+    best = results[0]
+    score = best.get("score", 0.0)
+    if not isinstance(score, (int, float)) or score < 0.5:
+        return None
+    recordings = best.get("recordings") or []
+    if not recordings:
+        return None
+    rec = recordings[0]
+    artist = ""
+    artists = rec.get("artists") or []
+    if artists and isinstance(artists[0], dict):
+        artist = _clamp_text(artists[0].get("name") or "")
+    title = _clamp_text(rec.get("title") or "")
+    album = ""
+    for rg in rec.get("releasegroups") or []:
+        if isinstance(rg, dict) and rg.get("title"):
+            album = _clamp_text(rg["title"])
+            break
+    return {
+        "artist": artist, "album": album, "title": title,
+        "track_number": None, "score": float(score), "source": "acoustid",
+    }
+
+
+def _sidecar_verify(file_path: Path) -> Optional[dict[str, Any]]:
+    """Look a downloaded file up on AcoustID if a key is configured.
+
+    Called by: _download_track().
+    """
+    key = _acoustid_api_key()
+    if not key:
+        return None
+    return _sidecar_fingerprint_lookup(file_path, key)
+
+
+def _prompt_conflict_resolution(default: dict[str, Any], sidecar: dict[str, Any]) -> dict[str, Any]:
+    """Ask which tags to keep when AcoustID disagrees with YouTube.
+
+    Takes _PROMPT_LOCK so parallel downloads ask one question at a time.
+
+    Called by: _download_track() (mode "ask" only).
+    """
+    with _PROMPT_LOCK:
+        return _prompt_conflict_resolution_locked(default, sidecar)
+
+
+def _prompt_conflict_resolution_locked(default: dict[str, Any], sidecar: dict[str, Any]) -> dict[str, Any]:
+    """The prompt itself: 1 = YouTube's tags, 2 = AcoustID's, 3 = type your own.
+
+    Called by: _prompt_conflict_resolution().
+    """
+    print("\n" + "=" * 60)
+    print("METADATA CONFLICT DETECTED")
+    print("=" * 60)
+    print("Default (YouTube / ytmusicapi):")
+    for k in ("artist", "album", "title", "track_number"):
+        print(f"  {k.replace('_', ' ').capitalize()}: {_safe_metadata_value(str(default.get(k, '(none)')))}")
+    print(f"\nSidecar (AcoustID, score={sidecar.get('score', 'n/a')}):")
+    for k in ("artist", "album", "title", "track_number"):
+        print(f"  {k.replace('_', ' ').capitalize()}: {_safe_metadata_value(str(sidecar.get(k, '(none)')))}")
+    print("\nOptions:")
+    print("  [1] Use YouTube's metadata")
+    print("  [2] Use AcoustID's metadata")
+    print("  [3] Enter custom metadata")
+    invalid = 0
+    while True:
+        try:
+            raw = input("Choice [1/2/3]: ")
+        except EOFError:
+            print("(no input; using YouTube's metadata)", file=sys.stderr)
+            return default
+        if raw == "":
+            print("(empty input; using YouTube's metadata)", file=sys.stderr)
+            return default
+        choice = _validate_prompt_input(raw, ("1", "2", "3"))
+        if choice is None:
+            invalid += 1
+            if invalid >= _MAX_PROMPT_INVALID:
+                print(
+                    "(too many invalid answers; using YouTube's metadata)",
+                    file=sys.stderr,
+                )
+                return default
+            print("Please enter 1, 2, or 3.")
+            continue
+        invalid = 0
+        if choice == "1":
+            return default
+        if choice == "2":
+            return {
+                "artist": sidecar.get("artist") or default.get("artist", ""),
+                "album": sidecar.get("album") or default.get("album", ""),
+                "title": sidecar.get("title") or default.get("title", ""),
+                "track_number": sidecar.get("track_number") if sidecar.get("track_number") is not None else default.get("track_number"),
+            }
+        try:
+            artist = _clamp_text(input(f"Artist [{default.get('artist', '')}]: ")) or _clamp_text(default.get("artist", ""))
+            album = _clamp_text(input(f"Album [{default.get('album', '')}]: ")) or _clamp_text(default.get("album", ""))
+            title = _clamp_text(input(f"Title [{default.get('title', '')}]: ")) or _clamp_text(default.get("title", ""))
+            track_raw = _clamp_text(input(f"Track number [{default.get('track_number', '')}]: "), 16)
+            track_number = (int(track_raw) if track_raw.isascii() and track_raw.isdecimal()
+                            else default.get("track_number"))
+        except EOFError:
+            print("(no input; using YouTube's metadata)", file=sys.stderr)
+            return default
+        return {"artist": artist, "album": album, "title": title, "track_number": track_number}
+
+
+def _prompt_redownload_action(path: Path) -> str:
+    """Ask what to do with a track that is already downloaded.
+
+    Called by: _download_track() (mode "ask" only).
+    """
+    with _PROMPT_LOCK:
+        return _prompt_redownload_action_locked(path)
+
+
+def _prompt_redownload_action_locked(path: Path) -> str:
+    """The prompt itself. Returns "replace", "retag" or "skip".
+
+    Called by: _prompt_redownload_action().
+    """
+    print("\n" + "=" * 60)
+    print("TRACK ALREADY DOWNLOADED")
+    print("=" * 60)
+    print(f"  File: {path}")
+    print("  [1] Replace the track  [2] Re-tag only  [3] Do nothing")
+    invalid = 0
+    while True:
+        try:
+            raw = input("Choice [1/2/3]: ")
+        except EOFError:
+            print("(no input; keeping the existing file)", file=sys.stderr)
+            return "skip"
+        if raw == "":
+            print("(empty input; keeping the existing file)", file=sys.stderr)
+            return "skip"
+        choice = _validate_prompt_input(raw, ("1", "2", "3"))
+        if choice is None:
+            invalid += 1
+            if invalid >= _MAX_PROMPT_INVALID:
+                print("(too many invalid answers; keeping the existing file)",
+                      file=sys.stderr)
+                return "skip"
+            print("Please enter 1, 2, or 3.")
+            continue
+        return {"1": "replace", "2": "retag", "3": "skip"}[choice]
+
+
+def _retag_existing(path: Path, artist: str, album: str, title: str,
+                    track_number: Optional[int], track_total: Optional[int]) -> tuple[bool, str]:
+    """Rewrite a file's tags in place with ffmpeg. Returns (ok, message).
+
+    ffmpeg writes a copy next to the file, which then replaces the original.
+
+    Called by: _download_track(), DownloaderSession._apply_tag_answer().
+    """
+    artist = _safe_metadata_value(artist)
+    album = _safe_metadata_value(album)
+    title = _safe_metadata_value(title)
+    track_value = ""
+    if track_number is not None:
+        track_value = (
+            f"{track_number}/{track_total}"
+            if track_total and track_total >= track_number
+            else str(track_number)
+        )
+    try:
+        ffmpeg = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
+    except YTMusicWrapperError as exc:
+        return False, f"retag failed: {exc}"
+    tmp = path.with_suffix(".retag" + path.suffix)
+    _ensure_not_symlink(tmp, "retag temp file")
+    cmd = [
+        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-y", "-i", str(path),
+        "-metadata", f"artist={artist}",
+        "-metadata", f"album={album}",
+        "-metadata", f"title={title}",
+    ]
+    if track_value:
+        cmd += ["-metadata", f"track={track_value}"]
+    cmd += ["-c", "copy", str(tmp)]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, shell=False,
+                       timeout=_FFMPEG_TIMEOUT)
+        shutil.move(str(tmp), str(path))
+        return True, "retagged"
+    except subprocess.CalledProcessError as exc:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        detail = _clamp_text((exc.stderr or b"").decode("utf-8", "replace"), 300)
+        return False, f"retag failed (ffmpeg exit {exc.returncode}): {detail}"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        return False, f"retag failed: {exc}"

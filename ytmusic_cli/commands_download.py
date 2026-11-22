@@ -24,9 +24,10 @@ from .downloader_state import _notice_active, _notice_set
 from .keyring_logins import _hand_over_unlocked
 from .cookie_files import _describe_cookie_text
 from .signin import _open_login, _saved_login
-from .download import _build_tasks, _COOKIE_FALLBACK_BROWSER, download_tracks, TrackTask
+from .download import _build_tasks, download_tracks, TrackTask
+from .login_errors import _COOKIE_FALLBACK_BROWSER
 from .ytmusic_api import YouTubeMusic
-from .background import _dl_request, _load_reports, _QUESTION_CHOICES
+from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .commands_player import _print_json, _print_partial_matches
 from .commands_queue import _complete_album, _report_album_shortfall
 

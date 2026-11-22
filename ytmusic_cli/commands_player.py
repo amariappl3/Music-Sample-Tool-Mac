@@ -307,7 +307,7 @@ def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
                      (a login, or "none"); then nothing is offered, but an
                      unrecognised error is still warned about
 
-    yt-dlp's answer decides (download._classify_error). When it had none,
+    yt-dlp's answer decides (login_errors._classify_error). When it had none,
     only a sign-in wording in mpv's own output counts (e.g. a 403 from
     YouTube's servers), so a local file that fails is never a login matter.
     An unrecognised answer is warned about loudly (_warn_unrecognised) and
@@ -320,7 +320,7 @@ def _login_after_sign_in_error(probe: str, stderr_tail: str, *,
     Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
     """
     from .cookie_files import _describe_cookie_text
-    from .download import _classify_error, _warn_unrecognised
+    from .login_errors import _classify_error, _warn_unrecognised
     from .signin import _open_login, _saved_login
     if probe:
         kind, reason, note = _classify_error(probe)

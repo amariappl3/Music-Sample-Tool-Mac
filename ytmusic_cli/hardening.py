@@ -113,7 +113,7 @@ class _ToolMessage(str):
     """A failure message written by this tool itself, not by yt-dlp or YouTube.
 
     It behaves exactly like a normal string (printed, stored, compared).
-    Only its type differs, and download._classify_error() checks that type,
+    Only its type differs, and login_errors._classify_error() checks that type,
     so the tool's own messages ("refusing a file outside the staging
     folder", a cookie file that cannot be read, ...) are never mistaken for
     an unrecognised YouTube error. Rebuilding the text (an f-string,
