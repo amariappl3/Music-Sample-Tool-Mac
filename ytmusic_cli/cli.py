@@ -18,7 +18,6 @@ import os
 import re
 import signal
 import sys
-import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -28,8 +27,8 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _is_valid_id, _looks_like_id_or_url, _safe_terminal_text, _strip_control,
-    _trace, _validate_mpv_ytdl_options, _ytdlp_isolated, normalize_kind, song_url,
+    _clamp_text, _looks_like_id_or_url, _safe_terminal_text, _strip_control,
+    _trace, _validate_mpv_ytdl_options, _ytdlp_isolated, normalize_kind,
 )
 from .help_text import _print_help, HELP_TOPICS
 from .secret_files import sanitize_and_validate_auth_path
@@ -703,9 +702,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         # c. keep-alive: add it to the shared mpv and check it
         #    --no-keep-alive: play it in a private mpv and wait
         elif args.command == "play":
-            from .playback import (
-                _playback_failed_hint, _probe_stream_error, MpvSession, play_with_mpv,
-            )
+            from .commands_player import play_kept_alive, playable_target
+            from .playback import _playback_failed_hint, play_with_mpv
             query_str = " ".join(args.query)
             use_last = bool(getattr(args, "use_last", False))
             refresh = bool(getattr(args, "refresh", False))
@@ -739,35 +737,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"stream directly. Use `{PROG} queue add <link> --kind album` "
                     f"then `{PROG} queue play`, or pick a song."
                 )
-            local = yt.library_lookup(chosen.id)
-            if local is not None:
-                target = str(local)
-                where = f"local file: {local}"
-            else:
-                url = chosen.url
-                if not url and chosen.type in ("song", "video") and _is_valid_id(chosen.id):
-                    url = song_url(chosen.id)
-                if not url:
-                    raise YTMusicWrapperError(
-                        f"Result #{args.index} has no playable URL."
-                    )
-                target = url
-                where = "stream"
-
-            session_before: Optional[MpvSession] = None
-            was_playing_before = False
-            # For --skip-current: note whether something was playing BEFORE we add
-            # the new track.
-            if args.keep_alive and args.skip_current:
-                session_before = MpvSession.reconnect()
-                if session_before is not None:
-                    try:
-                        was_playing_before = session_before.is_playing()
-                    except YTMusicWrapperError:
-                        was_playing_before = False
-                    finally:
-                        session_before.close()
-                        session_before = None
+            target, local = playable_target(yt, chosen, f"Result #{args.index}")
+            where = f"local file: {local}" if local is not None else "stream"
 
             if use_json:
                 _print_json({
@@ -784,56 +755,31 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print(f">  {chosen}  [{where}]")
 
             if args.keep_alive:
-                session, session_state = MpvSession.refresh(
-                    audio_only=not args.video,
+                outcome = play_kept_alive(
+                    target, video=args.video, skip_current=args.skip_current,
+                    pause_at_start=args.pause_at_start,
+                    cookies_given=bool(getattr(args, "mpv_cookies", None)),
                 )
-                if session_state == "restarted":
-                    print("Note: the previous mpv session was gone or not "
-                          "responding; started a fresh one.", file=sys.stderr)
-                elif session_state == "reused" and getattr(args, "mpv_cookies", None):
-                    # The login is fixed when mpv starts, and `play` adds to the
-                    # running mpv rather than restarting it.
-                    print("Note: --cookies applies when mpv starts. The running mpv "
-                          "keeps the login it started with; to change it, run "
-                          f"`{PROG} skip --quit` first.", file=sys.stderr)
-                try:
-                    outcome = session.append_and_verify(target)
-                    playing = outcome != "failed"
-                    stderr_tail = mpv_state = probe_msg = ""
-                    if not playing:
-                        stderr_tail = session.stderr_tail()
-                        mpv_state = session.debug_state()
-                        probe_msg = _probe_stream_error(target)
-                    elif (outcome == "queued" and not args.skip_current
-                          and not use_json):
-                        print("Another track is playing, so this one is queued "
-                              f"after it. Run `{PROG} skip` to jump ahead.")
-                    if args.pause_at_start and playing:
-                        time.sleep(0.3)
-                        session.pause_on()
-                        if not use_json:
-                            print(f"Started paused. Resume with "
-                                  f"`{PROG} pause --off`.")
-                    if args.skip_current:
-                        if was_playing_before and playing:
-                            time.sleep(0.4)
-                            advanced = session.skip()
-                            if not use_json:
-                                if advanced:
-                                    print("Skipped the track that was playing.")
-                                else:
-                                    print("Nothing to skip to (already at last).")
-                        elif not use_json:
-                            print("--skip-current had nothing to skip: nothing "
-                                  "was playing when the command started. "
-                                  "(The new track is now playing.)",
-                                  file=sys.stderr)
-                    if not playing and not use_json:
-                        print("Queued the track, but mpv is not playing.",
+                if outcome.outcome == "queued" and not args.skip_current and not use_json:
+                    print("Another track is playing, so this one is queued "
+                          f"after it. Run `{PROG} skip` to jump ahead.")
+                if outcome.paused and not use_json:
+                    print(f"Started paused. Resume with `{PROG} pause --off`.")
+                if args.skip_current and not use_json:
+                    if outcome.skipped is True:
+                        print("Skipped the track that was playing.")
+                    elif outcome.skipped is False:
+                        print("Nothing to skip to (already at last).")
+                    else:
+                        print("--skip-current had nothing to skip: nothing "
+                              "was playing when the command started. "
+                              "(The new track is now playing.)",
                               file=sys.stderr)
-                        _playback_failed_hint(PROG, stderr_tail, mpv_state, probe_msg)
-                finally:
-                    session.close()
+                if not outcome.playing and not use_json:
+                    print("Queued the track, but mpv is not playing.",
+                          file=sys.stderr)
+                    _playback_failed_hint(PROG, outcome.stderr_tail,
+                                          outcome.mpv_state, outcome.probe_msg)
             else:
                 if args.skip_current or args.pause_at_start:
                     print("Note: --skip-current and --pause-at-start only "

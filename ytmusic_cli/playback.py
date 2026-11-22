@@ -548,6 +548,42 @@ class MpvSession:
         """
         return bool(self._get("pause") or False)
 
+    def media_title(self) -> Optional[str]:
+        """The title mpv shows for the current track (cleaned, at most 300 characters), or None.
+
+        For a stream this is the title yt-dlp found; for a local file, the
+        file's title tag or its name. It comes from outside, so it is cleaned
+        with _clamp_text like every other outside text.
+        Called by: player_status().
+        """
+        value = self._get("media-title")
+        if not isinstance(value, str):
+            return None
+        return _clamp_text(value, 300) or None      # "" (only unsafe characters) -> None
+
+    def progress(self) -> tuple[Optional[float], Optional[float]]:
+        """(seconds played, track length in seconds) of the current track; None where unknown.
+
+        Both are None between tracks; the length is None for a live stream.
+        Called by: player_status().
+        """
+        played, length = self._get("time-pos"), self._get("duration")
+        def seconds(value: Any) -> Optional[float]:
+            """A number of seconds, or None when mpv gave something else."""
+            return float(value) if isinstance(value, (int, float)) and value >= 0 else None
+        return seconds(played), seconds(length)
+
+    def back(self) -> bool:
+        """Go to the previous playlist entry. False if already at the first one.
+
+        Called by: player_back().
+        """
+        pos = self._get("playlist-pos")
+        if not isinstance(pos, int) or pos <= 0:
+            return False
+        self._send(["playlist-prev"])
+        return True
+
     def quit(self) -> None:
         """Ask mpv to exit. Errors are ignored (it may already be gone).
 
