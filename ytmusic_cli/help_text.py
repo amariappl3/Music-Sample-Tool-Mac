@@ -21,7 +21,7 @@ from .constants import PROG
 # the parser and the topic list pick it up automatically.
 HELP_TOPICS = {
     "overview": """\
-YouTube Music CLI (version 14.0.1)
+YouTube Music CLI (version 14.1.0)
 
 Search YouTube Music, stream or download tracks, and keep a persistent
 play queue that survives restarts. Playback runs in a background mpv
@@ -36,7 +36,7 @@ INSTALL (one time)
         pip install pyacoustid        # optional: AcoustID tag checking
         sudo apt install mpv ffmpeg libchromaprint-tools
 
-THE WINDOW (14.0.1)
+THE WINDOW (14.1.0)
     {prog} gui              the window. Needs PySide6:  pip install PySide6-Essentials
                             (or, pinned: pip install --require-hashes -r requirements.lock)
       Listen tab            search; play, add to the queue or download a result;
@@ -46,9 +46,19 @@ THE WINDOW (14.0.1)
                             tab's title counts them)
       Logins tab            `cookies status`; the default login; sign in with a
                             browser; log out; `cookies keep`; browsers owned by
-                            you; the auth file for album lookups
-    The commands below keep working as before; the window and the commands
-    share the same queue, player, downloader and logins.
+                            you; the auth file; cookie profiles (import, folder,
+                            remove)
+      Browse tab            song, album, artist, playlist, lyrics, related,
+                            suggest, charts
+      Help tab              every help topic, and what is terminal-only
+      Settings (menu)       library folder (--outdir), tracker (--no-tracker),
+                            auth file (--auth); kept in window.json (0600)
+    Every option of play, queue and download is under "More options" in
+    its tab. Terminal only: --json, --quiet, --no-keep-alive, download
+    --wait and --parallel, queue list --watch.
+    The window refuses to run as root, and only one window opens at a
+    time. The commands below keep working as before; the window and the
+    commands share the same queue, player, downloader and logins.
 
 QUICK START
     {prog} search "daft punk around the world"
@@ -736,14 +746,18 @@ SIGN IN WITH A BROWSER (easiest)
     there to turn that question off. Downloads offer your Firefox login
     then, as before. The window can also sign in from its Logins tab.
 
-AUTH FILE FOR ALBUM LOOKUPS
-    {prog} cookies auth FILE     save one (made with `ytmusicapi browser`)
-    {prog} cookies auth none     forget it
-    {prog} cookies auth          show it
+ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
     YouTube Music hides some albums' tracks from signed-out lookups. Album
     lookups stay signed out; only when YouTube Music marks tracks of an
     album unavailable to that lookup are you asked whether to look it up
-    again with this file (the result is kept only if it finds more).
+    again signed in (the result is kept only if it finds more tracks).
+    The sign-in used is your SAVED LOGIN (`cookies login`, above): its
+    cookies are turned into ytmusicapi's sign-in in memory, never written
+    to a file, and a keyring login asks its password then. No separate
+    browser.json is needed. Only with no saved login is an auth file used:
+    {prog} cookies auth FILE     save one (made with `ytmusicapi browser`)
+    {prog} cookies auth none     forget it
+    {prog} cookies auth          show it
     --auth FILE on a command uses a file from the start instead.
 
     A SAVED LOGIN asks its password EVERY time it is used; the password
@@ -991,7 +1005,7 @@ WHERE THINGS ARE STORED
 def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
-    "{prog}" in the text becomes how you run the program ("python 14.0.1.py")
+    "{prog}" in the text becomes how you run the program ("python 14.1.0.py")
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """
