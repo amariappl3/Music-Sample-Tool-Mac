@@ -2,19 +2,20 @@
 """stress_13_0_0.py — one program that stress-tests everything in 13.0.0.
 
 RUN (as your normal account, in the venv you use for the tool):
-    python stress_13_0_0.py                 everything offline (about 3-5 minutes)
-    python stress_13_0_0.py --quick         fewer repetitions (about 1-2 minutes)
-    python stress_13_0_0.py --real          also the old real-environment check
+    python tests/stress_13_0_0.py                 everything offline (about 3-5 minutes)
+    python tests/stress_13_0_0.py --quick         fewer repetitions (about 1-2 minutes)
+    python tests/stress_13_0_0.py --real          also the old real-environment check
                                             (real mpv, your runtime folder)
-    python stress_13_0_0.py --real --network   ... plus real YouTube: search,
+    python tests/stress_13_0_0.py --real --network   ... plus real YouTube: search,
                                             play and one download
-    python stress_13_0_0.py --only C,D      just some sections (letters below)
-    python stress_13_0_0.py --log out.txt   also save the full report and every
+    python tests/stress_13_0_0.py --only C,D      just some sections (letters below)
+    python tests/stress_13_0_0.py --log out.txt   also save the full report and every
                                             old suite's raw output to a file
-It finds 13.0.0 by itself: in this file's own folder, or one folder up
-(either layout works). The old suites are any "Security & Testing..." folder
-with test_*.py files in it (or pass --legacy DIR); the adapter,
-compat_single_module.py, is found next to this file or in a tests* folder.
+Run it from the project folder (YTMusicToolFiles). It finds 13.0.0 by
+itself: one folder up from this file (tests/), or this file's own folder.
+Your old suites are in tests/legacy (or pass --legacy DIR); the adapter,
+compat_single_module.py, is next to this file. tests/legacy/retired holds
+suites that newer ones replace; they are not run.
 
 SAFE TO RUN
     Everything happens in throw-away folders (HOME, runtime folder, music
@@ -45,7 +46,7 @@ SECTIONS (each result line starts with its letter and number)
     J  Speed: start-up time per command (and against 12.2.1 if found), and
        that a command loads only the modules it needs
     R  Readability: every module and function described, module sizes
-    L  Your old suites (Security & Testing), run unchanged through the
+    L  Your old suites (tests/legacy), run unchanged through the
        adapter; checks that only applied to an older version are shown as
        OBSOLETE, not FAIL
 
@@ -86,7 +87,7 @@ ap.add_argument("project", nargs="?", help="folder holding 13.0.0.py and ytmusic
 ap.add_argument("--quick", action="store_true", help="fewer repetitions")
 ap.add_argument("--real", action="store_true", help="also run the old real-environment check")
 ap.add_argument("--network", action="store_true", help="with --real: also real YouTube checks")
-ap.add_argument("--legacy", help='folder with the old tests (default: "Security & Testing" next to 13.0.0)')
+ap.add_argument("--legacy", help="folder with the old tests (default: tests/legacy)")
 ap.add_argument("--only", help="comma-separated section letters, e.g. C,D,L")
 ap.add_argument("--log", help="also write the full report (and raw old-suite output) here")
 ap.add_argument("--no-color", action="store_true", help="plain text even in a terminal")
@@ -111,7 +112,7 @@ ADAPTER = next((p for p in [_HERE / "compat_single_module.py",
                PROJECT / "tests" / "compat_single_module.py")
 if not _holds_13(PROJECT):
     sys.exit(f"{PROJECT} does not hold 13.0.0.py and ytmusic_cli/.\n"
-             "Pass the folder that does, e.g.:  python stress_13_0_0.py ~/path/to/folder")
+             "Pass the folder that does, e.g.:  python tests/stress_13_0_0.py ~/path/to/folder")
 if os.getuid() == 0:
     sys.exit("Run this as your normal account, not root: the ownership checks need it.")
 ONLY = set((OPT.only or "SABCDEFGHIJRL").upper().replace(",", ""))
@@ -377,9 +378,10 @@ EXPECTED_COMMANDS = {
     "cookies use", "download", "help", "lyrics", "pause", "play", "playlist", "queue", "queue add",
     "queue clear", "queue list", "queue play", "queue remove", "queue show", "queue sync", "related",
     "search", "skip", "song", "suggest"}
-# Old suites: a "Security & Testing..." folder in the project or next to it.
+# Old suites: tests/legacy, or (older layouts) a "Security & Testing..." folder.
 LEGACY_DIR = Path(OPT.legacy).resolve() if OPT.legacy else next(
-    (p for base in (PROJECT, PROJECT.parent) for p in sorted(base.glob("Security & Testing*"))
+    (p for p in [PROJECT / "tests" / "legacy",
+                 *(q for base in (PROJECT, PROJECT.parent) for q in sorted(base.glob("Security & Testing*")))]
      if p.is_dir() and any(p.glob("test_*.py"))), None)
 OLD_PROGRAM = next((p for p in (PROJECT / "12.2.1.py", PROJECT.parent / "12.2.1.py") if p.is_file()), None)
 
@@ -1297,7 +1299,7 @@ try:
     # ====================================================================== L
     if section("L", "Your old suites (unchanged, through the adapter)"):
         if not LEGACY_DIR:
-            result("SKIP", "old suites not found", 'pass --legacy "/path/to/Security & Testing"')
+            result("SKIP", "old suites not found", "they belong in tests/legacy (or pass --legacy DIR)")
         elif not ADAPTER.is_file():
             result("SKIP", "compat_single_module.py not found",
                    "put it next to this file or in a tests folder inside the 13.0.0 folder")
@@ -1316,7 +1318,6 @@ try:
             }
             suites = [
                 ("test_cookies_1210.py", "patched", None, 600),
-                ("test_cookies_129.py", "patched", None, 600),
                 ("test_login_question.py", "arg", None, 600),
                 ("test_trace_1210.py", "arg", "mpv", 600),
                 ("test_play_false_positive.py", "arg", "mpv", 600),

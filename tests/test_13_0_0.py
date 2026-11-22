@@ -1,9 +1,9 @@
 """Tests for 13.0.0 that you can run on your own computer.
 
-Run from anywhere, as your normal account (not root):
-    python test_13_0_0.py /path/to/YTMusicToolFiles
-(the folder that holds 13.0.0.py and ytmusic_cli/). Use the same Python/venv
-you run the tool with.
+Run as your normal account (not root), from the project folder:
+    python tests/test_13_0_0.py
+(or pass the folder that holds 13.0.0.py and ytmusic_cli/). Use the same
+Python/venv you run the tool with.
 
 Safe to run: every test uses throw-away folders for HOME and the runtime
 folder, so your real settings, saved logins, keyring, music library and your
@@ -37,9 +37,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-if len(sys.argv) != 2:
+if len(sys.argv) > 2:
     sys.exit(__doc__)
-PROJECT = Path(sys.argv[1]).resolve()
+PROJECT = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(__file__).resolve().parent.parent
 ENTRY = PROJECT / "13.0.0.py"
 if not ENTRY.is_file() or not (PROJECT / "ytmusic_cli").is_dir():
     sys.exit(f"{PROJECT} does not hold 13.0.0.py and ytmusic_cli/")

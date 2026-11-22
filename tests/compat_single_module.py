@@ -1,6 +1,6 @@
 """Test adapter: makes the 13.0.0 package look like the old single-file program.
 
-Your older tests (Security & Testing/*.py) load one .py file as a module and
+Your older tests (tests/legacy/*.py) load one .py file as a module and
 read or replace names in it (m._cookies_import(...), m._run_ytdlp = fake).
 Point them at THIS file instead of 12.x.py (for example with
 YTM_PROGRAM=.../tests/compat_single_module.py where a test reads that):

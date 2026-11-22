@@ -678,6 +678,12 @@ password; root-owned browsers only; faster start
            and stress_13_0_0.py report when what is installed
            drifts from the lock; with --network the stress test
            also runs pip-audit when installed.
+    - CHG  All tests are in one tests/ folder:
+           tests/stress_13_0_0.py, tests/test_13_0_0.py and the
+           adapter; the older suites in tests/legacy;
+           test_cookies_129.py, replaced by test_cookies_1210.py,
+           is kept in tests/legacy/retired and no longer run. Run
+           from the project folder: python tests/stress_13_0_0.py
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,
