@@ -82,6 +82,13 @@ def _check_libraries() -> None:
         folder = Path(entry) if entry else None
         if folder is None or folder.name not in ("site-packages", "dist-packages") or not folder.is_dir():
             continue
+        if folder.is_symlink():
+            # A folder reached through a link (Debian: site-packages -> dist-packages)
+            # is as safe as the folder holding the link plus the folder it points to.
+            why = _problem(folder.parent, me)
+            if why:
+                _refuse(folder.parent, why, library="a library folder")
+            folder = folder.resolve()
         for path in (folder, *sorted(folder.glob("*.pth"))):
             why = _problem(path, me)
             if why:
