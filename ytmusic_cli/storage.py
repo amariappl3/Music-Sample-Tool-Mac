@@ -41,6 +41,7 @@ from .hardening import (
     normalize_kind, song_url,
 )
 from .models import QueueEntry, SearchResult
+from .ui import get_ui
 
 
 # ============================================================================
@@ -153,9 +154,9 @@ def _mpv_start_lock():
                                "another copy of the tool is starting mpv: waiting for it")
                         told = True
                     if time.monotonic() >= deadline:
-                        print(f"Warning: waited {_START_LOCK_WAIT:.0f} s for another copy of "
+                        get_ui().say(f"Warning: waited {_START_LOCK_WAIT:.0f} s for another copy of "
                               "the tool to finish starting mpv; going ahead without "
-                              "waiting.", file=sys.stderr)
+                              "waiting.", error=True)
                         os.close(fd)
                         fd = None
                         break
@@ -305,11 +306,10 @@ def library_root_from_arg(value: Optional[str]) -> Path:
         st = p.stat()
         if (st.st_uid != os.getuid() or st.st_mode & 0o002) and str(p) not in _WARNED_ROOTS:
             _WARNED_ROOTS.add(str(p))
-            print(f"Warning: library folder {p} is "
+            get_ui().say(f"Warning: library folder {p} is "
                   + ("owned by another user" if st.st_uid != os.getuid()
                      else "writable by every user on this computer")
-                  + "; others could alter the queue and index stored in it.",
-                  file=sys.stderr)
+                  + "; others could alter the queue and index stored in it.", error=True)
     return p
 
 
@@ -510,7 +510,7 @@ class LibraryIndex:
             os.replace(tmp_path, self.index_path)
             self._stamp = self._file_stamp()     # what is in memory = what is on disk
         except (OSError, ValueError) as exc:
-            print(f"Warning: failed to persist library index: {exc}", file=sys.stderr)
+            get_ui().say(f"Warning: failed to persist library index: {exc}", error=True)
             with contextlib.suppress(OSError):
                 tmp_path.unlink(missing_ok=True)
 
@@ -682,7 +682,7 @@ class LastSearchCache:
                     json.dump(payload, fh, indent=2, ensure_ascii=False)
                 os.replace(tmp_path, self.path)
             except (OSError, ValueError) as exc:
-                print(f"Warning: failed to persist last-search cache: {exc}", file=sys.stderr)
+                get_ui().say(f"Warning: failed to persist last-search cache: {exc}", error=True)
                 with contextlib.suppress(OSError):
                     tmp_path.unlink(missing_ok=True)
 
@@ -777,7 +777,7 @@ class PersistentQueue:
                 json.dump(payload, fh, indent=2, ensure_ascii=False)
             os.replace(tmp_path, self.path)
         except (OSError, ValueError) as exc:
-            print(f"Warning: failed to persist queue: {exc}", file=sys.stderr)
+            get_ui().say(f"Warning: failed to persist queue: {exc}", error=True)
             with contextlib.suppress(OSError):
                 tmp_path.unlink(missing_ok=True)
 

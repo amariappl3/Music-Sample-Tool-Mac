@@ -18,7 +18,7 @@ import re
 import stat
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 
 # fcntl gives us file locks. It exists on Linux and macOS only, so its
@@ -244,9 +244,8 @@ def _load_tracker() -> Any:
         if (not stat.S_ISREG(st.st_mode)
                 or st.st_uid not in (0, me) or _others_can_write(st)
                 or folder_st.st_uid not in (0, me) or _others_can_write(folder_st)):
-            print(f"Warning: not loading {candidate}: it (or its folder) is "
-                  "writable by other users or owned by another user. Running untracked.",
-                  file=sys.stderr)
+            _ui().say(f"Warning: not loading {candidate}: it (or its folder) is "
+                  "writable by other users or owned by another user. Running untracked.", error=True)
             continue
         try:
             # Load the file by its exact path (never by searching Python's path).
@@ -259,9 +258,8 @@ def _load_tracker() -> Any:
             return module
         except Exception as exc:
             sys.modules.pop("yt_tracker", None)
-            print(f"Warning: could not load {candidate} "
-                  f"({type(exc).__name__}: {exc}). Running untracked.",
-                  file=sys.stderr)
+            _ui().say(f"Warning: could not load {candidate} "
+                  f"({type(exc).__name__}: {exc}). Running untracked.", error=True)
     return None
 
 
@@ -615,3 +613,19 @@ class UntrustedProgramError(YTMusicWrapperError):
 
     Its message starts with "UNTRUSTED-BROWSER:" so it is easy to search for.
     """
+
+
+if TYPE_CHECKING:                       # for the type hint only: no import at run time
+    from .ui import TerminalUI
+
+
+def _ui() -> "TerminalUI":
+    """The user interface in use (ui.get_ui()), imported when first needed.
+
+    ui.py imports this module, so this module cannot import ui.py at the
+    top; the import here happens only when a warning is shown, by then
+    both are loaded. Messages then reach the window too, not only a terminal.
+    Called by: the warnings in this module.
+    """
+    from .ui import get_ui
+    return get_ui()

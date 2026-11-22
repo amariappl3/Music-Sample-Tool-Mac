@@ -988,15 +988,21 @@ WHERE THINGS ARE STORED
 }
 
 
-def _print_help(topic: Optional[str] = None) -> None:
-    """Print one help topic (default: overview).
+def _help_text(topic: Optional[str] = None) -> str:
+    """The text of one help topic (default: overview), ready to show.
 
     "{prog}" in the text becomes how you run the program ("python 14.0.1.py")
-    and "{prog_file}" just the file name. Called by: main().
+    and "{prog_file}" just the file name. The overview ends with the list
+    of topics. Called by: _print_help(), services.help_text() (the window).
     """
     key = topic or "overview"
     text = HELP_TOPICS.get(key, HELP_TOPICS["overview"])
-    print(text.replace("{prog_file}", Path(sys.argv[0]).name or "ytmusic_cli.py")
-          .replace("{prog}", PROG))
+    text = text.replace("{prog_file}", Path(sys.argv[0]).name or "ytmusic_cli.py").replace("{prog}", PROG)
     if key == "overview":
-        print("TOPICS:  " + ", ".join(HELP_TOPICS))
+        text += "\nTOPICS:  " + ", ".join(HELP_TOPICS)
+    return text
+
+
+def _print_help(topic: Optional[str] = None) -> None:
+    """Print one help topic (default: overview). Called by: main()."""
+    print(_help_text(topic))

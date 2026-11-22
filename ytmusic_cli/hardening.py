@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 from .constants import (
@@ -302,12 +302,9 @@ def _validate_mpv_ytdl_options() -> None:
         return
     unknown = [c for c in match.group(1).split(",") if c and c not in _KNOWN_CLIENTS]
     if unknown:
-        print(
-            f"Warning: MPV_YTDL_OPTIONS names unknown YouTube client(s): "
+        _ui().say(f"Warning: MPV_YTDL_OPTIONS names unknown YouTube client(s): "
             f"{', '.join(unknown)}. Known: {', '.join(sorted(_KNOWN_CLIENTS))}. "
-            "Unknown values are silently ignored by yt-dlp.",
-            file=sys.stderr,
-        )
+            "Unknown values are silently ignored by yt-dlp.", error=True)
 
 
 # Small memory so each helper program is searched for only once.
@@ -554,9 +551,8 @@ def _ytdlp_isolated() -> bool:
     if not isolate:
         bad = _untrusted_config("yt-dlp")
         if bad is not None:
-            print(f"Warning: {bad} can be changed by another account, so your "
-                  "yt-dlp config and plugins are being ignored for safety.",
-                  file=sys.stderr)
+            _ui().say(f"Warning: {bad} can be changed by another account, so your "
+                  "yt-dlp config and plugins are being ignored for safety.", error=True)
             isolate = True
     _trace("_ytdlp_isolated", "your yt-dlp config and plugins are "
            + ("ignored" if isolate else "allowed"))
@@ -577,9 +573,9 @@ def _mpv_no_config() -> bool:
     if not no_config:
         bad = _untrusted_config("mpv")
         if bad is not None:
-            print(f"Warning: {bad} can be changed by another account, so mpv is "
+            _ui().say(f"Warning: {bad} can be changed by another account, so mpv is "
                   "started with --no-config (your mpv settings and scripts are "
-                  "not loaded).", file=sys.stderr)
+                  "not loaded).", error=True)
             no_config = True
     _trace("_mpv_no_config", "mpv starts " + ("without" if no_config else "with")
            + " your mpv.conf and scripts")
@@ -601,13 +597,13 @@ def _ytdlp_module_isolation_flags() -> tuple[str, ...]:
         from yt_dlp.options import create_parser
         has_flag = create_parser().has_option("--no-plugin-dirs")
     except ImportError as exc:
-        print(f"Warning: could not load yt-dlp's option list ({exc}); yt-dlp plugins "
-              "are not switched off for playback.", file=sys.stderr)
+        _ui().say(f"Warning: could not load yt-dlp's option list ({exc}); yt-dlp plugins "
+              "are not switched off for playback.", error=True)
         _trace("_ytdlp_module_isolation_flags", f"yt_dlp.options import failed: {exc!r}")
         return tuple(flags)
     except Exception as exc:  # noqa: BLE001 - any yt-dlp internal change lands here; reported, not hidden
-        print(f"Warning: could not check yt-dlp's options ({type(exc).__name__}: {exc}); "
-              "yt-dlp plugins are not switched off for playback.", file=sys.stderr)
+        _ui().say(f"Warning: could not check yt-dlp's options ({type(exc).__name__}: {exc}); "
+              "yt-dlp plugins are not switched off for playback.", error=True)
         _trace("_ytdlp_module_isolation_flags", f"option check failed: {exc!r}")
         return tuple(flags)
     if has_flag:
@@ -693,13 +689,10 @@ def _warn_if_ytdlp_old(path: str) -> None:
     """
     version = _ytdlp_binary_version(path)
     if version and _version_tuple(version) < _version_tuple(_MIN_YTDLP_VERSION):
-        print(
-            f"Warning: mpv will use {path} (yt-dlp {version}), which is older "
+        _ui().say(f"Warning: mpv will use {path} (yt-dlp {version}), which is older "
             f"than {_MIN_YTDLP_VERSION}. Old yt-dlp often fails on YouTube "
             f"with 'Requested format is not available'. Update it "
-            f"(pip install -U yt-dlp inside your venv) or remove the old copy.",
-            file=sys.stderr,
-        )
+            f"(pip install -U yt-dlp inside your venv) or remove the old copy.", error=True)
 
 
 def _mpv_supports_ytdl_raw_options(mpv_bin: str) -> bool:
@@ -768,9 +761,9 @@ def _ytdl_options_arg(private_dir: Path,
     if raw.lower() not in ("", "none", "off", "default"):
         option = _safe_mpv_ytdl_option(raw)
         if option is None:
-            print("Warning: MPV_YTDL_OPTIONS ignored. Only this form is accepted: "
+            _ui().say("Warning: MPV_YTDL_OPTIONS ignored. Only this form is accepted: "
                   "extractor-args=youtube:NAME=VALUE[;NAME=VALUE] with NAME one of: "
-                  f"{', '.join(sorted(_YTDL_EXTRACTOR_ARG_KEYS))}.", file=sys.stderr)
+                  f"{', '.join(sorted(_YTDL_EXTRACTOR_ARG_KEYS))}.", error=True)
         else:
             entries.append(option)
     cookie = _mpv_cookie_entry(private_dir)
@@ -870,11 +863,8 @@ def _mpv_common_args(ytdl_bin: Optional[str], audio_only: bool,
         if re.match(r"^[A-Za-z0-9_./:@+-]{1,256}$", audio_device):
             args.append(f"--audio-device={audio_device}")
         else:
-            print(
-                f"Warning: MPV_AUDIO_DEVICE={audio_device!r} contains "
-                "unsupported characters; using the system default.",
-                file=sys.stderr,
-            )
+            _ui().say(f"Warning: MPV_AUDIO_DEVICE={audio_device!r} contains "
+                "unsupported characters; using the system default.", error=True)
     if ytdl_bin is not None:
         args.append("--script-opts=ytdl_hook-ytdl_path="
                     f"%{len(ytdl_bin.encode('utf-8'))}%{ytdl_bin}")
@@ -1243,3 +1233,19 @@ def normalize_kind(kind: Optional[str]) -> Optional[str]:
             f"Invalid kind '{kind}'.{hint} Choose from: {', '.join(SEARCH_KINDS)}"
         )
     return key
+
+
+if TYPE_CHECKING:                       # for the type hint only: no import at run time
+    from .ui import TerminalUI
+
+
+def _ui() -> "TerminalUI":
+    """The user interface in use (ui.get_ui()), imported when first needed.
+
+    ui.py imports this module, so this module cannot import ui.py at the
+    top; the import here happens only when a warning is shown, by then
+    both are loaded. Messages then reach the window too, not only a terminal.
+    Called by: the warnings in this module.
+    """
+    from .ui import get_ui
+    return get_ui()

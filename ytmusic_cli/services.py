@@ -44,18 +44,19 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    __version__, _DEFAULT_LIBRARY, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, YTMusicWrapperError,
+    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, AUDIO_FORMATS,
+    DOWNLOAD_KINDS, YTMusicWrapperError,
 )
-from .hardening import _clamp_text, _validate_mpv_ytdl_options, _ytdlp_isolated
+from .hardening import _clamp_text, _strip_control, _validate_mpv_ytdl_options, _ytdlp_isolated
 from .download import _check_ytdlp_version
 from .models import QueueEntry, SearchResult
 from .secret_files import sanitize_and_validate_auth_path
-from .storage import library_root_from_arg, PersistentQueue
+from .storage import LastSearch, library_root_from_arg, PersistentQueue
 from .mpv_cleanup import _reap_orphan_mpv
 from .ui import TerminalUI, get_ui, set_ui
 from .ytmusic_api import YouTubeMusic
 from .commands_player import (
-    PlayerStatus, PlayOutcome, play_target, playable_target, player_back, player_pause,
+    _json_text, PlayerStatus, PlayOutcome, play_target, playable_target, player_back, player_pause,
     player_quit, player_skip, player_status,
 )
 from .commands_queue import (
@@ -63,15 +64,16 @@ from .commands_queue import (
     queue_add, queue_clear, queue_remove, queue_state, start_queue_with_login,
 )
 from .cookie_files import (
-    _contexts_for, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
+    _contexts_for, _cookie_folder, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
     _store_cookie_default,
 )
 from .keyring_logins import _keep_saved_login_enabled
 from .signin import _resolve_login, _user_browsers_allowed
 from .cookies_command import (
-    _cookies_keep, _cookies_login, _cookies_logout, _cookies_status_lines, _cookies_user_browsers,
-    _keep_self_test, _login_options,
+    _cookies_folder, _cookies_import, _cookies_keep, _cookies_login, _cookies_logout,
+    _cookies_remove, _cookies_status_lines, _cookies_user_browsers, _keep_self_test, _login_options,
 )
+from .help_text import _help_text, HELP_TOPICS
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
@@ -91,6 +93,8 @@ __all__ = [
     "queue_add", "queue_state", "queue_remove", "queue_clear", "start_queue",
     "DownloadQuestion", "DownloadStatus", "start_download", "download_status",
     "answer_download_question", "stop_downloader",
+    "last_search", "LOOKUPS", "lookup", "suggest", "charts", "help_topics", "help_text",
+    "login_import", "login_folder", "login_remove_profile",
     "LoginSettings", "login_settings", "login_overview", "login_choices", "login_use", "login_signin", "login_logout",
     "login_keep", "login_keep_test", "login_user_browsers", "login_set_auth_file",
 ]
@@ -169,9 +173,29 @@ def _your_mpv_login() -> Optional[str]:
     return os.environ.get("MPV_YTDL_COOKIES") or None
 
 
-def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False) -> PlayOutcome:
+def _checked_login(login: Optional[str]) -> Optional[str]:
+    """A login chosen in the window for one action (like --cookies), checked; None = anonymous first.
+
+    The same check as --cookies on the command line (its shape only; a
+    file is checked when it is used). "none" means: no login, and never ask.
+    Called by: play_result(), start_queue(), start_download().
+    """
+    if login is None:
+        return None
+    text = _strip_control(login).strip()
+    _parse_cookie_source(text)                  # raises YTMusicWrapperError when unusable
+    return text
+
+
+def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False,
+                skip_current: bool = False, pause_at_start: bool = False,
+                login: Optional[str] = None) -> PlayOutcome:
     """Play one search result in the kept-alive mpv (a downloaded copy wins over the stream).
 
+        video           show video (only when mpv has to be started)   --video
+        skip_current    then skip the track that was playing           --skip-current
+        pause_at_start  start it paused                                --pause-at-start
+        login           a login for this playback, or None             --cookies
     Albums and artists cannot be played this way (YTMusicWrapperError):
     add them to the queue instead. Another track already playing means the
     new one is queued after it (outcome "queued"). Logins as on the command
@@ -181,17 +205,35 @@ def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False) 
     Called by: the window's Play button.
     """
     target, _local = playable_target(yt, result, f"'{result.title}'")
-    return play_target(target, video=video, explicit=_your_mpv_login(), may_offer=True)
+    chosen = _checked_login(login)
+    return play_target(target, video=video, skip_current=skip_current,
+                       pause_at_start=pause_at_start, explicit=chosen or _your_mpv_login(),
+                       may_offer=chosen != "none", cookies_given=chosen is not None)
 
 
-def start_queue(root: Path, start: int = 1, *, video: bool = False) -> QueueStartResult:
+def start_queue(root: Path, start: int = 1, *, video: bool = False, no_clear: bool = False,
+                login: Optional[str] = None) -> QueueStartResult:
     """Play the stored queue in the kept-alive mpv from entry `start` (1-based).
 
+        video     show video (only when mpv has to be started)    --video
+        no_clear  add to mpv's running playlist, do not replace   --no-clear
+        login     a login for this playback, or None              --cookies
     Raises YTMusicWrapperError when the queue is empty.
     Called by: the window's "Play queue".
     """
-    return start_queue_with_login(root, start=start, video=video,
-                                  explicit=_your_mpv_login(), may_offer=True)
+    chosen = _checked_login(login)
+    return start_queue_with_login(root, start=start, video=video, no_clear=no_clear,
+                                  explicit=chosen or _your_mpv_login(),
+                                  may_offer=chosen != "none", cookies_given=chosen is not None)
+
+
+def last_search(yt: YouTubeMusic) -> Optional[LastSearch]:
+    """The saved results of the last search (from the window or `search`), or None if none or too old.
+
+    What --use-last and --from-cache reuse on the command line.
+    Called by: the window's "Last search" button.
+    """
+    return yt.last_search()
 
 
 # ---- downloads: the window's Downloads tab (14.0.1) -----------------------
@@ -235,12 +277,23 @@ class DownloadStatus:
 
 
 def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
-                   audio_format: str = "m4a", index: int = 1, limit: int = 100) -> list[str]:
+                   audio_format: str = "m4a", index: int = 1, limit: int = 100,
+                   album_fill: Optional[str] = None, video: bool = False,
+                   skip_existing: bool = True, never_ask: bool = False,
+                   login: Optional[str] = None) -> list[str]:
     """Queue a song, album or playlist with the background downloader; return what to say.
 
-        target        a link or ID, or (for a song) search words
-        kind          "song", "album" or "playlist"
-        audio_format  "m4a", "opus", "mp3" or "best"
+        target         a link or ID, or (for a song) search words
+        kind           "song", "album" or "playlist"                --kind
+        audio_format   "m4a", "opus", "mp3" or "best"                 --format
+        index          which search result (song search)             --index
+        limit          most tracks of a playlist                     --limit
+        album_fill     how to fill album gaps (None: ask)            --album-fill
+        video          keep the video stream too                     --video
+        skip_existing  False: download again and replace             --no-skip-existing
+        never_ask      True: never ask (keep existing, keep tags,
+                       no login offered)                             --yes
+        login          a login from the start, or None               --cookies
     The same steps as `download`: the track list (_collect_download; an
     album is looked up signed out first, and missing tracks are filled the
     way you choose in a dialog), then the queue. Anonymous first: only a
@@ -256,17 +309,21 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         raise YTMusicWrapperError(f"Choose one of: {', '.join(DOWNLOAD_KINDS)}.")
     if audio_format not in AUDIO_FORMATS:
         raise YTMusicWrapperError(f"Choose a format from: {', '.join(AUDIO_FORMATS)}.")
-    yt, plan = _collect_download(yt, target, kind, index=index, limit=limit,
-                                 interactive=get_ui().interactive())
+    if album_fill is not None and album_fill not in _ALBUM_FILL_MODES:
+        raise YTMusicWrapperError(f"Choose an album fill from: {', '.join(_ALBUM_FILL_MODES)}.")
+    chosen = _checked_login(login)
+    yt, plan = _collect_download(yt, target, kind, index=index, limit=limit, album_fill=album_fill,
+                                 interactive=get_ui().interactive() and not never_ask)
     if not plan.tracks:
         raise YTMusicWrapperError(f"{kind.capitalize()} has no playable tracks.")
     tasks = _build_tasks(
         plan.tracks, yt.library_root, audio_format, artist_map=plan.artist_map,
         album_map=plan.album_map, track_number_map=plan.track_number_map,
-        track_total=plan.track_total, skip_existing=True,
-        cookie_source=_resolve_login("download", None),
+        track_total=plan.track_total, skip_existing=skip_existing, keep_video=video,
+        cookie_source=_resolve_login("download", chosen),
         verify_sidecar=bool(_acoustid_api_key()))
-    reply = _send_download(tasks, kind, plan.track_total if kind == "album" else None, yes=False)
+    reply = _send_download(tasks, kind, plan.track_total if kind == "album" else None,
+                           yes=never_ask)
     return _queued_lines(reply)
 
 
@@ -332,11 +389,13 @@ class LoginSettings:
         user_browsers  sign-in browsers owned by you (not root) are allowed
         auth_file      the auth file for album lookups, or None
         saved_logins   the names of the logins saved in the keyring
+        profiles       the names of the saved cookie profiles (`cookies import`)
     """
     keep: bool
     user_browsers: bool
     auth_file: Optional[str]
     saved_logins: list[str]
+    profiles: list[str] = field(default_factory=list)
 
 
 def login_settings() -> LoginSettings:
@@ -345,7 +404,8 @@ def login_settings() -> LoginSettings:
     Called by: the window's Logins tab.
     """
     return LoginSettings(_keep_saved_login_enabled(), _user_browsers_allowed(),
-                         _saved_auth_file(), _keyring_names(_load_cookie_config()))
+                         _saved_auth_file(), _keyring_names(_load_cookie_config()),
+                         _list_profiles(_cookie_folder(create=False)))
 
 
 def login_overview() -> list[str]:
@@ -422,3 +482,99 @@ def login_set_auth_file(path: Optional[str]) -> str:
     Called by: the window's Logins tab.
     """
     return _store_auth_file(path)
+
+
+def login_import(path: str, name: Optional[str] = None, *, force: bool = False,
+                 use_for: Optional[str] = None) -> None:
+    """`cookies import PATH [--name] [--force] [--for]`: copy a cookies.txt file in as a saved profile.
+
+    The file is checked like every cookie file (yours, private, in your
+    home folder, a real Netscape cookies.txt with YouTube cookies); your
+    original is left alone. Messages go to the log.
+    Called by: the window's Logins tab.
+    """
+    if use_for is not None and use_for not in ("download", "mpv", "both"):
+        raise YTMusicWrapperError("Use it for download, mpv or both.")
+    _cookies_import(argparse.Namespace(path=_strip_control(path).strip(),
+                                       name=(_strip_control(name).strip() or None) if name else None,
+                                       force=force, use_for=use_for))
+
+
+def login_folder(path: Optional[str] = None) -> None:
+    """`cookies folder [PATH|default]`: show (None), set, or reset ("default") the profile folder.
+
+    A new folder must be inside your home folder. Messages go to the log.
+    Called by: the window's Logins tab.
+    """
+    _cookies_folder(argparse.Namespace(path=_strip_control(path).strip() if path else None))
+
+
+def login_remove_profile(name: str) -> None:
+    """`cookies remove NAME --yes`: delete a saved cookie profile. Ask the user first.
+
+    Called by: the window's Logins tab.
+    """
+    _cookies_remove(argparse.Namespace(name=_strip_control(name).strip(), yes=True))
+
+
+# ---- lookups, suggestions, charts and help: the window's Browse and Help tabs (14.0.2)
+
+# The lookup commands the window offers, as on the command line.
+LOOKUPS = ("song", "album", "artist", "playlist", "lyrics", "related")
+
+
+def _checked_limit(limit: int) -> int:
+    """A --limit value from 1 to 500, as the command line accepts. Called by: lookup()."""
+    if not isinstance(limit, int) or not 1 <= limit <= _MAX_LIMIT:
+        raise YTMusicWrapperError(f"The limit must be a whole number from 1 to {_MAX_LIMIT}.")
+    return limit
+
+
+def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None) -> str:
+    """`song|album|artist|playlist|lyrics|related ID_OR_URL [--limit N]`: the result as text.
+
+    The same text the command line prints: the lyrics themselves, or
+    JSON for the others (invisible characters escaped). `limit` counts for
+    playlist (default 100) and related (default 25).
+    Called by: the window's Browse tab.
+    """
+    if what not in LOOKUPS:
+        raise YTMusicWrapperError(f"Choose one of: {', '.join(LOOKUPS)}.")
+    target = _clamp_text(target, _MAX_INPUT).strip()
+    if not target:
+        raise YTMusicWrapperError("Type an ID or a YouTube Music link.")
+    if what == "lyrics":
+        text = yt.get_lyrics(target)
+        return text if text else "No lyrics available for this track."
+    if what == "playlist":
+        return _json_text(yt.get_playlist(target, limit=_checked_limit(limit or 100)))
+    if what == "related":
+        return _json_text(yt.get_related_tracks(target, limit=_checked_limit(limit or 25)))
+    getter = {"song": yt.get_song, "album": yt.get_album, "artist": yt.get_artist}[what]
+    return _json_text(getter(target))
+
+
+def suggest(yt: YouTubeMusic, words: str) -> list[str]:
+    """`suggest QUERY`: YouTube Music's search-box suggestions. Called by: the window's Browse tab."""
+    words = _clamp_text(words, _MAX_INPUT).strip()
+    if not words:
+        raise YTMusicWrapperError("Type the start of a search.")
+    return yt.suggestions(words)
+
+
+def charts(yt: YouTubeMusic, country: str = "US") -> str:
+    """`charts [--country CODE]`: the top charts as JSON text. Called by: the window's Browse tab."""
+    country = _strip_control(country).strip().upper() or "US"
+    return _json_text(yt.get_charts(country))
+
+
+def help_topics() -> list[str]:
+    """The names of the `help` topics, overview first. Called by: the window's Help tab."""
+    return list(HELP_TOPICS)
+
+
+def help_text(topic: Optional[str] = None) -> str:
+    """The text of one `help` topic, as the command line prints it. Called by: the window's Help tab."""
+    if topic is not None and topic not in HELP_TOPICS:
+        raise YTMusicWrapperError(f"No help topic named {topic!r}.")
+    return _help_text(topic)

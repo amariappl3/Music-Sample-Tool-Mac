@@ -578,5 +578,13 @@ def _print_json(data: Any) -> None:
     Called by: 6 functions, e.g. _cmd_download(), _cmd_pause(),
     _cmd_queue().
     """
+    print(_json_text(data))
+
+
+def _json_text(data: Any) -> str:
+    """`data` as indented JSON text, with invisible characters escaped (as --json prints it).
+
+    Called by: _print_json(), services.lookup() and services.charts() (the window).
+    """
     text = json.dumps(data, indent=2, ensure_ascii=False, default=str)
-    print(_JSON_UNSAFE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", text))
+    return _JSON_UNSAFE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", text)

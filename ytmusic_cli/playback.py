@@ -44,6 +44,7 @@ from .storage import (
 from .mpv_cleanup import _reap_orphan_mpv, _remove_socket_dir
 from .cookie_files import _cookie_copy
 from .download import _check_mpv_version
+from .ui import get_ui
 
 
 # ============================================================================
@@ -666,14 +667,14 @@ class MpvSession:
         tries = 1
         while tries < max_tries:
             tries += 1
-            print(f"  [playback] attempt {tries}/{max_tries} did not start "
-                  f"playing; retrying in {delay:.0f} s...", file=sys.stderr)
+            get_ui().say(f"  [playback] attempt {tries}/{max_tries} did not start "
+                  f"playing; retrying in {delay:.0f} s...", error=True)
             time.sleep(delay)
             try:
                 self.replace_playlist(targets, start_index=start_index)
             except YTMusicWrapperError as exc:
-                print(f"  [playback] retry {tries} could not reissue loadfile: "
-                      f"{_clamp_text(str(exc), 200)}", file=sys.stderr)
+                get_ui().say(f"  [playback] retry {tries} could not reissue loadfile: "
+                      f"{_clamp_text(str(exc), 200)}", error=True)
                 continue
             if self.wait_until_playing(attempt_timeout):
                 return True
@@ -761,8 +762,8 @@ class MpvSession:
                        f"the added track is {state} after {tries} attempt(s)")
                 return state
             tries += 1
-            print(f"  [playback] attempt {tries}/{max_tries} did not start "
-                  f"playing; retrying in {delay:.0f} s...", file=sys.stderr)
+            get_ui().say(f"  [playback] attempt {tries}/{max_tries} did not start "
+                  f"playing; retrying in {delay:.0f} s...", error=True)
             time.sleep(delay)
             try:
                 found = self._entry_index(safe)
@@ -775,8 +776,8 @@ class MpvSession:
                 if self._entry_state(index) == "waiting":
                     self._set("playlist-pos", index)
             except YTMusicWrapperError as exc:
-                print(f"  [playback] retry {tries} could not restart the track: "
-                      f"{_clamp_text(str(exc), 200)}", file=sys.stderr)
+                get_ui().say(f"  [playback] retry {tries} could not restart the track: "
+                      f"{_clamp_text(str(exc), 200)}", error=True)
 
 
 # ----------------------------------------------------------------------------

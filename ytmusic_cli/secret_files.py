@@ -11,12 +11,12 @@ Sections in this file (same numbers as in 12.2.1):
 
 import os
 import stat
-import sys
 from pathlib import Path
 from typing import Optional
 
 from .constants import _DEFAULT_ACOUSTID_KEY_FILE, _MAX_INPUT, _SAFE_KEY_RE, YTMusicWrapperError
 from .hardening import _read_small_file, _strip_control, _trace
+from .ui import get_ui
 
 
 # ============================================================================
@@ -54,8 +54,8 @@ def _resolve_acoustid_key() -> str:
         if candidate.is_symlink() or candidate.exists():
             key_file = Path(_validate_private_file(raw_path, "AcoustID key"))
     except YTMusicWrapperError as exc:
-        print(f"Warning: AcoustID key file ignored: {exc}. Tag checking is off "
-              "unless ACOUSTID_API_KEY is set.", file=sys.stderr)
+        get_ui().say(f"Warning: AcoustID key file ignored: {exc}. Tag checking is off "
+              "unless ACOUSTID_API_KEY is set.", error=True)
     except (OSError, RuntimeError):
         key_file = None
     data = (_read_small_file(key_file, 4096, require_owner=True)

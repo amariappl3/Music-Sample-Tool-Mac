@@ -891,16 +891,24 @@ SAVED.update(SAVED_BEFORE)
 signin._open_login = fake_open
 try:
     import ytmusicapi
+except ImportError:
+    ytmusicapi = None
+if ytmusicapi is None or not getattr(ytmusicapi, "__version__", None):
+    print("  SKIP  the real ytmusicapi is not installed here; its acceptance of the headers is "
+          "checked where it is")
+else:
     probe = ytmusicapi.YTMusic(__import__("json").dumps({
         "cookie": "__Secure-3PAPISID=abc; SAPISID=abc", "authorization": "SAPISIDHASH 1_x",
         "x-goog-authuser": "0", "origin": "https://music.youtube.com",
         "user-agent": "x", "content-type": "application/json", "accept": "*/*"}))
-    kind = getattr(getattr(probe, "auth_type", None), "name", "unknown")
-    check("your installed ytmusicapi accepts in-memory sign-in headers as a browser sign-in",
-          kind == "BROWSER", f"auth_type is {kind}")
-except ImportError:
-    print("  SKIP  ytmusicapi is not installed here; its acceptance of the headers is checked "
-          "where it is")
+    kind = getattr(getattr(probe, "auth_type", None), "name", "")
+    try:
+        renewed = str(dict(probe.headers).get("authorization", ""))   # recomputed for a browser sign-in
+    except Exception as exc:  # noqa: BLE001 - an older ytmusicapi without .headers: shown below
+        renewed = f"(no headers: {type(exc).__name__})"
+    check(f"ytmusicapi {ytmusicapi.__version__} accepts in-memory sign-in headers as a browser sign-in",
+          kind == "BROWSER" or (renewed.startswith("SAPISIDHASH ") and renewed != "SAPISIDHASH 1_x"),
+          f"auth_type {kind or 'unknown'}, authorization {renewed[:24]!r}")
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)

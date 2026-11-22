@@ -31,9 +31,10 @@ from .models import AlbumResolution, QueueEntry, SearchResult
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import (
     _first_artist_name, _is_transient, _match_playlist_row, _normalize_title_for_match,
-    _row_track_number, LastSearchCache, library_root_from_arg, LibraryIndex, PersistentQueue,
+    _row_track_number, LastSearch, LastSearchCache, library_root_from_arg, LibraryIndex, PersistentQueue,
 )
 from .download import _ytdlp_flat_playlist
+from .ui import get_ui
 
 
 # ============================================================================
@@ -176,12 +177,9 @@ class YouTubeMusic:
                     last_exc = exc
                     if _extract_ssl_eof(exc):
                         reset = _reset_requests_session(getattr(self._yt, "_session", None))
-                        print(
-                            "  [network] SSL EOF detected"
+                        get_ui().say("  [network] SSL EOF detected"
                             + (" — pool cleared" if reset else "")
-                            + f"; retrying ({attempt}/{_MAX_ATTEMPTS})...",
-                            file=sys.stderr,
-                        )
+                            + f"; retrying ({attempt}/{_MAX_ATTEMPTS})...", error=True)
                     _trace("YouTubeMusic._call", f"{name} attempt {attempt} of {_MAX_ATTEMPTS} "
                            f"failed ({type(exc).__name__}); "
                            + ("retrying" if _is_transient(exc) and attempt < _MAX_ATTEMPTS
@@ -195,11 +193,8 @@ class YouTubeMusic:
                         try:
                             yt_tracker.commit_endpoint_call(endpoint_key)
                         except Exception as commit_exc:
-                            print(
-                                f"  [tracker] could not commit reservation: "
-                                f"{_clamp_text(str(commit_exc), 200)}",
-                                file=sys.stderr,
-                            )
+                            get_ui().say(f"  [tracker] could not commit reservation: "
+                                f"{_clamp_text(str(commit_exc), 200)}", error=True)
                             raise YTMusicWrapperError(
                                 f"{name} succeeded but could not record the call: "
                                 f"{_clamp_text(str(commit_exc), 200)}"
@@ -315,6 +310,13 @@ class YouTubeMusic:
             self._last_search.save(query, kind, results)
         return results
 
+    def last_search(self) -> Optional[LastSearch]:
+        """The saved results of the last search, or None when there are none or they are too old.
+
+        Called by: services.last_search() (the window's "Last search").
+        """
+        return self._last_search.load()
+
     def search_or_reuse(self, query: str, kind: Optional[str], limit: int, *,
                         use_last: bool = False, refresh: bool = False,
                         persist: bool = True,
@@ -346,11 +348,8 @@ class YouTubeMusic:
                         "the cached search has expired and no query was given; "
                         "run `search ...` first, or pass a target to this command."
                     )
-                print(
-                    "Note: no fresh cached search; running a live search "
-                    "(the last cached search is older than 14 days or absent).",
-                    file=sys.stderr,
-                )
+                get_ui().say("Note: no fresh cached search; running a live search "
+                    "(the last cached search is older than 14 days or absent).", error=True)
                 return self.search(sanitized, kind_norm, limit, persist=persist)
             if sanitized and _strip_control(cached.query).strip().lower() != sanitized.strip().lower():
                 raise YTMusicWrapperError(
@@ -736,8 +735,7 @@ class YouTubeMusic:
             try:
                 data = self.get_album(browse_id)
             except YTMusicWrapperError as exc:
-                print(f"    {name}: could not be read ({_clamp_text(str(exc), 90)})",
-                      file=sys.stderr)
+                get_ui().say(f"    {name}: could not be read ({_clamp_text(str(exc), 90)})", error=True)
                 continue
             by_title: dict[str, list[str]] = {}
             for row in data.get("tracks") or []:
@@ -752,7 +750,7 @@ class YouTubeMusic:
                     report.slots[i] = ids[0]
                     used.add(ids[0])
                     got += 1
-            print(f"    {name}: filled {got}", file=sys.stderr)
+            get_ui().say(f"    {name}: filled {got}", error=True)
             filled += got
         return filled
 
