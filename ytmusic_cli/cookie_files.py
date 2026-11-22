@@ -496,7 +496,7 @@ def _mpv_cookie_entry(private_dir: Path) -> Optional[tuple[str, str]]:
             return ("cookies-from-browser", location[1])
         copy = _private_cookie_copy(location[1], _MPV_COOKIE_COPY, private_dir)
     except YTMusicWrapperError as exc:
-        print(f"Warning: MPV_YTDL_COOKIES ignored: {exc}", file=sys.stderr)
+        get_ui().say(f"Warning: MPV_YTDL_COOKIES ignored: {exc}", error=True)
         return None
     _trace("_mpv_cookie_entry", "this mpv got its own private cookie copy")
     return ("cookies", str(copy))

@@ -640,6 +640,31 @@ def _offer_signin(context: str) -> Optional[str]:
     return None
 
 
+def _resolve_login(context: str, explicit: Optional[str], *, may_offer: bool) -> Optional[str]:
+    """The login a command uses, ready to hand over: a browser name, a cookie file path, or None.
+
+        context    "download" or "mpv" (which saved default applies)
+        explicit   a login named for this command (--cookies), or None
+        may_offer  with no login at all, ask whether to sign in now (terminal only)
+
+    Order: `explicit`, then a "use once" sign-in, then your saved default.
+    A saved keyring login ("keyring:NAME") is opened with its password
+    (asked through the user interface); the result is then the path of the
+    opened copy, which is deleted when the program ends, or earlier by
+    _delete_unlocked_copies() (the window does that once mpv has its copy).
+    Called by: _prepare_login(), services.mpv_login().
+    """
+    text = explicit or _take_once_login() or _cookie_default(context)
+    if (text is None and may_offer
+            and _load_cookie_config().get("ask_signin", True) is not False):
+        text = _offer_signin(context)
+    if text and text.lower().startswith(_KEYRING_PREFIX):
+        _kind, name = _parse_cookie_source(text)        # checks the name
+        text = str(_unlock_keyring_login(name))
+    _trace("_resolve_login", f"{context} login: {_login_kind(text)}")
+    return text
+
+
 def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
     """Choose the login for this command, open a saved one, and maybe offer to sign in.
 
@@ -660,15 +685,9 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
         explicit = getattr(args, "mpv_cookies", None) or os.environ.get("MPV_YTDL_COOKIES") or None
     else:
         return
-    text = explicit or _take_once_login() or _cookie_default(context)
-    if (text is None and sys.stdin.isatty() and sys.stdout.isatty() and not use_json
-            and not getattr(args, "yes", False)
-            and _load_cookie_config().get("ask_signin", True) is not False):
-        text = _offer_signin(context)
-    if text and text.lower().startswith(_KEYRING_PREFIX):
-        _kind, name = _parse_cookie_source(text)        # checks the name
-        text = str(_unlock_keyring_login(name))
-    _trace("_prepare_login", f"{context} login: {_login_kind(text)}")
+    may_offer = (sys.stdin.isatty() and sys.stdout.isatty() and not use_json
+                 and not getattr(args, "yes", False))
+    text = _resolve_login(context, explicit, may_offer=may_offer)
     if context == "download":
         args.cookie_source = text
     elif text:

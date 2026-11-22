@@ -35,6 +35,7 @@ from .hardening import (
     _safe_metadata_value, _trace, _validate_prompt_input, _version_tuple, _ytdlp_isolated,
     extract_id,
 )
+from .ui import get_ui
 from .secret_files import _acoustid_api_key
 from .storage import _normalize_category, _true_category, LibraryIndex
 from .cookie_files import _cookie_copy, _ydl_cookie_opts
@@ -388,7 +389,7 @@ def _check_ytdlp_version(*, enforce: bool = False) -> None:
         )
         if enforce:
             raise YTMusicWrapperError(msg)
-        print(f"Warning: {msg}", file=sys.stderr)
+        get_ui().say(f"Warning: {msg}", error=True)
 
 
 @functools.lru_cache(maxsize=1)
@@ -408,13 +409,10 @@ def _check_mpv_version() -> None:
             return
         major, minor, patch = (int(g) for g in match.groups())
         if (major, minor, patch) < _MIN_MPV_VERSION:
-            print(
-                f"Warning: mpv {major}.{minor}.{patch} is vulnerable to "
+            get_ui().say(f"Warning: mpv {major}.{minor}.{patch} is vulnerable to "
                 "CVE-2026-123095 (ytdl_hook playlist injection). "
                 "Upgrade to mpv 0.42.0 or later before playing URLs "
-                "from untrusted sources.",
-                file=sys.stderr,
-            )
+                "from untrusted sources.", error=True)
     except (YTMusicWrapperError, OSError, subprocess.TimeoutExpired, ValueError):
         pass
 

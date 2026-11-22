@@ -39,6 +39,8 @@ MODULE MAP (13.1.0)
     commands_player.py 14        `skip`, `pause`
     commands_queue.py  14        `queue`, album filling
     commands_download.py 14      `download`, --status, --stop
+    services.py       -          the shared core the window uses: search,
+                                 play, the player and the queue, as data
     cli.py            13, 15     argparse and main()
 
     The text below is 12.2.1's own guide and change log, kept as it was
