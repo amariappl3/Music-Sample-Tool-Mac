@@ -682,6 +682,22 @@ Some YouTube tracks need a signed-in session (age-restricted ones, for
 example). You can give the tool a login four ways. It never uses one
 unless you choose it.
 
+ANONYMOUS FIRST
+    Searching, streaming and downloading run WITHOUT a login whenever
+    YouTube allows it, even when you have saved one:
+      - local files, and tracks added to a player that is already
+        running, never open a login (no password is asked);
+      - a stream or download that YouTube refuses with a sign-in error
+        (age check, bot check, members-only ...) asks you, in a terminal
+        or a window dialog, whether to retry with your saved login; only
+        then is it opened (a saved keyring login asks its password);
+      - a player restarted with your login keeps it until it closes
+        (`{prog} skip --quit`); a background download uses it only for
+        the track you answered for (or, if you say so, for every track
+        with the same problem in that session).
+    --cookies NAME uses a login from the start for one command;
+    --cookies none never uses one, and does not ask.
+
     a saved login     keyring:youtube       made by `cookies login` (below)
     a browser name    firefox, chrome ...   yt-dlp reads that browser
     a saved profile   work                  a cookies.txt you imported
@@ -699,12 +715,14 @@ SIGN IN WITH A BROWSER (easiest)
     cookies and deletes that profile. Then you choose:
       [1] use once   for your next download or play command; nothing kept
       [2] save       encrypted with a password you choose (gpg, AES-256),
-                     stored in your desktop keyring, and made the default
-                     for downloads and playback
+                     stored in your desktop keyring, and offered for
+                     downloads and playback when YouTube asks for a
+                     sign-in (see ANONYMOUS FIRST)
       [3] clear      delete EVERY login this tool keeps, sign in again,
                      then choose [1] or [2]
-    A download or play command with no login asks, in a terminal,
-    whether to sign in. Answer [3] there to turn that question off.
+    With no login at all (none saved), a download, or a play that
+    streams in a new player, asks in a terminal whether to sign in.
+    Answer [3] there to turn that question off.
 
     A SAVED LOGIN asks its password EVERY time it is used; the password
     is never stored. Without it the saved login cannot be read: not by
@@ -747,13 +765,14 @@ STEP 3  Choose a default for each job
     {prog} cookies use work --for download
     {prog} cookies use none --for mpv
 
-    download  the login used by `download`
-    mpv       the login used by `play` and by `queue play` / `queue sync`
+    download  the login offered when a `download` hits a sign-in error
+    mpv       the login offered when `play`, `queue play` / `queue sync`
+              (or the window) hits a sign-in error while streaming
 
 ONE RUN ONLY
-    {prog} download QUERY --cookies work
-    {prog} queue play --cookies firefox
-    {prog} play QUERY --cookies none        ignore the saved default
+    {prog} download QUERY --cookies work    used from the start
+    {prog} queue play --cookies firefox     used from the start, for streams
+    {prog} play QUERY --cookies none        no login, and no question
 
     --cookies-from-browser still works for browsers.
 

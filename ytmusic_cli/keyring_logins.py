@@ -126,7 +126,8 @@ def _write_unlocked(data: bytes) -> Path:
 def _delete_unlocked_copies() -> None:
     """Delete the opened-login files of this command. Runs at exit (atexit).
 
-    Called by: atexit, registered by _track_unlocked().
+    Called by: atexit, registered by _track_unlocked(); and early, once mpv has
+    its own copy, by _mpv_login_env() (commands_player).
     """
     while _UNLOCKED_COPIES:
         with contextlib.suppress(OSError):
@@ -136,7 +137,7 @@ def _delete_unlocked_copies() -> None:
 def _hand_over_unlocked(text: Optional[str]) -> None:
     """The background downloader now owns this opened-login file: do not delete it at exit.
 
-    Called by: _queue_download().
+    Called by: _queue_download(), _ask_waiting_questions().
     """
     for path in list(_UNLOCKED_COPIES):
         if str(path) == text:
@@ -146,7 +147,7 @@ def _hand_over_unlocked(text: Optional[str]) -> None:
 def _is_unlocked_copy(text: Optional[str]) -> bool:
     """True if `text` is the path of an opened-login file (so it must be deleted after use).
 
-    Called by: DownloaderSession.add_job().
+    Called by: DownloaderSession.add_job(), DownloaderSession.answer_question().
     """
     if not text:
         return False
@@ -162,7 +163,7 @@ def _take_once_login() -> Optional[str]:
 
     It becomes this command's own file (deleted when the command ends), so
     it is used exactly once. One older than 30 minutes is deleted unused.
-    Called by: _prepare_login().
+    Called by: _resolve_login().
     """
     try:
         folder = _unlocked_dir()
@@ -541,7 +542,7 @@ def _unlock_keyring_login(name: str) -> Path:
     which holds it in memory for up to 15 minutes; until then the login is
     opened without asking. No opened login is kept between commands. Three
     wrong passwords stop. The keyring only ever holds the encrypted text.
-    Called by: _prepare_login().
+    Called by: _open_login() (signin).
     """
     if name not in _keyring_names(_load_cookie_config()):
         raise YTMusicWrapperError(f"No saved login named '{name}'. See `{PROG} cookies status`.")

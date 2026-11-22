@@ -13,7 +13,9 @@ window never has to know which module holds what.
     the queue     queue_add(...), queue_state(root), queue_remove(root, n),
                   queue_clear(root, all), start_queue(root, start), and their
                   result classes
-    logins        mpv_login() (used by play_result and start_queue)
+    logins        anonymous first: play_result and start_queue open a login
+                  only for a new mpv that streams, and offer your saved
+                  login only after a sign-in error (commands_player)
     talking to    get_ui(), set_ui(), TerminalUI (see ui.py)
     the user
 
@@ -25,10 +27,9 @@ Rules for every function here:
 - Messages and questions go through get_ui(), never print() or input().
 """
 
-import contextlib
 import os
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Optional
 
 from .constants import __version__, _DEFAULT_LIBRARY, YTMusicWrapperError
 from .hardening import _validate_mpv_ytdl_options, _ytdlp_isolated
@@ -39,22 +40,20 @@ from .storage import library_root_from_arg, PersistentQueue
 from .mpv_cleanup import _reap_orphan_mpv
 from .ui import TerminalUI, get_ui, set_ui
 from .ytmusic_api import YouTubeMusic
-from .keyring_logins import _delete_unlocked_copies
-from .signin import _resolve_login
 from .commands_player import (
-    PlayerStatus, PlayOutcome, play_kept_alive, playable_target, player_back, player_pause,
+    PlayerStatus, PlayOutcome, play_target, playable_target, player_back, player_pause,
     player_quit, player_skip, player_status,
 )
 from .commands_queue import (
     QueueAddResult, QueueClearResult, QueueRemoveResult, QueueStartResult, QueueState,
-    queue_add, queue_clear, queue_remove, queue_start, queue_state,
+    queue_add, queue_clear, queue_remove, queue_state, start_queue_with_login,
 )
 
 __all__ = [
     "__version__", "YTMusicWrapperError", "SearchResult", "QueueEntry", "YouTubeMusic",
     "TerminalUI", "get_ui", "set_ui",
     "startup", "make_client", "library_root", "search", "did_you_mean",
-    "play_result", "PlayOutcome", "mpv_login",
+    "play_result", "PlayOutcome",
     "PlayerStatus", "player_status", "player_skip", "player_back", "player_pause", "player_quit",
     "QueueAddResult", "QueueState", "QueueRemoveResult", "QueueClearResult", "QueueStartResult",
     "queue_add", "queue_state", "queue_remove", "queue_clear", "start_queue",
@@ -125,33 +124,13 @@ def did_you_mean(yt: YouTubeMusic, words: str, kind: Optional[str] = None,
         return []
 
 
-@contextlib.contextmanager
-def mpv_login() -> Iterator[None]:
-    """Give a NEW mpv your saved login, and remove the opened copy as soon as mpv has its own.
+def _your_mpv_login() -> Optional[str]:
+    """MPV_YTDL_COOKIES if you set it yourself before starting the window, else None.
 
-    mpv fixes its login when it starts (it copies the login into its own
-    private folder), so this only matters when no mpv is running yet. A
-    saved keyring login is opened with its password, asked through the
-    user interface; the opened copy is deleted when the block ends, not
-    when the program ends. A login you set yourself in MPV_YTDL_COOKIES
-    wins, as on the command line. Not here (yet): the "sign in now?" offer.
+    The window has no --cookies option; this is its only "explicit" login.
     Called by: play_result(), start_queue().
     """
-    if player_status(details=False).running:
-        yield
-        return
-    yours = os.environ.get("MPV_YTDL_COOKIES")
-    text = _resolve_login("mpv", yours or None, may_offer=False)
-    if text:
-        os.environ["MPV_YTDL_COOKIES"] = text
-    try:
-        yield
-    finally:
-        if yours is None:
-            os.environ.pop("MPV_YTDL_COOKIES", None)
-        else:
-            os.environ["MPV_YTDL_COOKIES"] = yours
-        _delete_unlocked_copies()
+    return os.environ.get("MPV_YTDL_COOKIES") or None
 
 
 def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False) -> PlayOutcome:
@@ -159,12 +138,13 @@ def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False) 
 
     Albums and artists cannot be played this way (YTMusicWrapperError):
     add them to the queue instead. Another track already playing means the
-    new one is queued after it (outcome "queued").
+    new one is queued after it (outcome "queued"). Logins as on the command
+    line (play_target): none for a local file or a running player; your
+    saved login only after a sign-in error, if you say yes in a dialog.
     Called by: the window's Play button.
     """
     target, _local = playable_target(yt, result, f"'{result.title}'")
-    with mpv_login():
-        return play_kept_alive(target, video=video)
+    return play_target(target, video=video, explicit=_your_mpv_login())
 
 
 def start_queue(root: Path, start: int = 1, *, video: bool = False) -> QueueStartResult:
@@ -173,5 +153,5 @@ def start_queue(root: Path, start: int = 1, *, video: bool = False) -> QueueStar
     Raises YTMusicWrapperError when the queue is empty.
     Called by: the window's "Play queue".
     """
-    with mpv_login():
-        return queue_start(root, start=start, video=video)
+    return start_queue_with_login(root, start=start, video=video,
+                                  explicit=_your_mpv_login())

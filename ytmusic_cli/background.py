@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -100,8 +100,9 @@ from .download import _download_track_safely, _retag_existing, Question, TrackTa
 _QUESTION_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
     "exists": (("replace", "Replace the track"), ("retag", "Re-tag only"),
                ("skip", "Do nothing")),
-    "login": (("login", "Retry with your browser login"),
-              ("nologin", "Do not use it (the track stays undownloaded)")),
+    # "login" offers your saved login (opened where you answer) or Firefox.
+    "login": (("login", "Retry with a login"),
+              ("nologin", "Do not use one (the track stays undownloaded)")),
     "tags": (("keep", "Keep YouTube's tags"), ("acoustid", "Use AcoustID's tags")),
     # Made only when a SAVED answer was tried and did not work (see
     # DownloaderSession._resolve_question). It always waits for you.
@@ -134,8 +135,6 @@ _TASK_FIELD_TYPES: dict[str, type] = {
 _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
 }
-
-
 
 
 def _task_from_dict(data: Any) -> TrackTask:
@@ -179,13 +178,6 @@ def _task_from_dict(data: Any) -> TrackTask:
 
 
 # ---- the banner file, the desktop notice and the reports -------------------
-
-
-
-
-
-
-
 
 
 def _desktop_notice() -> None:
@@ -448,9 +440,12 @@ class _ParkedItem:
         by_rule        True when the answer came from a saved answer, not from you
         manual         True after a saved answer did not work: saved answers
                        are then never used for it again; it waits for YOU
-        retry_question, retry_answer
+        retry_question, retry_answer, retry_login
                        for a "failed" question: what was tried, so "retry"
                        can try the same thing again
+        login          for a "login" answer: the login sent with it (your
+                       saved login, opened by the terminal that answered);
+                       None means the Firefox login
     Made by: DownloaderSession._park(). Used by: DownloaderSession.
     """
     id: int
@@ -463,6 +458,8 @@ class _ParkedItem:
     manual: bool = False
     retry_question: Optional[Question] = None
     retry_answer: Optional[str] = None
+    retry_login: Optional[str] = None
+    login: Optional[str] = None
 
 
 def _album_check_note(kind: str, expected: Optional[int], queued: int) -> Optional[str]:
@@ -521,6 +518,8 @@ class DownloaderSession:
         questions              thread 3's queue, oldest first
         saved_answers          "same problem" key -> the answer you chose to use
                                for every question like it (until the session ends)
+        saved_logins           "same problem" key -> the login sent with a saved
+                               "login" answer (kept until the session ends)
         resolving              the question thread 3 is carrying out now
 
     Made by: _downloader_main().
@@ -544,6 +543,7 @@ class DownloaderSession:
         self.next_question = 1
         self.active_ids: set[str] = set()     # video IDs being downloaded right now
         self.saved_answers: dict[str, str] = {}
+        self.saved_logins: dict[str, str] = {}
         self.unlocked: set[str] = set()       # opened-login files handed to this session
         self.stopping = False
         self.banner_on = False                 # is the "questions" banner file on?
@@ -785,15 +785,16 @@ class DownloaderSession:
     # ---- thread 3: the question queue ----------------------------------------
 
     def _park(self, job_id: int, task: TrackTask, question: Question, *,
-              manual: bool = False, retry: Optional[tuple[Question, str]] = None) -> bool:
+              manual: bool = False, retry: Optional[tuple[Question, str]] = None,
+              retry_login: Optional[str] = None) -> bool:
         """Add a question to the END of thread 3's queue.
 
         manual=True marks it as "a saved answer did not work here": saved
         answers are never used for it again. retry is what was tried (for a
         "failed" question). Returns False if the queue is full or the session
         is stopping (a question parked then would be lost when the process
-        ends, with its banner on). Then makes sure the banner is on and sends
-        the one desktop notice.
+        ends, with its banner on). retry_login is the login that try used.
+        Then makes sure the banner is on and sends the one desktop notice.
         Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question().
         """
         with self.cond:
@@ -803,6 +804,7 @@ class DownloaderSession:
                                question=question, manual=manual)
             if retry is not None:
                 item.retry_question, item.retry_answer = retry
+                item.retry_login = retry_login
             self.next_question += 1
             self.questions.append(item)
             self.cond.notify_all()                 # thread 3 may have a saved answer for it
@@ -845,19 +847,32 @@ class DownloaderSession:
         if send_notice:
             _desktop_notice()
 
-    def answer_question(self, item_id: Any, choice: Any, apply_all: Any = False) -> dict[str, Any]:
+    def answer_question(self, item_id: Any, choice: Any, apply_all: Any = False,
+                        login: Any = None) -> dict[str, Any]:
         """Handle an "answer" request: record the answer so thread 3 can carry on.
 
         apply_all=True also SAVES the answer for this problem (see
         _question_signature): thread 3 then uses it for every other question
         about the same problem, waiting now or parked later in this session,
         except those marked manual.
+        login (only with "login"): the login to retry with, e.g. an opened
+        copy of your saved login, which this session then owns and deletes.
+        A locked "keyring:NAME" is refused (no password can be asked here).
+        Without it, "login" means the Firefox login, as before.
         Called by: DownloaderSession._handle().
         """
         if type(item_id) is not int:           # not True/False, which Python treats as 1/0
             return {"ok": False, "error": "a question number is needed"}
         if type(apply_all) is not bool:
             return {"ok": False, "error": "apply_all must be true or false"}
+        if login is not None:
+            if (type(login) is not str or not login or len(login) > _MAX_INPUT
+                    or _CONTROL_RE.search(login)):
+                return {"ok": False, "error": "the login sent with the answer is not valid"}
+            if login.strip().lower().startswith("keyring:"):
+                return {"ok": False, "error": "a saved keyring login must be opened before it is sent"}
+            if choice != "login":
+                return {"ok": False, "error": "a login goes only with the answer 'login'"}
         with self.cond:
             item = next((q for q in self.questions if q.id == item_id), None)
             if item is None:
@@ -868,11 +883,18 @@ class DownloaderSession:
             if item.answer is not None:
                 return {"ok": False, "error": "that question is already answered"}
             item.answer = str(choice)
+            item.login = login
             item.by_rule = False
+            if login is not None and _is_unlocked_copy(login):
+                self.unlocked.add(login)          # this session deletes it when done
             _trace("answer_question", f"question {item.id} ({item.question.kind}) answered: {item.answer}")
             key = _question_signature(item.question)
             if apply_all and key is not None:
                 self.saved_answers[key] = item.answer
+                if login is not None:
+                    self.saved_logins[key] = login
+                else:
+                    self.saved_logins.pop(key, None)
                 _trace("answer_question", f"answer {item.answer} saved for every {item.question.kind} question")
             self.cond.notify_all()                 # wake thread 3: it applies saved answers
         self._sync_attention()
@@ -931,6 +953,7 @@ class DownloaderSession:
             key = _question_signature(item.question)
             if key in self.saved_answers:
                 item.answer, item.by_rule = self.saved_answers[key], True
+                item.login = self.saved_logins.get(key)
                 filled = True
                 _trace("_apply_saved_answers_locked", f"question {item.id} ({item.question.kind}): "
                        f"your saved answer {item.answer} is used")
@@ -970,6 +993,7 @@ class DownloaderSession:
         Called by: DownloaderSession._question_thread().
         """
         question, task, choice = item.question, item.task, item.answer or ""
+        login = item.login
         _trace("_resolve_question", f"question {item.id} ({question.kind}): carrying out the answer {choice}"
                + (" (saved answer)" if item.by_rule else ""))
         title = _clamp_text(task.title, 120)
@@ -979,6 +1003,10 @@ class DownloaderSession:
                              failed=[(title, "you gave up on this track")])
                 return
             question, choice = item.retry_question, item.retry_answer   # try the same thing again
+            login = item.retry_login
+        if choice == "login" and login:
+            # Your saved login, sent with the answer: this track retries with it.
+            task = replace(task, cookie_source=login)
         follow_up: Optional[Question] = None
         try:
             if question.kind == "tags":
@@ -993,12 +1021,13 @@ class DownloaderSession:
             # tried on it again until you answer it yourself.
             back = follow_up or Question("failed", {"error": _clamp_text(msg, 300)})
             retry = None if follow_up is not None else (question, choice)
-            if self._park(item.job_id, task, back, manual=True, retry=retry):
+            if self._park(item.job_id, item.task, back, manual=True, retry=retry,
+                          retry_login=login if retry is not None else None):
                 _trace("_resolve_question", f"question {item.id}: the saved answer did not work; "
                        "back to the end of the queue for your own answer")
                 self._report(item.job_id, auto=1)     # still waiting, now for you
                 return
-        parked_again = follow_up is not None and self._park(item.job_id, task, follow_up)
+        parked_again = follow_up is not None and self._park(item.job_id, item.task, follow_up)
         failed = [] if ok or parked_again else [(title, _clamp_text(msg, 300))]
         self._report(item.job_id, ok=1 if ok and not parked_again else 0, failed=failed,
                      parked=0 if parked_again else -1,
@@ -1105,6 +1134,9 @@ class DownloaderSession:
                 needed = {task.cookie_source or "" for batch in self.batches.values()
                           for task in batch.tasks}
                 needed |= {item.task.cookie_source or "" for item in self.questions}
+                needed |= {item.login or "" for item in self.questions}
+                needed |= {item.retry_login or "" for item in self.questions}
+                needed |= set(self.saved_logins.values())   # a saved answer may use it again
             done = [path for path in self.unlocked if path not in needed]
             self.unlocked.difference_update(done)
         for path in done:
@@ -1146,7 +1178,8 @@ class DownloaderSession:
                 reply = self.status()
             elif op == "answer":
                 reply = self.answer_question(request.get("id"), request.get("choice"),
-                                             request.get("apply_all", False))
+                                             request.get("apply_all", False),
+                                             request.get("login"))
             elif op == "stop":
                 reply = self.stop()
             else:

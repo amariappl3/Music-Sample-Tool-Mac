@@ -560,10 +560,15 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
 
 # State for the sign-in question. _cookie_fallback_for_run becomes True when
 # the user answers "yes, for the rest of this run"; from then on every error
-# in _LOGIN_ERRORS is retried with the browser login without asking again.
+# in _LOGIN_ERRORS is retried with the login without asking again.
+# The login offered is your SAVED login for downloads when you have one
+# (opened once per run, so its password is asked at most once:
+# _fallback_opened), else the Firefox login (_COOKIE_FALLBACK_BROWSER).
 _COOKIE_FALLBACK_BROWSER = "firefox"
 _cookie_fallback_for_run = False
 _cookie_hint_shown = False
+_fallback_opened: Optional[str] = None
+_fallback_open_failed = False
 
 # yt-dlp errors where signing in can help, checked in order (first match
 # wins, case ignored). Each entry: (regular expression, the reason the
@@ -594,7 +599,7 @@ def _login_problem(message: str) -> Optional[tuple[str, str]]:
     Example: "Sign in to confirm your age" -> ("YouTube wants to confirm your
     age", "This only works if that account is accepted ... as an adult.").
     "not available in your country" -> None (a login does not help there).
-    Called by: _download_one(), _download_track().
+    Called by: _download_one(), _download_track(), _login_after_sign_in_error().
     """
     text = str(message or "")
     for pattern, reason, note in _LOGIN_ERRORS:
@@ -604,40 +609,51 @@ def _login_problem(message: str) -> Optional[tuple[str, str]]:
 
 
 def _ask_cookie_fallback(interactive: bool,
-                         problem: tuple[str, str] = ("YouTube refused the download (403)", "")
-                         ) -> bool:
-    """After a sign-in error: may this download retry with the browser's cookies?
+                         problem: tuple[str, str] = ("YouTube refused the download (403)", ""),
+                         saved: Optional[str] = None) -> bool:
+    """After a sign-in error: may this download retry with a login?
 
         interactive   False without a terminal or with --yes: never ask
         problem       (reason, note) from _login_problem(), shown in the
                       question, e.g. ("YouTube wants to confirm your age",
                       "This only works if that account is accepted ...")
-    The browser login is never used unasked. Three answers: yes for this
-    track, yes for the rest of this run (every later sign-in error is then
-    retried without asking), no. Without a terminal (or with --yes) the
-    answer is no, and a one-time hint says how to allow it.
+        saved         your saved login for downloads, or None; when given it
+                      is the login offered, else the Firefox login is
+    A login is never used unasked. Three answers: yes for this track, yes
+    for the rest of this run (every later sign-in error is then retried
+    without asking), no. Without a terminal (or with --yes) the answer is
+    no, and a one-time hint says how to allow it.
 
     Called by: _download_one().
     """
     global _cookie_fallback_for_run, _cookie_hint_shown
     browser = _COOKIE_FALLBACK_BROWSER
     reason, note = problem
+    if saved is not None:
+        from .cookie_files import _describe_cookie_text
+        which = f"your saved login ({_describe_cookie_text(saved)})"
+        allow = f"--cookies {saved}"
+    else:
+        which, allow = f"your {browser} login", f"--cookies {browser} (or a saved cookie profile)"
     with _PROMPT_LOCK:
         if _cookie_fallback_for_run:
             return True
         if not interactive:
             if not _cookie_hint_shown:
                 _cookie_hint_shown = True
-                print(f"  [login] {reason}. Your {browser} login was NOT used. To allow "
-                      f"it, rerun with --cookies {browser} (or a saved cookie profile), "
-                      "or run in a terminal to be asked.", file=sys.stderr)
+                print(f"  [login] {reason}. {which[:1].upper()}{which[1:]} was NOT used. To allow "
+                      f"it, rerun with {allow}, or run in a terminal to be asked.", file=sys.stderr)
             return False
         print("\n" + "=" * 60)
         print(reason.upper())
         print("=" * 60)
-        print(f"  Retrying with your {browser} login often works. It lets yt-dlp read")
-        print(f"  {browser}'s YouTube cookies and send them to YouTube: the Google")
-        print(f"  account signed in to YouTube in the {browser} profile you used last.")
+        if saved is not None:
+            print(f"  The download was tried without a login. Retrying with {which}")
+            print("  often works (a saved keyring login asks its password once per run).")
+        else:
+            print(f"  Retrying with your {browser} login often works. It lets yt-dlp read")
+            print(f"  {browser}'s YouTube cookies and send them to YouTube: the Google")
+            print(f"  account signed in to YouTube in the {browser} profile you used last.")
         if note:
             print(f"  {note}")
         print("  [1] Yes, for this track  [2] Yes, for the rest of this run  [3] No")
@@ -646,16 +662,16 @@ def _ask_cookie_fallback(interactive: bool,
             try:
                 raw = input("Choice [1/2/3]: ")
             except EOFError:
-                print("(no input; not using the browser login)", file=sys.stderr)
+                print("(no input; not using the login)", file=sys.stderr)
                 return False
             if raw == "":
-                print("(empty input; not using the browser login)", file=sys.stderr)
+                print("(empty input; not using the login)", file=sys.stderr)
                 return False
             choice = _validate_prompt_input(raw, ("1", "2", "3"))
             if choice is None:
                 invalid += 1
                 if invalid >= _MAX_PROMPT_INVALID:
-                    print("(too many invalid answers; not using the browser login)",
+                    print("(too many invalid answers; not using the login)",
                           file=sys.stderr)
                     return False
                 print("Please enter 1, 2, or 3.")
@@ -663,6 +679,28 @@ def _ask_cookie_fallback(interactive: bool,
             if choice == "2":
                 _cookie_fallback_for_run = True
             return choice in ("1", "2")
+
+
+def _fallback_login(saved: Optional[str]) -> Optional[str]:
+    """The login to retry with, ready for yt-dlp: the Firefox login, or your saved one opened.
+
+    A saved keyring login is opened once per run (its password asked once)
+    and reused for every later retry; if it cannot be opened, that is said
+    once and no retry is made for the rest of the run (None).
+    Called by: _download_one().
+    """
+    global _fallback_opened, _fallback_open_failed
+    if saved is None:
+        return _COOKIE_FALLBACK_BROWSER
+    from .signin import _open_login
+    with _PROMPT_LOCK:
+        if _fallback_opened is None and not _fallback_open_failed:
+            try:
+                _fallback_opened = _open_login(saved)
+            except YTMusicWrapperError as exc:
+                _fallback_open_failed = True
+                print(f"  [login] your saved login could not be opened: {exc}", file=sys.stderr)
+        return _fallback_opened
 
 
 def _download_one(url: str, outdir: Path, audio_format: str, *,
@@ -676,7 +714,9 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     When the download fails with an error from _LOGIN_ERRORS (403, age
     check, bot check, members-only, Premium-only, private, sign-in
     required) and no login was chosen for this run, it asks
-    _ask_cookie_fallback() before retrying once with the Firefox login.
+    _ask_cookie_fallback() before retrying once with a login: your saved
+    login for downloads if you have one (anonymous first, 14.0.0), else
+    the Firefox login.
     `ask_cookies` says whether a question may be asked at all.
     Called by: _download_track().
     """
@@ -693,13 +733,19 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     if ok:
         return ok, path, msg, info
     problem = _login_problem(msg)
-    if (problem is not None and not cookie_source
-            and not _env_flag("YTMUSIC_NO_COOKIE_FALLBACK")
-            and _ask_cookie_fallback(ask_cookies, problem)):
-        _trace("_download_one", f"{problem[0]}: you allowed the browser login; retrying once")
-        fallback = _COOKIE_FALLBACK_BROWSER
-        print(f"  [login] retrying with {fallback} cookies, as you allowed...",
-              file=sys.stderr)
+    if problem is None or cookie_source or _env_flag("YTMUSIC_NO_COOKIE_FALLBACK"):
+        return ok, path, msg, info
+    from .signin import _saved_login
+    saved = _saved_login("download")
+    if _ask_cookie_fallback(ask_cookies, problem, saved):
+        fallback = _fallback_login(saved)
+        if fallback is None:
+            return ok, path, msg, info
+        which = "your saved login" if saved is not None else f"{fallback} cookies"
+        _trace("_download_one", f"{problem[0]}: you allowed "
+               + ("your saved login" if saved is not None else "the browser login")
+               + "; retrying once")
+        print(f"  [login] retrying with {which}, as you allowed...", file=sys.stderr)
         ok, path, msg, info = _run_ytdlp(
             url, outdir, audio_format, keep_video=keep_video,
             cookie_source=fallback,
@@ -708,7 +754,7 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
         )
         if ok:
             return ok, path, msg, info
-        return False, path, f"{msg} (also failed with {fallback} cookies)", info
+        return False, path, f"{msg} (also failed with {which})", info
     return ok, path, msg, info
 
 
@@ -880,7 +926,7 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
         print(f"  [{task.number}/{task.total}] {safe_title}", file=sys.stderr, flush=True)
 
     if answer == "nologin":
-        return url, False, "not downloaded: you chose not to use the browser login", None
+        return url, False, "not downloaded: you chose not to use a login", None
 
     # Step 1: is this track already in the library?
     existing = lib.lookup(vid)
@@ -913,7 +959,9 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
         replace_path = existing
 
     # Step 2: download into the staging folder. After a "login" answer the
-    # browser login is used for this one track.
+    # login sent with it is in task.cookie_source (your saved login, see
+    # DownloaderSession._resolve_question); without one, the browser login
+    # is used for this one track.
     cookie_source = task.cookie_source
     if answer == "login" and not cookie_source:
         cookie_source = _COOKIE_FALLBACK_BROWSER

@@ -7,9 +7,8 @@ What it checks:
   1. TerminalUI.choose(): numbered menu on stderr, retries, every "no answer" case
   2. set_ui(): only accepts a TerminalUI (or subclass); messages reach the installed one
   3. player_status() and friends: plain data from a simulated mpv; None/False with no mpv
-  4. mpv_login(): a saved login is opened only for a NEW mpv, handed over through
-     MPV_YTDL_COOKIES, and the opened copy is deleted when the block ends; your own
-     MPV_YTDL_COOKIES is restored
+  4. logins for the window: anonymous first (play_target); your own
+     MPV_YTDL_COOKIES is used and restored (all the rules: test_14_logins.py)
   5. play_result(): albums are refused with a clear message; songs reach mpv
   6. start_queue(): an empty queue is a clear error; a full one is loaded from entry N
   7. did_you_mean(): a failing lookup gives [] instead of an error
@@ -31,7 +30,7 @@ os.environ.update(HOME=str(_home), XDG_RUNTIME_DIR=str(_home / "run"), XDG_CONFI
 os.environ.pop("MPV_YTDL_COOKIES", None)
 (_home / "run").mkdir(mode=0o700)
 
-from ytmusic_cli import commands_player, commands_queue, keyring_logins, services  # noqa: E402
+from ytmusic_cli import commands_player, commands_queue, services  # noqa: E402
 from ytmusic_cli.models import QueueEntry, SearchResult  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, get_ui, set_ui  # noqa: E402
 
@@ -152,49 +151,29 @@ try:
 except ValueError:
     check("an unknown pause mode is refused", True)
 
-print("4. mpv_login()")
-opened = _home / "run" / "opened-login.txt"
-def fake_resolve(context, explicit, *, may_offer):
-    """Stand in for _resolve_login: 'open' a saved login after asking its password."""
-    assert context == "mpv" and may_offer is False
-    if explicit:
-        return explicit
+print("4. logins for the window (details: tests/test_14_logins.py)")
+from ytmusic_cli import signin  # noqa: E402
+signin._saved_login = lambda context: "keyring:tester"      # a saved login exists
+def fake_open(text):
+    """Stand in for _open_login: 'asks the password' through the user interface."""
     get_ui().ask_secret("Password: ")
-    opened.write_text("cookie")
-    keyring_logins._track_unlocked(opened)
-    return str(opened)
-services._resolve_login = fake_resolve
+    return text
+signin._open_login = fake_open
 rec = Recorder(secrets=["pw"])
 set_ui(rec)
 simulate_mpv(False)
-with services.mpv_login():
-    inside = os.environ.get("MPV_YTDL_COOKIES")
-check("a new mpv gets the opened login through MPV_YTDL_COOKIES", inside == str(opened))
-check("the password was asked through the user interface", rec.secret_prompts == ["Password: "])
-check("the opened copy is deleted when the block ends", not opened.exists())
-check("MPV_YTDL_COOKIES is removed again", "MPV_YTDL_COOKIES" not in os.environ)
-rec = Recorder(secrets=["pw"])
-set_ui(rec)
-simulate_mpv(True)
-with services.mpv_login():
-    pass
-check("a running mpv keeps its login: nothing opened, no password asked", rec.secret_prompts == [])
+song_url = "https://music.youtube.com/watch?v=CCCCCCCCCCC"
+out = commands_player.play_target(song_url)
+check("a stream that plays starts anonymously: no password, mpv gets no login",
+      out.playing and rec.secret_prompts == [] and FakeSession.state["cookies_seen"] is None)
 os.environ["MPV_YTDL_COOKIES"] = "firefox"
 simulate_mpv(False)
-with services.mpv_login():
-    inside = os.environ.get("MPV_YTDL_COOKIES")
-check("your own MPV_YTDL_COOKIES wins and is restored", inside == "firefox" and os.environ.get("MPV_YTDL_COOKIES") == "firefox")
+commands_player.play_target(song_url, explicit="firefox")
+check("your own MPV_YTDL_COOKIES is used for a new mpv and restored",
+      FakeSession.state["cookies_seen"] == "firefox" and os.environ.get("MPV_YTDL_COOKIES") == "firefox")
 os.environ.pop("MPV_YTDL_COOKIES")
-simulate_mpv(False)
-try:
-    with services.mpv_login():
-        raise RuntimeError("boom")
-except RuntimeError:
-    pass
-check("the opened copy is deleted even when playing fails", not opened.exists() and "MPV_YTDL_COOKIES" not in os.environ)
 
 print("5. play_result()")
-services._resolve_login = lambda context, explicit, *, may_offer: None
 class FakeYT:
     """Only what play_result and did_you_mean need."""
     def library_lookup(self, vid): return None

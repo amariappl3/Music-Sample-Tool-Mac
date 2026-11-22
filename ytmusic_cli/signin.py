@@ -3,8 +3,9 @@
 Which browsers may open the sign-in window (only programs root alone can
 change, unless `cookies user-browsers on`; _program_trust), starting one
 with a throw-away profile and a cleaned environment, reading its cookies,
-the sign-in flow, and _prepare_login(), which decides at the start of a
-command which login it uses.
+the sign-in flow, and which login a command uses: _prepare_login() at
+its start, _saved_login() and _open_login() for the saved login that is
+offered only after YouTube asks for a sign-in (anonymous first, 14.0.0).
 """
 
 
@@ -581,7 +582,8 @@ def _signin_flow(for_command: bool) -> Optional[str]:
     once = ("for this command only; nothing is kept" if for_command else
             "for your next download or play command, within 30 minutes; nothing is kept")
     options = [f"Use it once ({once})",
-               "Save it until you change it (encrypted in your keyring; asks its password each time)",
+               "Save it until you change it (encrypted in your keyring; offered only when YouTube "
+               "asks for a sign-in, and asks its password each time it is used)",
                "Clear ALL logins this tool keeps, then sign in again"]
     cleared = False
     while True:
@@ -620,7 +622,7 @@ def _offer_signin(context: str) -> Optional[str]:
     [1] sign in now, [2] not now, [3] never ask again ("ask_signin": false
     in cookies.json; `cookies login` still works any time).
     Returns the login for this command, or None.
-    Called by: _prepare_login().
+    Called by: _resolve_login().
     """
     job = "downloads" if context == "download" else "playback"
     print(f"No login is set for {job}. Some tracks (age-restricted, members-only ...)\n"
@@ -640,55 +642,93 @@ def _offer_signin(context: str) -> Optional[str]:
     return None
 
 
-def _resolve_login(context: str, explicit: Optional[str], *, may_offer: bool) -> Optional[str]:
-    """The login a command uses, ready to hand over: a browser name, a cookie file path, or None.
+def _saved_login(context: str) -> Optional[str]:
+    """Your saved login for "download" or "mpv" (cookies use / choose / login), or None.
 
-        context    "download" or "mpv" (which saved default applies)
+    The text as stored ("keyring:NAME", a browser, a profile or a file); it
+    is NOT opened here, so no password is asked. "none" counts as no login.
+    Since 14.0.0 a saved login is not used up front: downloads and streams
+    start anonymously, and this login is offered only after YouTube asks
+    for a sign-in (see _open_login and its callers).
+    Called by: _resolve_login(), _login_after_sign_in_error() (commands_player),
+    _download_one() (download), _login_offered() (commands_download).
+    """
+    text = _cookie_default(context)
+    if not text:
+        return None
+    try:
+        kind, _value = _parse_cookie_source(text)
+    except YTMusicWrapperError:
+        return text            # unreadable: the error is shown when it is used
+    return None if kind == "off" else text
+
+
+def _open_login(text: str) -> str:
+    """Make a login ready to hand over: a saved keyring login is opened (asks its password).
+
+    Returns the opened copy's path for "keyring:NAME" (deleted when the
+    program ends, or earlier by _delete_unlocked_copies()); any other
+    source (browser, profile, file) is returned unchanged.
+    Raises YTMusicWrapperError when the login cannot be opened (wrong
+    password three times, no keyring, ...).
+    Called by: _resolve_login(), _login_after_sign_in_error() (commands_player),
+    _fallback_login() (download), _ask_waiting_questions() (commands_download).
+    """
+    if text.lower().startswith(_KEYRING_PREFIX):
+        _kind, name = _parse_cookie_source(text)        # checks the name
+        return str(_unlock_keyring_login(name))
+    return text
+
+
+def _resolve_login(context: str, explicit: Optional[str], *, may_offer: bool) -> Optional[str]:
+    """The login a command uses FROM THE START: a browser name, a cookie file path, or None.
+
+        context    "download" or "mpv"
         explicit   a login named for this command (--cookies), or None
         may_offer  with no login at all, ask whether to sign in now (terminal only)
 
-    Order: `explicit`, then a "use once" sign-in, then your saved default.
-    A saved keyring login ("keyring:NAME") is opened with its password
-    (asked through the user interface); the result is then the path of the
-    opened copy, which is deleted when the program ends, or earlier by
-    _delete_unlocked_copies() (the window does that once mpv has its copy).
-    Called by: _prepare_login(), services.mpv_login().
+    Order: `explicit`, then a "use once" sign-in (both are choices you made
+    for this command). Your saved login is NOT used here: it waits until
+    YouTube asks for a sign-in. With no login of any kind, saved or not, a
+    terminal is asked whether to sign in now. A saved keyring login named
+    here is opened with its password (_open_login). None means: anonymous.
+    Called by: _prepare_login(), _stream_login() (commands_player).
     """
-    text = explicit or _take_once_login() or _cookie_default(context)
-    if (text is None and may_offer
+    text = explicit or _take_once_login()
+    if (text is None and may_offer and _saved_login(context) is None
             and _load_cookie_config().get("ask_signin", True) is not False):
         text = _offer_signin(context)
-    if text and text.lower().startswith(_KEYRING_PREFIX):
-        _kind, name = _parse_cookie_source(text)        # checks the name
-        text = str(_unlock_keyring_login(name))
+    if text:
+        text = _open_login(text)
     _trace("_resolve_login", f"{context} login: {_login_kind(text)}")
     return text
 
 
 def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
-    """Choose the login for this command, open a saved one, and maybe offer to sign in.
+    """Note, at the start of a command, which login it may use. Nothing is opened for playback here.
 
-    Only `download` (not --status/--stop), `play` and `queue play|sync` use a
-    login. Order: --cookies (or MPV_YTDL_COOKIES you set yourself), then a
-    "use once" sign-in, then your saved default. With none of them, in a
-    terminal, you are asked whether to sign in (_offer_signin). A saved
-    login ("keyring:NAME") is opened with its password; the command gets
-    the opened copy's path, deleted when the command ends.
+    `download` (not --status/--stop): --cookies or a "use once" sign-in is
+    opened now and used from the start (args.cookie_source). Your SAVED
+    login is not: downloads start anonymously, and the saved login is
+    offered only after a sign-in error (download.py, _download_one and the
+    background downloader's "login" question).
+    `play` and `queue play|sync`: nothing is opened here. Whether a login
+    is needed is known only once the tracks are: a login is opened only
+    when a NEW mpv will stream from YouTube (commands_player._stream_login),
+    so playing local files, or playing into a running player, never asks a
+    password. The choices are kept on args for that moment:
+        args.mpv_explicit   --cookies, or MPV_YTDL_COOKIES you set yourself
+        args.may_offer      whether "sign in now?" may be asked
     Called by: main().
     """
-    if args.command == "download" and not (getattr(args, "status", False)
-                                           or getattr(args, "stop", False)):
-        context, explicit = "download", getattr(args, "cookie_source", None)
-    elif args.command == "play" or (args.command == "queue"
-                                    and getattr(args, "queue_cmd", None) in ("play", "sync")):
-        context = "mpv"
-        explicit = getattr(args, "mpv_cookies", None) or os.environ.get("MPV_YTDL_COOKIES") or None
-    else:
-        return
     may_offer = (sys.stdin.isatty() and sys.stdout.isatty() and not use_json
                  and not getattr(args, "yes", False))
-    text = _resolve_login(context, explicit, may_offer=may_offer)
-    if context == "download":
-        args.cookie_source = text
-    elif text:
-        os.environ["MPV_YTDL_COOKIES"] = text
+    if args.command == "download" and not (getattr(args, "status", False)
+                                           or getattr(args, "stop", False)):
+        args.cookie_source = _resolve_login("download", getattr(args, "cookie_source", None),
+                                            may_offer=may_offer)
+    elif args.command == "play" or (args.command == "queue"
+                                    and getattr(args, "queue_cmd", None) in ("play", "sync")):
+        args.mpv_explicit = (getattr(args, "mpv_cookies", None)
+                             or os.environ.get("MPV_YTDL_COOKIES") or None)
+        args.may_offer = may_offer

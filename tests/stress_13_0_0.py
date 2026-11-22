@@ -49,7 +49,8 @@ SECTIONS (each result line starts with its letter and number)
     L  Your old suites (tests/legacy), run unchanged through the
        adapter; checks that only applied to an older version are shown as
        OBSOLETE, not FAIL
-    U  14.0.0: the shared core (tests/test_14_core.py) and the window
+    U  14.0.0: the shared core (tests/test_14_core.py), anonymous-first
+       logins (tests/test_14_logins.py) and the window
        (tests/test_14_gui.py, skipped without PySide6); `gui` without a
        desktop; the window's code checked at start; the command line never
        loads the window
@@ -1453,8 +1454,9 @@ try:
 
     # ====================================================================== U
     if section("U", "14.0.0: the shared core and the window"):
-        # U1, U2: the two 14.0.0 test files, each line "  PASS  ..." / "  FAIL  ...".
-        for name, limit in (("test_14_core.py", 300), ("test_14_gui.py", 300)):
+        # U1-U3: the three 14.0.0 test files, each line "  PASS  ..." / "  FAIL  ...".
+        for name, limit in (("test_14_core.py", 300), ("test_14_logins.py", 300),
+                            ("test_14_gui.py", 300)):
             path = PROJECT / "tests" / name
             if not path.is_file():
                 result("SKIP", f"{name}: not found in tests/")
@@ -1482,7 +1484,7 @@ try:
             else:
                 check(summary, not fails and passes > 0, " | ".join(fails[:6]), secs)
 
-        # U3: `gui` without a desktop session: one clear line, no Qt crash.
+        # U4: `gui` without a desktop session: one clear line, no Qt crash.
         env = {k: v for k, v in TEST_ENV.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
         done = subprocess.run([sys.executable, str(ENTRY), "gui"], capture_output=True, text=True,
                               timeout=60, cwd=WORK, env=env, stdin=subprocess.DEVNULL)
@@ -1491,7 +1493,7 @@ try:
               done.returncode == 1 and "needs a desktop session" in text and not has_traceback(text),
               text.strip()[:200])
 
-        # U4: the window's code is checked at start like the program's own.
+        # U5: the window's code is checked at start like the program's own.
         gui_dir = PROJECT / "ytmusic_gui"
         if gui_dir.is_dir():
             copy = SCRATCH / "copy-gui"
@@ -1510,7 +1512,7 @@ try:
         else:
             result("SKIP", "the window's folder (ytmusic_gui) is not there")
 
-        # U5: the command line never loads the window or PySide6.
+        # U6: the command line never loads the window or PySide6.
         probe = ("import sys; sys.argv = ['14.0.0.py', 'cookies', 'status']; sys.path.insert(0, %r); "
                  "from ytmusic_cli.cli import main\ntry:\n    main()\nexcept SystemExit:\n    pass\n"
                  "print('LOADED:', sorted(m for m in sys.modules if m.split('.')[0] in "

@@ -111,7 +111,7 @@ lines = [ln for ln in text_on.splitlines() if ln.startswith("[trace]")]
 where = sorted({re.match(r"\[trace\] ([^:]+):", ln).group(1) for ln in lines})
 expected = {"main", "_cookie_default", "_validate_private_file", "_run_ytdlp", "YouTubeMusic._call",
             "_complete_album", "queue_start", "MpvSession.refresh", "MpvSession.open_persistent",
-            "_mpv_cookie_entry", "_ytdlp_isolated", "_mpv_no_config", "guard"}
+            "_stream_login", "_ytdlp_isolated", "_mpv_no_config", "guard"}
 check("trace covers the main decision points", expected <= set(where),
       f"missing: {sorted(expected - set(where))}")
 print(f"     {len(lines)} trace lines from {len(where)} functions")

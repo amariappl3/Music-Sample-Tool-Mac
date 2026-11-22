@@ -40,8 +40,10 @@ SAFETY
       the plain-text widgets used everywhere).
     - Passwords are asked in a dialog that hides what you type, and are not
       kept by the window (bridge.py).
-    - A saved login is opened only when a new mpv starts, and the opened
-      copy is deleted right after (services.mpv_login).
+    - Anonymous first: a login is opened only when a new mpv will stream,
+      your saved login only after a sign-in error and only if you say yes
+      in a dialog, and the opened copy is deleted as soon as mpv has its
+      own (commands_player.play_target, commands_queue.start_queue_with_login).
     - The window's code is checked at start like the rest of the program
       (14.0.0.py, _check_package), and PySide6 like every library.
 """

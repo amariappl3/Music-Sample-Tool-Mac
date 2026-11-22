@@ -158,6 +158,9 @@ class QueuePanel(QWidget):
 
         def done(result: object) -> None:
             assert isinstance(result, services.QueueStartResult)
+            if result.login_retry:
+                self._report("The player was started again with your saved login; it keeps "
+                             "that login until it is stopped.", False)
             if result.playing:
                 self._report(f"Playing {result.count} track(s) from entry {result.start_index + 1}.", False)
             else:

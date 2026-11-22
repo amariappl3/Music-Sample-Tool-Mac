@@ -1,7 +1,9 @@
 """ytmusic_cli/commands_player.py: commands that control the running player (section 14).
 
 `skip` and `pause`, plus two small output helpers used by other commands
-(_print_partial_matches, _print_json).
+(_print_partial_matches, _print_json), and playing one track with the
+right login: play_target() (anonymous first; your saved login only after a
+sign-in error, and only for a new mpv that streams).
 
 The player itself is reached through small functions that return data
 (player_status, player_skip, player_back, player_pause, player_quit). The
@@ -11,12 +13,14 @@ reach them through ytmusic_cli/services.py.
 
 
 import argparse
+import contextlib
 import json
+import os
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from .constants import _JSON_UNSAFE_RE, PROG, YTMusicWrapperError
 from .hardening import _clamp_text, _is_valid_id, _trace, song_url
@@ -25,7 +29,7 @@ from .storage import _clear_last_socket
 from .mpv_cleanup import _remove_socket_dir
 from .ytmusic_api import YouTubeMusic
 from .ui import get_ui
-from .playback import MpvSession, _probe_stream_error
+from .playback import ForegroundStartFailed, MpvSession, _probe_stream_error, play_with_mpv
 
 
 def _print_partial_matches(yt: YouTubeMusic, query: str, kind: Optional[str]) -> None:
@@ -73,7 +77,8 @@ def player_status(*, details: bool = True) -> PlayerStatus:
     `details=False` only asks "is it playing?" (what `skip --status`
     needs). If mpv stops answering half-way, the details read so far are
     returned and the rest stay at their defaults (traced, not hidden).
-    Called by: _cmd_skip(), the window's player bar (several times a second).
+    Called by: _cmd_skip(), the window's player bar (several times a second),
+    play_target() and start_queue_with_login() (is a player running?).
     """
     session = MpvSession.reconnect()
     if session is None:
@@ -152,7 +157,7 @@ def player_pause(mode: str = "toggle") -> Optional[bool]:
 def player_quit() -> bool:
     """Close the kept-alive mpv and remove its folder. False if none was running.
 
-    Called by: _cmd_skip(), the window's Stop button.
+    Called by: _cmd_skip(), the window's Stop button, play_target() (restart with a login).
     """
     session = MpvSession.reconnect()
     if session is None:
@@ -180,6 +185,8 @@ class PlayOutcome:
                        None = nothing was playing before, so nothing to skip
         paused         True if the track was started paused
         stderr_tail, mpv_state, probe_msg   why it failed (outcome "failed" only)
+        login_retry    True when the player was restarted with your saved
+                       login after a sign-in error (play_target)
     """
     outcome: str
     session_state: str
@@ -188,6 +195,7 @@ class PlayOutcome:
     stderr_tail: str = ""
     mpv_state: str = ""
     probe_msg: str = ""
+    login_retry: bool = False
 
     @property
     def playing(self) -> bool:
@@ -218,6 +226,185 @@ def playable_target(yt: YouTubeMusic, chosen: SearchResult,
     return url, None
 
 
+# ---- Logins for playback: anonymous first (14.0.0) ------------------------
+# mpv fixes its login when it starts (it copies it into its own private
+# folder), so a login only matters for a NEW mpv that will stream from
+# YouTube. Local files and a player that is already running never need one,
+# so they never ask for a password. Your SAVED login is not used up front:
+# a stream starts anonymously, and only if YouTube answers with a sign-in
+# error are you asked whether to restart the player with it.
+# signin and download are imported inside these functions, so `skip` and
+# `pause` (which also load this module) do not pay for them.
+
+def _streams(targets: list[str]) -> bool:
+    """True if any target is a link (streamed by mpv's yt-dlp), not a local file.
+
+    Called by: _stream_login().
+    """
+    return any(t.startswith(("http://", "https://")) for t in targets)
+
+
+def _stream_login(targets: list[str], *, explicit: Optional[str], may_offer: bool,
+                  new_mpv: bool) -> Optional[str]:
+    """The login to give the mpv about to start, opened and ready; None = anonymous.
+
+        targets    what will play (local file paths or links)
+        explicit   --cookies, or MPV_YTDL_COOKIES you set yourself
+        may_offer  with no login at all, "sign in now?" may be asked
+        new_mpv    True when a new mpv will start (none is running, or it
+                   is about to be restarted)
+
+    Nothing is opened, and no password asked, unless a new mpv will start
+    AND something in `targets` is a stream. Then only `explicit` or a "use
+    once" sign-in is used; your saved login waits for a sign-in error
+    (_login_after_sign_in_error).
+    Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
+    """
+    if not (new_mpv and _streams(targets)):
+        _trace("_stream_login", "no login needed: " + (
+            "nothing streams" if new_mpv else "the running player keeps its own"))
+        return None
+    from .signin import _resolve_login
+    return _resolve_login("mpv", explicit, may_offer=may_offer)
+
+
+@contextlib.contextmanager
+def _mpv_login_env(text: Optional[str]) -> Iterator[None]:
+    """Hand `text` (an opened login, or None) to an mpv started inside this block.
+
+    mpv's start-up code reads MPV_YTDL_COOKIES (_mpv_cookie_entry). With
+    None, a saved login you named in MPV_YTDL_COOKIES ("keyring:NAME") is
+    hidden for the block, since it was not opened and mpv could not read it.
+    Afterwards MPV_YTDL_COOKIES is put back as it was, and opened copies
+    are deleted at once (mpv already has its own copy).
+    Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
+    """
+    from .cookie_files import _KEYRING_PREFIX
+    from .keyring_logins import _delete_unlocked_copies
+    yours = os.environ.get("MPV_YTDL_COOKIES")
+    if text:
+        os.environ["MPV_YTDL_COOKIES"] = text
+    elif yours and yours.strip().lower().startswith(_KEYRING_PREFIX):
+        os.environ.pop("MPV_YTDL_COOKIES", None)
+    try:
+        yield
+    finally:
+        if yours is None:
+            os.environ.pop("MPV_YTDL_COOKIES", None)
+        else:
+            os.environ["MPV_YTDL_COOKIES"] = yours
+        _delete_unlocked_copies()
+
+
+def _login_after_sign_in_error(why: str, *, explicit: Optional[str]) -> Optional[str]:
+    """After a stream failed: offer to restart the player with your saved login.
+
+        why       what mpv and yt-dlp said (stderr tail and probe message)
+        explicit  the login chosen for this command, if any
+
+    Asked only when all of these hold: the failure is one a login can fix
+    (download._login_problem: age check, bot check, members-only ...), no
+    login was chosen for this command, you have a saved login for mpv, and
+    a person can answer (get_ui().interactive()). Returns the opened login
+    (its password is asked now), or None. A login that cannot be opened is
+    reported and None returned.
+    Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
+    """
+    from .cookie_files import _describe_cookie_text
+    from .download import _login_problem
+    from .signin import _open_login, _saved_login
+    problem = _login_problem(why)
+    if problem is None or explicit:
+        return None
+    saved = _saved_login("mpv")
+    ui = get_ui()
+    if saved is None or not ui.interactive():
+        if saved is not None:
+            ui.say(f"Your saved login ({_describe_cookie_text(saved)}) was not used: "
+                   "playback starts without a login, and there is no one here to ask.",
+                   error=True)
+        return None
+    reason, note = problem
+    question = (f"{reason[:1].upper()}{reason[1:]}. Playback started without a login.\n"
+                + (f"{note}\n" if note else "")
+                + f"Restart the player with your saved login ({_describe_cookie_text(saved)})? "
+                  "This stops what is playing now.")
+    choice = ui.choose(question, ["Yes, restart it with my saved login", "No"],
+                       on_no_answer="not using the login")
+    if choice != 0:
+        _trace("_login_after_sign_in_error", "sign-in error: you kept playing without a login")
+        return None
+    try:
+        text = _open_login(saved)
+    except YTMusicWrapperError as exc:
+        ui.say(f"Your saved login could not be opened: {exc}", error=True)
+        return None
+    _trace("_login_after_sign_in_error", "sign-in error: restarting the player with your saved login")
+    return text
+
+
+def play_target(target: str, *, video: bool = False, skip_current: bool = False,
+                pause_at_start: bool = False, explicit: Optional[str] = None,
+                may_offer: bool = False, cookies_given: bool = False) -> PlayOutcome:
+    """Play `target` in the kept-alive mpv with the right login: anonymous first.
+
+        explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
+        may_offer      "sign in now?" may be asked when you have no login at all
+        cookies_given  --cookies was given (as in play_kept_alive: a note
+                       says a running mpv keeps its own login)
+        (the rest as in play_kept_alive)
+
+    1. A login is given only to a NEW mpv that will stream (_stream_login),
+       so a local file or a running player never asks for a password.
+    2. If the track then fails with a sign-in error, you may restart the
+       player with your saved login (_login_after_sign_in_error); the
+       result then has login_retry=True.
+    Called by: main() (`play`), services.play_result() (the window).
+    """
+    new_mpv = not player_status(details=False).running
+    text = _stream_login([target], explicit=explicit, may_offer=may_offer, new_mpv=new_mpv)
+    with _mpv_login_env(text):
+        outcome = play_kept_alive(target, video=video, skip_current=skip_current,
+                                  pause_at_start=pause_at_start, cookies_given=cookies_given)
+    if outcome.playing or text:
+        return outcome
+    retry = _login_after_sign_in_error(f"{outcome.probe_msg} {outcome.stderr_tail}",
+                                       explicit=explicit)
+    if retry is None:
+        return outcome
+    player_quit()
+    with _mpv_login_env(retry):
+        outcome = play_kept_alive(target, video=video, pause_at_start=pause_at_start)
+    outcome.login_retry = True
+    return outcome
+
+
+def play_private(target: str, *, video: bool = False, explicit: Optional[str] = None,
+                 may_offer: bool = False) -> None:
+    """`play --no-keep-alive`: play `target` in a private mpv and wait, anonymous first.
+
+    A private mpv is always new, so a login is opened only if `target` is
+    a stream (_stream_login). If it fails with a sign-in error, you may
+    start it again with your saved login. Otherwise the usual explanation
+    is printed and ForegroundStartFailed (a YTMusicWrapperError) raised.
+    Called by: main() (`play --no-keep-alive`).
+    """
+    text = _stream_login([target], explicit=explicit, may_offer=may_offer, new_mpv=True)
+    try:
+        with _mpv_login_env(text):
+            play_with_mpv(target, audio_only=not video, report=False)
+        return
+    except ForegroundStartFailed as failed:
+        retry = None if text else _login_after_sign_in_error(
+            f"{failed.probe} {failed.stderr_tail}", explicit=explicit)
+        if retry is None:
+            failed.report()
+            raise
+    get_ui().say("Starting the private mpv again with your saved login...", error=True)
+    with _mpv_login_env(retry):
+        play_with_mpv(target, audio_only=not video)
+
+
 def play_kept_alive(target: str, *, video: bool = False, skip_current: bool = False,
                     pause_at_start: bool = False, cookies_given: bool = False) -> PlayOutcome:
     """Add `target` to the kept-alive mpv (starting it if needed) and check that it plays.
@@ -230,7 +417,7 @@ def play_kept_alive(target: str, *, video: bool = False, skip_current: bool = Fa
 
     Notes about mpv itself go to the user interface (get_ui().say); the
     rest is in the returned PlayOutcome.
-    Called by: main() (`play`), the window's Play button.
+    Called by: play_target() (`play` and the window's Play button).
     """
     was_playing_before = False
     # For skip_current: note whether something was playing BEFORE the new track.

@@ -912,12 +912,36 @@ def _wait_for_process_exit(pid: int, timeout: float = 2.0) -> bool:
         time.sleep(0.05)
 
 
-def play_with_mpv(url: str, audio_only: bool = True) -> None:
+class ForegroundStartFailed(YTMusicWrapperError):
+    """`play --no-keep-alive`: the private mpv did not start playing.
+
+    Carries what is needed to explain it (stderr_tail, mpv_state, probe),
+    so the caller can first offer a login and then print the hint.
+    Raised by: play_with_mpv(report=False). Caught by: play_private().
+    """
+
+    def __init__(self, stderr_tail: str, mpv_state: str, probe: str) -> None:
+        """Keep the three explanations; the message stays the one 13.1.0 printed."""
+        super().__init__("foreground playback failed to start")
+        self.stderr_tail, self.mpv_state, self.probe = stderr_tail, mpv_state, probe
+
+    def report(self) -> None:
+        """Print the "did not start playing" message and what to try next.
+
+        Called by: play_with_mpv(), play_private().
+        """
+        print("Foreground mpv did not start playing.", file=sys.stderr)
+        _playback_failed_hint(PROG, self.stderr_tail, self.mpv_state, self.probe)
+
+
+def play_with_mpv(url: str, audio_only: bool = True, *, report: bool = True) -> None:
     """Play one track in a private mpv and wait until it ends.
 
     This is `play --no-keep-alive`. It never touches the kept-alive mpv.
     On the way out it quits mpv, waits for it, and removes its folder.
-    Called by: main().
+    If mpv does not start playing, ForegroundStartFailed is raised; with
+    report=True (the default) the explanation is printed first.
+    Called by: play_private() (commands_player).
     """
     url = _mpv_safe_url(url)
     session = MpvSession.open_persistent(audio_only=audio_only, foreground=True)
@@ -925,12 +949,11 @@ def play_with_mpv(url: str, audio_only: bool = True) -> None:
     try:
         session.replace_playlist([url], start_index=0)
         if not session.verify_or_retry_playing([url], start_index=0):
-            stderr_tail = session.stderr_tail()
-            mpv_state = session.debug_state()
-            probe = _probe_stream_error(url)
-            print("Foreground mpv did not start playing.", file=sys.stderr)
-            _playback_failed_hint(PROG, stderr_tail, mpv_state, probe)
-            raise YTMusicWrapperError("foreground playback failed to start")
+            failed = ForegroundStartFailed(session.stderr_tail(), session.debug_state(),
+                                           _probe_stream_error(url))
+            if report:
+                failed.report()
+            raise failed
         _block_until_idle(session)
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)

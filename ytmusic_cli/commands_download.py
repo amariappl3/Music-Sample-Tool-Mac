@@ -22,6 +22,8 @@ from .hardening import (
 from .secret_files import _acoustid_api_key
 from .downloader_state import _notice_active, _notice_set
 from .keyring_logins import _hand_over_unlocked
+from .cookie_files import _describe_cookie_text
+from .signin import _open_login, _saved_login
 from .download import _build_tasks, _COOKIE_FALLBACK_BROWSER, download_tracks, TrackTask
 from .ytmusic_api import YouTubeMusic
 from .background import _dl_request, _load_reports, _QUESTION_CHOICES
@@ -229,6 +231,19 @@ def _queue_download(tasks: list[TrackTask], kind: str, expected: Optional[int], 
     return 0
 
 
+def _login_offered() -> tuple[str, Optional[str]]:
+    """Which login a "login" question offers: (words for it, your saved login or None).
+
+    Your saved login for downloads if you have one (anonymous first: it
+    was not used for the first try), else the Firefox login.
+    Called by: _describe_question(), _ask_waiting_questions().
+    """
+    saved = _saved_login("download")
+    if saved is not None:
+        return f"your saved login ({_describe_cookie_text(saved)})", saved
+    return f"your {_COOKIE_FALLBACK_BROWSER} login", None
+
+
 def _describe_question(q: dict[str, Any]) -> str:
     """One plain sentence about a waiting question, for `download --status`.
 
@@ -249,7 +264,7 @@ def _describe_question(q: dict[str, Any]) -> str:
         note = _clamp_text(detail.get("note") or "", 200)
         return (f'"{title}" was not downloaded: {reason}. '
                 + (note + " " if note else "")
-                + f"Retrying uses your {_COOKIE_FALLBACK_BROWSER} login.")
+                + f"Retrying uses {_login_offered()[0]}.")
     return (f'"{title}": AcoustID names different tags than YouTube Music '
             f'(artist "{_clamp_text(detail.get("artist") or "", 120)}", '
             f'album "{_clamp_text(detail.get("album") or "", 120)}", '
@@ -285,12 +300,15 @@ def _ask_waiting_questions() -> None:
                 print("\nNo more questions waiting.")
             return
         choices = _QUESTION_CHOICES[q["kind"]]
+        offered, saved = _login_offered() if q["kind"] == "login" else ("", None)
         numbers = tuple(str(i) for i in range(1, len(choices) + 1))
         print("\n" + "=" * 60)
         print("A DOWNLOAD NEEDS YOUR ANSWER")
         print("=" * 60)
         print(_describe_question(q))
-        for number, (_key, label) in zip(numbers, choices):
+        for number, (key, label) in zip(numbers, choices):
+            if key == "login":
+                label = f"Retry with {offered}"
             print(f"  [{number}] {label}")
         while True:
             try:
@@ -318,10 +336,24 @@ def _ask_waiting_questions() -> None:
                 except EOFError:
                     more = ""
                 apply_all = more.strip().lower() in ("y", "yes")
-            reply = _dl_request({"op": "answer", "id": q.get("id"),
-                                 "choice": choices[int(choice) - 1][0],
-                                 "apply_all": apply_all}, start=False)
+            answer: dict[str, Any] = {"op": "answer", "id": q.get("id"),
+                                      "choice": choices[int(choice) - 1][0],
+                                      "apply_all": apply_all}
+            if answer["choice"] == "login" and saved is not None:
+                # Your saved login is opened HERE (a keyring login asks its
+                # password now) and only the opened copy is sent; the
+                # downloader owns it from then on and deletes it when done.
+                try:
+                    answer["login"] = _open_login(saved)
+                except YTMusicWrapperError as exc:
+                    print(f"Your saved login could not be opened: {exc}\n"
+                          "The question stays for later.", file=sys.stderr)
+                    later.add(q.get("id"))
+                    break
+            reply = _dl_request(answer, start=False)
             error = str((reply or {}).get("error") or "the downloader is gone")
+            if reply is not None and reply.get("ok") and "login" in answer:
+                _hand_over_unlocked(answer["login"])
             if reply is not None and reply.get("ok"):
                 print("Answered and saved: questions with the same problem are answered for you."
                       if reply.get("saved") else "Answered. Download thread 3 will carry it out.")

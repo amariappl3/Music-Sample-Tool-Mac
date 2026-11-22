@@ -38,7 +38,10 @@ from .playback import (
     _block_until_idle, _playback_failed_hint, _probe_stream_error, _wait_for_process_exit,
     MpvSession,
 )
-from .commands_player import _print_json, _print_partial_matches
+from .commands_player import (
+    _login_after_sign_in_error, _mpv_login_env, _print_json, _print_partial_matches,
+    _stream_login, player_status,
+)
 from .ui import get_ui
 
 
@@ -451,7 +454,7 @@ def _refresh_targets(entries: list[QueueEntry], library: LibraryIndex) -> tuple[
     """Point each queue entry at the local file if it has been downloaded
     since (or back at the link if the file is gone). -> (entries, changed)
 
-    Called by: _cmd_queue().
+    Called by: queue_start(), start_queue_with_login().
     """
     refreshed: list[QueueEntry] = []
     changed = False
@@ -541,6 +544,8 @@ class QueueStartResult:
     `session` is the mpv session, still open, only when block=True: the
     caller waits for it and then closes it. Otherwise it is None (closed).
     stderr_tail, mpv_state and probe_msg say why mpv did not play.
+    login_retry is True when the player was started again with your saved
+    login after a sign-in error (start_queue_with_login).
     """
     count: int
     start_index: int
@@ -549,6 +554,7 @@ class QueueStartResult:
     mpv_state: str = ""
     probe_msg: str = ""
     session: Optional[MpvSession] = None
+    login_retry: bool = False
 
 
 def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", index: int = 1,
@@ -682,7 +688,7 @@ def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bo
     Steps: 1. refresh each entry's target (local file or link)  2. get an
     mpv session  3. load the queue into it  4. check playback started (a
     reused mpv that will not play gets one fresh start).
-    Called by: _cmd_queue(), the window's "Play queue".
+    Called by: start_queue_with_login() (`queue play|sync` and the window's "Play queue").
     """
     queue = PersistentQueue(root)
     entries = queue.entries()
@@ -755,6 +761,75 @@ def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bo
     else:
         session.close()
     return result
+
+
+def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
+                           no_clear: bool = False, block: bool = False,
+                           explicit: Optional[str] = None, may_offer: bool = False,
+                           cookies_given: bool = False) -> QueueStartResult:
+    """queue_start() with the right login: anonymous first.
+
+        explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
+        may_offer      "sign in now?" may be asked when you have no login at all
+        cookies_given  --cookies was given: a running kept-alive mpv is
+                       restarted so the login applies (only if one was opened)
+        (the rest as in queue_start)
+
+    1. A login is opened only for a NEW mpv (none running, a private one
+       with block, or the restart above) AND only if the queue, from
+       `start` on, holds a stream (_stream_login). A queue of local files,
+       or a player that is already running, never asks for a password.
+    2. If the queue then fails to start with a sign-in error, you may start
+       it again with your saved login (_login_after_sign_in_error).
+    Called by: _cmd_queue() (queue play|sync), services.start_queue() (the window).
+    """
+    entries = PersistentQueue(root).entries()
+    if not entries:
+        raise YTMusicWrapperError("The queue is empty.")
+    refreshed, _changed = _refresh_targets(entries, LibraryIndex(root))
+    first = min(max(0, start - 1), len(refreshed) - 1)
+    upcoming = [e.target for e in refreshed[first:]]
+    running = not block and player_status(details=False).running
+    new_mpv = block or not running or cookies_given
+    text = _stream_login(upcoming, explicit=explicit, may_offer=may_offer, new_mpv=new_mpv)
+    with _mpv_login_env(text):
+        result = queue_start(root, start=start, video=video, no_clear=no_clear, block=block,
+                             cookies_given=cookies_given and bool(text))
+    if result.playing or text:
+        return result
+    retry = _login_after_sign_in_error(f"{result.probe_msg} {result.stderr_tail}",
+                                       explicit=explicit)
+    if retry is None:
+        return result
+    if result.session is not None:            # the private mpv that failed
+        _end_private_mpv(result.session)
+    with _mpv_login_env(retry):
+        # block: a new private mpv; otherwise the kept-alive one is restarted.
+        result = queue_start(root, start=start, video=video, block=block,
+                             cookies_given=not block)
+    result.login_retry = True
+    return result
+
+
+def _end_private_mpv(session: MpvSession) -> None:
+    """Quit a private (--no-keep-alive) mpv, make sure its process is gone, remove its folder.
+
+    Called by: _cmd_queue(), start_queue_with_login().
+    """
+    sock_path = session._sock_path
+    try:
+        session.quit()
+    except Exception as exc:  # noqa: BLE001 - mpv may already be gone; it is closed next; traced, not hidden
+        _trace("_end_private_mpv", f"quit of the temporary mpv failed: {type(exc).__name__}")
+    session.close()
+    pid = getattr(session, "_pid", None)
+    if pid is not None:
+        if not _wait_for_process_exit(pid, timeout=2.0):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGTERM)
+            _wait_for_process_exit(pid, timeout=1.0)
+    if sock_path is not None:
+        _remove_socket_dir(sock_path)
 
 
 def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
@@ -883,11 +958,19 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
             return 1
         # block is True for --no-keep-alive: wait here until the queue ends.
         block = not getattr(args, "keep_alive", True)
-        started = queue_start(
+        # Anonymous first: a login only for a new mpv that streams, and
+        # your saved login only after a sign-in error (start_queue_with_login).
+        started = start_queue_with_login(
             root, start=getattr(args, "start", 1), video=getattr(args, "video", False),
             no_clear=getattr(args, "no_clear", False), block=block,
+            explicit=getattr(args, "mpv_explicit", None),
+            may_offer=bool(getattr(args, "may_offer", False)),
             cookies_given=bool(getattr(args, "mpv_cookies", None)),
         )
+        if started.login_retry and not use_json:
+            print("The player was started again with your saved login"
+                  + ("." if block else f"; it keeps that login until it closes "
+                                       f"(`{PROG} skip --quit`)."), file=sys.stderr)
         session = started.session
         try:
             if use_json:
@@ -912,25 +995,11 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
                 _playback_failed_hint(PROG, started.stderr_tail, started.mpv_state,
                                       started.probe_msg)
             if session is not None:
-                sock_path = session._sock_path
                 try:
                     if started.playing:
                         _block_until_idle(session)
                 finally:
-                    try:
-                        session.quit()
-                    except Exception as exc:  # noqa: BLE001 - mpv may already be gone; it is closed next; traced, not hidden
-                        _trace("_cmd_queue", f"quit of the temporary mpv failed: {type(exc).__name__}")
-                    session.close()
-                    pid = getattr(session, "_pid", None)
-                    if pid is not None:
-                        if not _wait_for_process_exit(pid, timeout=2.0):
-                            with contextlib.suppress(
-                                    ProcessLookupError, PermissionError):
-                                os.kill(pid, signal.SIGTERM)
-                            _wait_for_process_exit(pid, timeout=1.0)
-                    if sock_path is not None:
-                        _remove_socket_dir(sock_path)
+                    _end_private_mpv(session)
         finally:
             if session is not None:
                 session.close()

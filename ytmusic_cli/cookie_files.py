@@ -320,7 +320,7 @@ def _cookie_default(context: str) -> Optional[str]:
 
     A settings folder or file that cannot be read gives a warning and None,
     so playback and downloads go on without a saved login.
-    Called by: _prepare_login().
+    Called by: _saved_login() (signin).
     """
     try:
         cfg = _load_cookie_config()
@@ -354,7 +354,8 @@ def _login_kind(text: Optional[str]) -> str:
 def _describe_cookie_text(text: Optional[str]) -> str:
     """Say in words what a cookie source is, for messages. Never shows cookie values.
 
-    Called by: _cookies_status(), _store_cookie_default().
+    Called by: _cookies_status(), _store_cookie_default(), _ask_cookie_fallback(),
+    _login_after_sign_in_error(), _login_offered().
     """
     if not text:
         return "none"

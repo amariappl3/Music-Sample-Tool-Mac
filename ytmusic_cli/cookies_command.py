@@ -94,6 +94,8 @@ def _cookies_status(args: argparse.Namespace) -> int:
     if cfg.get("ask_signin", True) is False:
         print(f"The sign-in question at the start of a command is off ({PROG} cookies login still works).")
     print("Browsers you can use: " + ", ".join(_BROWSERS))
+    print("Anonymous first: a default above is used only when YouTube asks for a sign-in "
+          "and you say yes (--cookies NAME uses one from the start).")
     print("Nothing is read from a browser or a file until a command needs it.")
     print("Downloads and mpv get private copies of a cookie file, deleted when they finish.")
     return 0

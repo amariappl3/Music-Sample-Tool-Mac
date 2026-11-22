@@ -663,7 +663,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.command in (None, "help"):
             _print_help(getattr(args, "topic", None))
             return 0
-        # The window. It chooses logins itself (services.mpv_login) and asks
+        # The window. It chooses logins itself (services.play_result and
+        # services.start_queue, through the same functions as play) and asks
         # its questions in dialogs, so it skips _prepare_login below. It is
         # the one place this package imports the window's package, and only
         # here, so commands that never open a window never load PySide6.
@@ -677,10 +678,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                       "Keep it next to 14.0.0.py.", file=sys.stderr)
                 return 1
             return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
-        # The login for download / play / queue play|sync: --cookies, a "use
-        # once" sign-in or your saved default (a saved keyring login asks its
-        # password here); with none, a terminal is asked whether to sign in.
-        # mpv's helpers read it from MPV_YTDL_COOKIES.
+        # Logins, anonymous first: `download` opens --cookies or a "use once"
+        # sign-in here; play and queue play|sync only note your choices, and
+        # open a login later, only for a new mpv that streams. Your saved
+        # login is offered only after YouTube asks for a sign-in.
         _prepare_login(args, use_json)
         if args.command == "skip":
             from .commands_player import _cmd_skip
@@ -722,8 +723,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         # c. keep-alive: add it to the shared mpv and check it
         #    --no-keep-alive: play it in a private mpv and wait
         elif args.command == "play":
-            from .commands_player import play_kept_alive, playable_target
-            from .playback import _playback_failed_hint, play_with_mpv
+            from .commands_player import play_private, play_target, playable_target
+            from .playback import _playback_failed_hint
             query_str = " ".join(args.query)
             use_last = bool(getattr(args, "use_last", False))
             refresh = bool(getattr(args, "refresh", False))
@@ -774,12 +775,21 @@ def main(argv: Optional[list[str]] = None) -> int:
                 except UnicodeEncodeError:
                     print(f">  {chosen}  [{where}]")
 
+            # The login (if any) is chosen inside: only a NEW mpv that will
+            # stream gets one, and your saved login only after a sign-in error.
+            explicit = getattr(args, "mpv_explicit", None)
+            may_offer = bool(getattr(args, "may_offer", False))
             if args.keep_alive:
-                outcome = play_kept_alive(
+                outcome = play_target(
                     target, video=args.video, skip_current=args.skip_current,
                     pause_at_start=args.pause_at_start,
+                    explicit=explicit, may_offer=may_offer,
                     cookies_given=bool(getattr(args, "mpv_cookies", None)),
                 )
+                if outcome.login_retry and not use_json:
+                    print("The player was restarted with your saved login; it keeps "
+                          f"that login until it closes (`{PROG} skip --quit`).",
+                          file=sys.stderr)
                 if outcome.outcome == "queued" and not args.skip_current and not use_json:
                     print("Another track is playing, so this one is queued "
                           f"after it. Run `{PROG} skip` to jump ahead.")
@@ -805,7 +815,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print("Note: --skip-current and --pause-at-start only "
                           "apply to kept-alive sessions; ignored because "
                           "--no-keep-alive was passed.", file=sys.stderr)
-                play_with_mpv(target, audio_only=not args.video)
+                play_private(target, video=args.video, explicit=explicit,
+                             may_offer=may_offer)
         elif args.command == "suggest":
             out = yt.suggestions(" ".join(args.query))
             if use_json:

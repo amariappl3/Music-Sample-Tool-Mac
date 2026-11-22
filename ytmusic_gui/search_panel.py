@@ -177,6 +177,9 @@ class SearchPanel(QWidget):
             return
 
         def done(outcome: services.PlayOutcome) -> None:
+            if outcome.login_retry:
+                self._report("The player was restarted with your saved login; it keeps "
+                             "that login until it is stopped.", False)
             if outcome.outcome == "failed":
                 self._report(f"mpv could not play {chosen.title!r}. "
                              + (outcome.probe_msg or outcome.stderr_tail or ""), True)

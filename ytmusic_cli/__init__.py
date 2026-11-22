@@ -158,9 +158,17 @@ WHERE EACH COMMAND IS HANDLED
                                             _run_signin_browser(), _save_keyring_login()
     cookies logout       _cmd_cookies()     _cookies_logout() -> _delete_keyring_login()
                                             or _clear_all_logins()
-    (start of download / play / queue play|sync)
-                         main()             _prepare_login() -> _offer_signin(),
-                                            _unlock_keyring_login()
+    (start of download)  main()             _prepare_login() -> _resolve_login()
+                                            (--cookies / "use once"; _offer_signin())
+    (play, queue play|sync, the window)
+                         play_target() /    _stream_login() (a new mpv that
+                         start_queue_with_  streams only), then after a sign-in
+                         login()            error _login_after_sign_in_error()
+                                            -> _open_login()
+    (a download's sign-in error)
+                         _download_one()    _ask_cookie_fallback(), _fallback_login();
+                         _ask_waiting_      background: the "login" answer carries
+                         questions()        the opened saved login
     _prefetch (internal) main()             _prefetch_loop(); started by
                                             _spawn_prefetcher(), never by you
 
@@ -635,9 +643,24 @@ CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
            that return data). `play`, `skip`, `pause` and `queue` now print
            what those functions return: same words, exit codes and mpv
            calls as 13.1.0 (60 scenarios compared with a simulated mpv).
-    - SEC  A saved login opened for the window is deleted as soon as the
-           new mpv has its own copy (services.mpv_login), not when the
-           program ends.
+    - SEC  Anonymous first. A saved login (cookies login [2], cookies use,
+           cookies choose) is no longer used up front: searching,
+           streaming and downloading start without a login, and the saved
+           login is offered only after YouTube answers with a sign-in error
+           (age check, bot check, members-only ...): `play` and `queue
+           play|sync` (and the window, in a dialog) ask whether to restart
+           the player with it; `download --wait` asks whether to retry
+           with it (password at most once per run); a background download
+           parks its "login" question as before, and answering it in a
+           terminal opens the saved login there and hands only the opened
+           copy to the downloader. With no saved login, the Firefox login
+           is offered as before. --cookies NAME still uses a login from
+           the start; --cookies none never uses one and never asks.
+    - SEC  Local files, and tracks added to a player that is already
+           running, never open a login, so they never ask a password: a
+           login is opened only for a NEW mpv that will stream
+           (commands_player._stream_login). An opened login is deleted as
+           soon as the new mpv has its own copy.
     - SEC  14.0.0.py also checks the ytmusic_gui folder at start, and
            PySide6 is checked like every library before it loads. The
            window shows text from YouTube only as plain text (Qt reads text
@@ -651,6 +674,11 @@ CHANGES IN 14.0.0 (over 13.1.0) — a window (PySide6) on a shared core
            requirements.in and the help's INSTALL now say so). With
            --network, stress H14 names this fix when pip is the only
            package flagged.
+    - TEST tests/test_14_logins.py: the anonymous-first rules for play,
+           queue play, --no-keep-alive, download --wait, the background
+           downloader and download --status (stress U2). The old trace
+           suite now expects _stream_login where a local queue used to
+           reach _mpv_cookie_entry (local files get no login any more).
     - TEST tests/test_14_core.py (27 checks) and tests/test_14_gui.py
            (37 checks, needs PySide6; runs without a screen); stress
            section U runs both and checks the window's start-up rules.
