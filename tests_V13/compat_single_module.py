@@ -30,8 +30,8 @@ if __name__ == "ytmusic_cli":
     __path__ = [str(_DIR / "ytmusic_cli")]
     if __spec__ is not None:
         __spec__.submodule_search_locations = __path__
-_ORDER = ["constants", "hardening", "help_text", "models", "secret_files", "storage", "logins",
-          "download", "ytmusic_api", "background", "playback", "commands", "cli"]
+# Every module of the package, found in its folder (13.0.0 split some modules further).
+_ORDER = sorted(p.stem for p in (_DIR / "ytmusic_cli").glob("*.py") if p.stem != "__init__")
 _MODS = [importlib.import_module(f"ytmusic_cli.{name}") for name in _ORDER]
 
 

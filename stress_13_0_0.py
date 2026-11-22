@@ -243,6 +243,32 @@ def bind_socket(path: Path) -> socket.socket:
         os.umask(old)
 
 
+class _Joined:
+    """The login modules seen as one (they were one file, logins.py, before 13.0.0's split).
+
+    Reading a name finds it in whichever module defines it. Replacing a name
+    (as the tests do with the fake keyring) replaces it in every module that
+    holds it, so code in the other modules sees the replacement too.
+    """
+
+    def __init__(self, *modules):
+        object.__setattr__(self, "_modules", modules)
+
+    def __getattr__(self, name):
+        for module in self._modules:
+            if name in vars(module):
+                return vars(module)[name]
+        raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        holders = [m for m in sys.modules.values()
+                   if getattr(m, "__name__", "").startswith("ytmusic_cli.") and name in vars(m)]
+        if not holders:
+            raise AttributeError(f"no ytmusic_cli module has {name}")
+        for module in holders:
+            setattr(module, name, value)
+
+
 def which(name: str) -> str | None:
     """shutil.which, but only for programs in root-owned system folders."""
     found = shutil.which(name, path="/usr/local/bin:/usr/bin:/bin:/snap/bin")
@@ -254,8 +280,7 @@ TOOLS = {name: which(name) for name in ("mpv", "yt-dlp", "ffmpeg", "gpg", "gpg-c
 VENV_YTDLP = Path(sys.executable).parent / "yt-dlp"
 HAS_YTDLP = bool(TOOLS["yt-dlp"]) or VENV_YTDLP.exists()
 HAS_GPG = all(TOOLS[t] for t in ("gpg", "gpg-connect-agent", "gpgconf"))
-MODULES = ["constants", "hardening", "help_text", "models", "secret_files", "storage", "logins",
-           "download", "ytmusic_api", "background", "playback", "commands", "cli"]
+MODULES = sorted(p.stem for p in (PROJECT / "ytmusic_cli").glob("*.py") if p.stem != "__init__")
 EXPECTED_COMMANDS = {
     "", "album", "artist", "charts", "cookies", "cookies choose", "cookies folder", "cookies import",
     "cookies keep", "cookies login", "cookies logout", "cookies remove", "cookies status",
@@ -333,7 +358,9 @@ try:
         check("ytmusic_cli.__version__ is 13.0.0", ytmusic_cli.__version__ == "13.0.0", ytmusic_cli.__version__)
 
     # import the package in this process (after HOME was replaced)
-    from ytmusic_cli import background, cli as climod, hardening, logins, models, playback, storage  # noqa: E402
+    from ytmusic_cli import background, cli as climod, hardening, models, playback, storage  # noqa: E402
+    from ytmusic_cli import cookie_files, cookies_command, keyring_logins, signin  # noqa: E402
+    logins = _Joined(signin, keyring_logins, cookie_files, cookies_command)
     from ytmusic_cli.constants import BASE_URL, UntrustedProgramError, YTMusicWrapperError  # noqa: E402
 
     # ====================================================================== B
@@ -929,8 +956,8 @@ try:
         check("starts normally (and builds its __pycache__)", code == 0 and "13.0.0" in text, text.strip())
         pkg = copy / "ytmusic_cli"
         pkg_mode = pkg.stat().st_mode
-        cases = [("a module others can write", lambda: (pkg / "logins.py").chmod(0o646),
-                  lambda: (pkg / "logins.py").chmod(0o644)),
+        cases = [("a module others can write", lambda: (pkg / "signin.py").chmod(0o646),
+                  lambda: (pkg / "signin.py").chmod(0o644)),
                  ("the code folder others can write", lambda: pkg.chmod(0o757), lambda: pkg.chmod(pkg_mode))]
         pyc = sorted((pkg / "__pycache__").glob("*.pyc"))
         if pyc:

@@ -8,6 +8,7 @@ Sections in this file (same numbers as in 12.2.1):
     5b. SECRET FILES (where --auth, the AcoustID key and cookie files may live)
 """
 
+
 import os
 import stat
 import sys

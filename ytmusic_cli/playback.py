@@ -11,6 +11,7 @@ Sections in this file (same numbers as in 12.2.1):
     11. FOREGROUND PLAYBACK
 """
 
+
 import contextlib
 import json
 import os
@@ -43,7 +44,7 @@ from .storage import (
     _clear_last_socket, _mpv_start_lock, _read_last_socket, _read_last_socket_text,
     _write_last_socket,
 )
-from .logins import _cookie_copy
+from .cookie_files import _cookie_copy
 from .download import _check_mpv_version
 
 

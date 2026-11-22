@@ -10,6 +10,7 @@ Sections in this file (same numbers as in 12.2.1):
     8. DOWNLOAD (yt-dlp wrapper)
 """
 
+
 import concurrent.futures
 import contextlib
 import functools
@@ -37,7 +38,7 @@ from .hardening import (
 )
 from .secret_files import _acoustid_api_key
 from .storage import _normalize_category, _true_category, LibraryIndex
-from .logins import _cookie_copy, _ydl_cookie_opts
+from .cookie_files import _cookie_copy, _ydl_cookie_opts
 
 
 # ============================================================================

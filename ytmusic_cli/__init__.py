@@ -20,14 +20,21 @@ MODULE MAP (13.0.0)
     models.py         4          SearchResult, QueueEntry, AlbumResolution
     secret_files.py   2, 5b      --auth and AcoustID key files
     storage.py        5d, 5f, 9  locks, state folder, library, queue files
-    logins.py         5c, 5c-2,  cookies, browser sign-in, keyring logins,
-                      14b        `cookies keep`, the `cookies` command
+    cookie_files.py   5c         saved cookie files, cookies.json, the
+                                 private copies given to yt-dlp and mpv
+    keyring_logins.py 5c-2       logins saved in the keyring, passwords,
+                                 gpg-agent and `cookies keep`
+    signin.py         5c-2       browser sign-in, the browser check,
+                                 which login a command uses
+    cookies_command.py 14b       the `cookies` command
     download.py       6, 7, 8    yt-dlp downloads, AcoustID check
     ytmusic_api.py    12         the YouTubeMusic class (network calls)
     background.py     8b         the background downloader process
     playback.py       5e, 10,    mpv control, look-ahead, playback
                       11
-    commands.py       14         one _cmd_* function per command
+    commands_player.py 14        `skip`, `pause`
+    commands_queue.py  14        `queue`, album filling
+    commands_download.py 14      `download`, --status, --stop
     cli.py            13, 15     argparse and main()
 
     The text below is 12.2.1's own guide and change log, kept as it was
@@ -626,6 +633,14 @@ password; root-owned browsers only; faster start
            and their .pth files at start, since Python runs .pth
            files. Commands that never load yt-dlp do not pay for
            checking its files.
+    - CHG  logins.py (2,069 lines) is split into cookie_files.py,
+           keyring_logins.py, signin.py and cookies_command.py;
+           commands.py into commands_player.py, commands_queue.py
+           and commands_download.py. Code is moved, not changed:
+           438 of 439 top-level functions and constants are
+           identical (one import line moved). The module map at
+           the top shows what is where. Tests find the modules by
+           themselves.
 
 CHANGES IN 12.2.1 (over 12.2.0) — sign in with a browser; logins saved encrypted
     - NEW  `cookies login`: choose an installed browser (Firefox recommended,

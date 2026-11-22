@@ -10,6 +10,7 @@ Sections in this file (same numbers as in 12.2.1):
     5. URL HELPERS
 """
 
+
 import contextlib
 import difflib
 import functools
@@ -741,9 +742,9 @@ def _ytdl_options_arg(private_dir: Path,
     Each value is written as %LENGTH%VALUE, mpv's way of quoting.
     Called by: _mpv_common_args().
     """
-    # Imported here, not at the top: logins imports this module, and the
+    # Imported here, not at the top: cookie_files imports this module, and the
     # name is only needed when this runs.
-    from .logins import _mpv_cookie_entry
+    from .cookie_files import _mpv_cookie_entry
     entries: list[tuple[str, str]] = [(flag, "") for flag in extra_flags]
     raw = os.environ.get("MPV_YTDL_OPTIONS", "").strip() or _DEFAULT_YTDL_OPTIONS
     if raw.lower() not in ("", "none", "off", "default"):

@@ -74,8 +74,34 @@ def run(*args, timeout=60):
     return done.returncode, done.stdout + done.stderr
 
 
-MODULES = ["constants", "hardening", "help_text", "models", "secret_files", "storage", "logins",
-           "download", "ytmusic_api", "background", "playback", "commands", "cli"]
+MODULES = sorted(p.stem for p in (PROJECT / "ytmusic_cli").glob("*.py") if p.stem != "__init__")
+
+
+class _Joined:
+    """The login modules seen as one (they were one file, logins.py, before 13.0.0's split).
+
+    Reading a name finds it in whichever module defines it. Replacing a name
+    (as the tests do with the fake keyring) replaces it in every module that
+    holds it, so code in the other modules sees the replacement too.
+    """
+
+    def __init__(self, *modules):
+        object.__setattr__(self, "_modules", modules)
+
+    def __getattr__(self, name):
+        for module in self._modules:
+            if name in vars(module):
+                return vars(module)[name]
+        raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        holders = [m for m in sys.modules.values()
+                   if getattr(m, "__name__", "").startswith("ytmusic_cli.") and name in vars(m)]
+        if not holders:
+            raise AttributeError(f"no ytmusic_cli module has {name}")
+        for module in holders:
+            setattr(module, name, value)
+
 try:
     print("1. each module imports on its own")
     for name in MODULES:
@@ -83,7 +109,9 @@ try:
                               capture_output=True, text=True, timeout=60)
         check(f"import ytmusic_cli.{name}", done.returncode == 0, done.stderr.strip()[-200:])
 
-    from ytmusic_cli import background, cli, constants, logins, playback  # noqa: E402
+    from ytmusic_cli import background, cli, constants, playback  # noqa: E402
+    from ytmusic_cli import cookie_files, cookies_command, keyring_logins, signin  # noqa: E402
+    logins = _Joined(signin, keyring_logins, cookie_files, cookies_command)
 
     print("2. every 12.2.1 command still exists")
     import argparse
@@ -236,7 +264,7 @@ try:
         return done.returncode, done.stdout + done.stderr
     code, out = start_copy()
     check("starts normally", code == 0 and "13.0.0" in out, out.strip())
-    target = copy / "ytmusic_cli" / "logins.py"
+    target = copy / "ytmusic_cli" / "signin.py"
     target.chmod(0o646)
     code, out = start_copy()
     check("world-writable module: refuses", code != 0 and "Refusing to start" in out)
@@ -261,7 +289,7 @@ try:
     check("stops when asked", left.stdout.strip() == "")
 finally:
     with contextlib.suppress(Exception):
-        from ytmusic_cli import logins as _l
+        from ytmusic_cli import keyring_logins as _l
         _l._stop_tool_agent(_l._tool_gnupg_home())
     shutil.rmtree(SCRATCH, ignore_errors=True)
     shutil.rmtree(OWN, ignore_errors=True)

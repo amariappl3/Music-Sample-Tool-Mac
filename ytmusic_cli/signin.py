@@ -1,0 +1,674 @@
+"""ytmusic_cli/signin.py: signing in with a browser, and choosing the login for a command (section 5c-2).
+
+Which browsers may open the sign-in window (only programs root alone can
+change, unless `cookies user-browsers on`; _program_trust), starting one
+with a throw-away profile and a cleaned environment, reading its cookies,
+the sign-in flow, and _prepare_login(), which decides at the start of a
+command which login it uses.
+"""
+
+import argparse
+import contextlib
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlencode
+
+from .constants import (
+    _BROWSERS, _COOKIE_CONTEXTS, _COOKIE_DOMAINS, _COOKIE_MAX_BYTES, _others_can_write, PROG,
+    UntrustedProgramError, YTMusicWrapperError,
+)
+from .hardening import _clamp_text, _ensure_private_dir, _trace
+from .cookie_files import (
+    _atomic_write_private, _check_cookie_text, _cookie_default, _cookie_defaults,
+    _cookie_folder, _cookie_question, _keyring_names, _KEYRING_PREFIX, _list_profiles,
+    _load_cookie_config, _login_kind, _parse_cookie_source, _pick_number, _save_cookie_config,
+    _store_cookie_default,
+)
+from .keyring_logins import (
+    _delete_keyring_login, _forget_kept_passwords, _ONCE_NAME, _save_keyring_login,
+    _take_once_login, _unlock_keyring_login, _unlocked_dir, _write_unlocked,
+)
+
+
+_SIGNIN_TIMEOUT = 1200.0             # seconds the sign-in window may stay open
+
+
+# Cookies that only exist after a real YouTube sign-in.
+_SIGNIN_COOKIES = ("SAPISID", "__Secure-3PSID")
+
+
+# Where the sign-in window opens: Google's sign-in, which then signs in to
+# YouTube and goes on to YouTube Music (what YouTube's own button does).
+_SIGNIN_URL = "https://accounts.google.com/ServiceLogin?" + urlencode({
+    "service": "youtube",
+    "continue": "https://www.youtube.com/signin?" + urlencode(
+        {"action_handle_signin": "true", "next": "https://music.youtube.com/"}),
+})
+
+
+# (name yt-dlp uses, what you see, program names to look for, Chromium-based?)
+_SIGNIN_BROWSERS: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
+    ("firefox", "Firefox (recommended)", ("firefox",), False),
+    # Mullvad Browser is a hardened Firefox build: same profile and cookie format,
+    # so it is read as "firefox". Its launcher is a shell script in /usr/lib.
+    ("firefox", "Mullvad Browser", ("mullvad-browser",), False),
+    ("chromium", "Chromium", ("chromium", "chromium-browser"), True),
+    ("brave", "Brave", ("brave-browser", "brave"), True),
+    ("vivaldi", "Vivaldi", ("vivaldi", "vivaldi-stable"), True),
+    ("edge", "Microsoft Edge", ("microsoft-edge", "microsoft-edge-stable"), True),
+    ("opera", "Opera", ("opera",), True),
+    ("chrome", "Google Chrome (NOT recommended: see below)",
+     ("google-chrome", "google-chrome-stable"), True),
+)
+
+
+_CHROME_WARNING = (
+    "Note: Google Chrome is NOT recommended for privacy and security. It is\n"
+    "Google's own closed-source browser and shares more of your browsing with\n"
+    "Google than the others. Firefox is the recommended choice."
+)
+
+
+# Folders a browser's launcher may find programs in (PATH while it runs). Only
+# those that pass _root_folder_ok() are used, so ~/bin and the like never are.
+_TRUSTED_PATH_DIRS = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin",
+                      "/sbin", "/bin", "/snap/bin")
+
+
+# Environment variables that make a program load extra code (libraries,
+# shell start-up files, GUI modules). Removed before a browser starts, along
+# with every LD_* variable. Side effect: GTK_MODULES add-ons (for example a
+# screen-reader bridge) are not loaded into the sign-in window.
+_UNSAFE_LAUNCH_ENV = frozenset({
+    "BASH_ENV", "ENV", "GCONV_PATH", "GTK_MODULES", "GTK3_MODULES", "GTK_PATH",
+    "GTK_EXE_PREFIX", "GIO_EXTRA_MODULES", "QT_PLUGIN_PATH", "PYTHONPATH",
+    "PYTHONSTARTUP", "PERL5LIB", "PERL5OPT", "RUBYOPT", "NODE_OPTIONS",
+})
+
+
+_MAX_LINK_HOPS = 40                   # symlinks followed before giving up (the kernel's own limit)
+
+
+def _owner_verdict(path: str, st: os.stat_result) -> tuple[str, str]:
+    """Judge one file or folder: ("root", ""), ("user", why) or ("no", why).
+
+    root  owned by root and nobody else can write it (no group/other write bit)
+    user  owned by you, and no other account can write it (_others_can_write)
+    no    anything else: owned by another account, or writable by others
+    Symlinks are judged by their folder only (a link itself cannot be edited).
+    Called by: _program_trust(), _root_folder_ok().
+    """
+    if stat.S_ISLNK(st.st_mode):
+        return ("root", "")
+    if st.st_uid == 0:
+        if st.st_mode & 0o022:
+            return ("no", f"{path} is owned by root but others can write to it")
+        return ("root", "")
+    if st.st_uid == os.getuid():
+        if _others_can_write(st):
+            return ("no", f"{path} is yours but another account can write to it")
+        return ("user", f"{path} is owned by you, not by root")
+    return ("no", f"{path} is owned by another account (uid {st.st_uid})")
+
+
+_TRUST_ORDER = {"root": 0, "user": 1, "no": 2}
+
+
+def _worse(a: tuple[str, str], b: tuple[str, str]) -> tuple[str, str]:
+    """The less trusted of two verdicts (root < user < no). Called by: _program_trust()."""
+    return b if _TRUST_ORDER[b[0]] > _TRUST_ORDER[a[0]] else a
+
+
+def _root_folder_ok(folder: str) -> bool:
+    """True if `folder` and every folder above it are root-owned and not writable by others.
+
+    Called by: _browser_launch_env(), _program_trust().
+    """
+    real = os.path.realpath(folder)
+    current = Path("/")
+    try:
+        for part in Path(real).parts:
+            current = current / part if part != "/" else current
+            st = os.lstat(current)
+            if not stat.S_ISDIR(st.st_mode) or _owner_verdict(str(current), st)[0] != "root":
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def _program_trust(path: str, _depth: int = 0) -> tuple[str, str]:
+    """How far the program at `path` can be trusted: ("root", ""), ("user", why) or ("no", why).
+
+    Follows every symlink (e.g. /usr/bin/vivaldi -> /etc/alternatives/vivaldi
+    -> /opt/vivaldi/vivaldi) and judges, at each step, every folder from /
+    down and the file itself (_owner_verdict). For a script (#!), the
+    program that runs it is judged the same way; "#!/usr/bin/env NAME" is
+    looked up only in _TRUSTED_PATH_DIRS, which is also the PATH it runs with.
+    "root" means no account but root can change anything on the way, so the
+    program cannot be swapped between this check and its start.
+    Called by: _signin_browser_scan(), _check_browser_program(), itself (interpreters).
+    """
+    if _depth > 3:
+        return ("no", f"{path}: too many interpreters in a row")
+    verdict: tuple[str, str] = ("root", "")
+    current = os.path.abspath(path)
+    try:
+        for _ in range(_MAX_LINK_HOPS):
+            parent = os.path.realpath(os.path.dirname(current))
+            name = os.path.basename(current)
+            if name in ("", ".", ".."):
+                return ("no", f"{path}: unusable link target")
+            folder = Path("/")
+            for part in Path(parent).parts:
+                folder = folder / part if part != "/" else folder
+                st = os.lstat(folder)
+                if not stat.S_ISDIR(st.st_mode):
+                    return ("no", f"{folder} is not a folder")
+                verdict = _worse(verdict, _owner_verdict(str(folder), st))
+            target = os.path.join(parent, name)
+            st = os.lstat(target)
+            if stat.S_ISLNK(st.st_mode):
+                link = os.readlink(target)
+                current = link if os.path.isabs(link) else os.path.join(parent, link)
+                continue
+            break
+        else:
+            return ("no", f"{path}: too many symlinks")
+        if not stat.S_ISREG(st.st_mode):
+            return ("no", f"{target} is not a regular file")
+        verdict = _worse(verdict, _owner_verdict(target, st))
+        if not os.access(target, os.X_OK):
+            return ("no", f"{target} is not executable")
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as fh:
+            first = fh.readline(256)
+    except OSError as exc:
+        return ("no", f"{path}: {exc.strerror or exc}")
+    if verdict[0] == "no" or not first.startswith(b"#!"):
+        return verdict
+    words = first[2:].decode("utf-8", "replace").split()
+    if not words:
+        return ("no", f"{target}: empty #! line")
+    interpreter = words[0]
+    if os.path.basename(interpreter) == "env":
+        if len(words) < 2 or words[1].startswith("-"):
+            return ("no", f"{target}: '#!{interpreter}' with options cannot be checked")
+        verdict = _worse(verdict, _program_trust(interpreter, _depth + 1))
+        found = next((os.path.join(d, words[1]) for d in _TRUSTED_PATH_DIRS
+                      if _root_folder_ok(d) and os.path.isfile(os.path.join(d, words[1]))), None)
+        if found is None:
+            return ("no", f"{target}: '{words[1]}' (from #!env) is not in a root-owned folder")
+        interpreter = found
+    return _worse(verdict, _program_trust(interpreter, _depth + 1))
+
+
+def _user_browsers_allowed() -> bool:
+    """True if `cookies user-browsers on` is set (off by default).
+
+    Only the exact JSON value true counts, so a damaged setting stays off.
+    Called by: _signin_browser_scan(), _check_browser_program(), _cookies_user_browsers(),
+    _cookies_status().
+    """
+    return _load_cookie_config().get("allow_user_browsers") is True
+
+
+def _user_browser_warning(label: str, why: str) -> str:
+    """The warning shown whenever a browser owned by you (not root) is used. Called by: _check_browser_program()."""
+    return (f"WARNING: {label} is not protected by root ({why}).\n"
+            "Any program running as you could have replaced it, and it would then see the\n"
+            "Google sign-in. Allowed only because `cookies user-browsers on` is set.")
+
+
+def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple[str, str]]]:
+    """Find the sign-in browsers. Returns (usable, skipped).
+
+    usable   (yt-dlp name, label, program, Chromium-based?), one per kind of
+             install (a .deb/package copy and a snap are separate entries;
+             Ubuntu's /usr/bin/firefox launches the snap, so it is the snap kind)
+    skipped  (label + program, reason): found but refused by _program_trust(),
+             so the menu can say why instead of hiding them
+    Root-owned programs are always usable; programs owned by you only with
+    `cookies user-browsers on`.
+    Called by: _installed_signin_browsers(), _choose_signin_browser().
+    """
+    allow_user = _user_browsers_allowed()
+    found: list[tuple[str, str, str, bool]] = []
+    skipped: list[tuple[str, str]] = []
+    for name, label, programs, chromium in _SIGNIN_BROWSERS:
+        base_label = label.split(" (")[0]
+        by_kind: dict[str, tuple[str, str]] = {}      # "package"/"snap" -> (program, level)
+        seen: set[str] = set()
+        for program in programs:
+            candidates = [f"/usr/bin/{program}", f"/snap/bin/{program}"]
+            on_path = shutil.which(program)
+            if on_path:
+                candidates.append(on_path)
+            for candidate in candidates:
+                real = os.path.realpath(candidate)
+                if real in seen or not os.path.exists(candidate):
+                    continue
+                seen.add(real)
+                level, why = _program_trust(candidate)
+                if level == "no" or (level == "user" and not allow_user):
+                    hint = (f" (allow programs owned by you with: {PROG} cookies user-browsers on)"
+                            if level == "user" else "")
+                    skipped.append((f"{base_label} at {candidate}", why + hint))
+                    continue
+                kind = "snap" if _is_snap_program(candidate) else "package"
+                by_kind.setdefault(kind, (candidate, level))
+        recommended = "(recommended)" in label
+        for kind in ("package", "snap"):
+            if kind not in by_kind:
+                continue
+            program, level = by_kind[kind]
+            text = "snap package" if kind == "snap" else "installed package"
+            if len(by_kind) == 1 and recommended:
+                text += ", recommended"
+            if level == "user":
+                text += ", OWNED BY YOU: see warning"
+            found.append((name, f"{base_label} ({text})", program, chromium))
+    return found, skipped
+
+
+def _installed_signin_browsers() -> list[tuple[str, str, str, bool]]:
+    """The usable sign-in browsers (see _signin_browser_scan). Called by: other code needing only the list."""
+    return _signin_browser_scan()[0]
+
+
+def _check_browser_program(program: str, label: str) -> None:
+    """Check `program` again right before it starts; raise UntrustedProgramError if it now fails.
+
+    For a root-owned program nothing can change between this check and the
+    start (only root could change it). For a program owned by you (allowed
+    with `cookies user-browsers on`) the warning is printed every time.
+    Called by: _run_signin_browser().
+    """
+    level, why = _program_trust(program)
+    if level == "root":
+        return
+    if level == "user" and _user_browsers_allowed():
+        print(_user_browser_warning(label, why), file=sys.stderr)
+        return
+    hint = (f" To allow browsers owned by you (less safe): {PROG} cookies user-browsers on"
+            if level == "user" else "")
+    raise UntrustedProgramError(f"UNTRUSTED-BROWSER: {label} was not started: {why}.{hint}")
+
+
+def _browser_launch_env() -> dict[str, str]:
+    """The environment a sign-in browser starts with: yours, minus code-loading variables.
+
+    Every LD_* variable and _UNSAFE_LAUNCH_ENV are removed, and PATH is only
+    the _TRUSTED_PATH_DIRS that are root-owned, so a launcher script cannot
+    be steered to a program in your home folder.
+    Called by: _run_signin_browser().
+    """
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("LD_") and key not in _UNSAFE_LAUNCH_ENV}
+    env["PATH"] = ":".join(d for d in _TRUSTED_PATH_DIRS if _root_folder_ok(d))
+    return env
+
+
+def _choose_signin_browser() -> tuple[str, str, str, bool]:
+    """Ask which installed browser opens the sign-in window. Firefox is recommended; Chrome is warned against.
+
+    Called by: _signin_flow().
+    """
+    browsers, skipped = _signin_browser_scan()
+    if not browsers and skipped:
+        raise UntrustedProgramError(
+            "UNTRUSTED-BROWSER: every browser found failed the ownership check:\n"
+            + "\n".join(f"  {where}: {why}" for where, why in skipped))
+    if not browsers:
+        raise YTMusicWrapperError(
+            "No supported browser was found (Firefox, Mullvad, Chromium, Brave, Vivaldi, "
+            "Edge, Opera or Chrome). Install Firefox: sudo apt install firefox"
+        )
+    print("\nWhich installed browser should open the sign-in window?")
+    print("(It opens a NEW, EMPTY profile that is deleted afterwards. "
+          "Your normal browser is not touched.)")
+    for number, (_name, label, _program, _chromium) in enumerate(browsers, 1):
+        print(f"  [{number}] {label}")
+    for where, why in skipped:
+        print(f"  (not offered, UNTRUSTED-BROWSER) {where}: {why}")
+    if any(browser[0] == "chrome" for browser in browsers):
+        print(_CHROME_WARNING)
+    choice = browsers[_pick_number(len(browsers), default=1) - 1]
+    if choice[0] == "chrome":
+        print("You chose Google Chrome, which is not recommended (see the note above).")
+    return choice
+
+
+def _is_snap_program(program: str) -> bool:
+    """True if `program` runs a snap package (Ubuntu's /usr/bin/firefox is a launcher for one).
+
+    Checks the path itself, where it really points, and for a small text
+    launcher script whether it hands over to snap. Reads at most 8 KB.
+    Called by: _signin_profile_base().
+    """
+    if program.startswith("/snap/") or os.path.realpath(program) in ("/usr/bin/snap", "/snap/bin/snap"):
+        return True
+    real = os.path.realpath(program)
+    try:
+        if os.path.getsize(real) > 8192:
+            return False                    # a real program, not a launcher script
+        with open(real, "rb") as fh:
+            head = fh.read(8192)
+    except OSError:
+        return False
+    return head.startswith(b"#!") and (b"snap run" in head or b"/snap/" in head)
+
+
+def _signin_profile_base(program: str) -> Path:
+    """Folder for the throw-away sign-in profiles of this browser program.
+
+    A snap browser (Ubuntu's Firefox is one) may only write inside
+    ~/snap/<name>/common, so its profile goes there; others use
+    ~/.local/share/ytmusic-cli/signin.
+    Called by: _run_signin_browser(), _clear_all_logins().
+    """
+    if _is_snap_program(program):
+        return Path.home() / "snap" / Path(program).name / "common" / "ytmusic-cli-signin"
+    return Path.home() / ".local" / "share" / "ytmusic-cli" / "signin"
+
+
+def _all_signin_profile_bases() -> list[Path]:
+    """Every folder that may hold throw-away sign-in profiles: the package folder,
+    and the snap folder of each browser that has a snap program name.
+
+    Used by the logout cleanup, so leftovers from a snap install are removed
+    even after switching to a .deb install (or the reverse).
+    Called by: _clear_all_logins().
+    """
+    programs = {program for _n, _l, names, _c in _SIGNIN_BROWSERS for program in names}
+    bases = {_signin_profile_base("/usr/bin/tool")}
+    bases.update(_signin_profile_base(f"/snap/bin/{program}") for program in programs)
+    return sorted(bases)
+
+
+def _profile_has_data(profile: Path) -> bool:
+    """True if the browser wrote anything into its sign-in profile folder.
+
+    An empty folder means the browser never opened it: a launcher handed the
+    request to a copy that was already running (and may be stuck).
+    Called by: _run_signin_browser().
+    """
+    try:
+        return any(profile.iterdir())
+    except OSError:
+        return False
+
+
+def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
+    """Open a fresh profile of `browser` at the sign-in page; return the login as cookies.txt bytes.
+
+    Steps: 1. make a new, empty profile folder (0700); 2. start the browser
+    with it as its own process, so the tool can see when you close it;
+    3. wait until you close the window (20 minutes at most; Ctrl-C cancels);
+    4. read the YouTube/Google cookies (_extract_signin_cookies);
+    5. delete the profile folder, whatever happened.
+    The browser gets a fixed list of arguments (no shell).
+    Called by: _signin_flow().
+    """
+    name, label, program, chromium = browser
+    base = _ensure_private_dir(_signin_profile_base(program))
+    profile = Path(tempfile.mkdtemp(prefix="profile-", dir=base))   # new, empty, 0700
+    if chromium:
+        # --password-store=basic: cookies are not tied to your desktop keyring,
+        # so yt-dlp can read them. The profile is deleted right after.
+        command = [program, f"--user-data-dir={profile}", "--no-first-run",
+                   "--no-default-browser-check", "--password-store=basic", _SIGNIN_URL]
+    else:
+        # --no-remote --new-instance: a separate Firefox even if one is open.
+        command = [program, "--no-remote", "--new-instance", "--profile", str(profile), _SIGNIN_URL]
+    _check_browser_program(program, label)          # again, right before it starts
+    print(f"\nOpening {label.split(' (')[0]} ...")
+    print("  1. Sign in with the account for this tool (a throwaway account is best).")
+    print("  2. Wait until YouTube Music shows your account picture (top right).")
+    print("  3. Close the browser window. The tool then continues by itself.")
+    _trace("_run_signin_browser", f"sign-in window opened ({name})")
+    proc: Optional[subprocess.Popen] = None
+    try:
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, env=_browser_launch_env(),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc.wait(timeout=_SIGNIN_TIMEOUT)
+        _trace("_run_signin_browser", "the sign-in window was closed")
+        if not _profile_has_data(profile):
+            # The launcher returned without the browser using our profile. Report
+            # that plainly instead of a misleading "cookies could not be read".
+            raise YTMusicWrapperError(
+                f"{label.split(' (')[0]} exited without opening the sign-in profile. A copy "
+                "of it was probably already running and did not take the new window (for "
+                f"example, one that is not responding). Close every {name} window, check "
+                f"with: pgrep -a {name}   then try again.")
+        return _extract_signin_cookies(name, profile, chromium)
+    except subprocess.TimeoutExpired:
+        raise YTMusicWrapperError("The sign-in window was open for 20 minutes; cancelled.") from None
+    except OSError as exc:
+        raise YTMusicWrapperError(f"The browser could not be started: {exc.strerror or exc}") from None
+    finally:
+        if proc is not None and proc.poll() is None:        # cancelled: close the browser
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def _extract_signin_cookies(name: str, profile: Path, chromium: bool) -> bytes:
+    """Read the YouTube/Google cookies of the sign-in profile; return them as cookies.txt bytes.
+
+    Uses yt-dlp's own cookie reader. Only cookies for _COOKIE_DOMAINS are
+    kept, in the Netscape cookies.txt format, then checked like any cookie
+    file. Raises YTMusicWrapperError when no YouTube login is in it (the
+    window was closed before signing in). Never prints a cookie value.
+    Called by: _run_signin_browser().
+    """
+    try:
+        from yt_dlp.cookies import extract_cookies_from_browser
+    except ImportError:
+        raise YTMusicWrapperError("yt-dlp is needed to read the sign-in: pip install yt-dlp") from None
+    try:
+        jar = extract_cookies_from_browser(
+            name, str(profile), **({"keyring": "BASICTEXT"} if chromium else {}))
+    except Exception as exc:
+        raise YTMusicWrapperError(
+            f"The sign-in cookies could not be read: {_clamp_text(str(exc), 200)}") from None
+    lines = ["# Netscape HTTP Cookie File"]
+    signed_in = False
+    for cookie in jar:
+        domain = str(cookie.domain or "")
+        bare = domain.lstrip(".").lower()
+        if not any(bare == d or bare.endswith("." + d) for d in _COOKIE_DOMAINS):
+            continue                       # not YouTube or Google: not kept
+        fields = [domain, "TRUE" if domain.startswith(".") else "FALSE",
+                  str(cookie.path or "/"), "TRUE" if cookie.secure else "FALSE",
+                  str(int(cookie.expires or 0)), str(cookie.name), str(cookie.value or "")]
+        if any(ch in field for field in fields for ch in "\t\r\n"):
+            continue                       # would break the file's format
+        lines.append("\t".join(fields))
+        if cookie.name in _SIGNIN_COOKIES and bare.endswith("youtube.com"):
+            signed_in = True
+    if not signed_in:
+        raise YTMusicWrapperError(
+            "No YouTube login was found in the sign-in window. Sign in, wait until "
+            "YouTube Music shows your account picture, then close the window."
+        )
+    data = ("\n".join(lines) + "\n").encode("utf-8")
+    if len(data) > _COOKIE_MAX_BYTES:
+        raise YTMusicWrapperError("The sign-in has more cookies than a login can have (1 MB).")
+    _check_cookie_text(data, "The sign-in")
+    return data
+
+
+def _clear_all_logins() -> list[str]:
+    """Delete every login this tool keeps; return a list of what was deleted.
+
+    That is: logins saved in the keyring, saved cookie profiles (`cookies
+    import`), opened logins in memory, left-over sign-in profiles, and the
+    defaults that pointed at them. Defaults naming a browser (e.g.
+    "firefox") stay: your normal browsers' own logins are never touched.
+    Called by: _signin_flow(), _cookies_logout().
+    """
+    removed: list[str] = []
+    for name in _keyring_names(_load_cookie_config()):
+        _delete_keyring_login(name)
+        removed.append(f"saved login '{name}'")
+    folder = _cookie_folder(create=False)
+    for name in _list_profiles(folder):
+        with contextlib.suppress(OSError):
+            (folder / f"{name}.txt").unlink()
+            removed.append(f"cookie profile '{name}'")
+    with contextlib.suppress(YTMusicWrapperError, OSError):
+        opened = [entry for entry in _unlocked_dir().iterdir()
+                  if entry.is_file() and not entry.is_symlink()]
+        for entry in opened:
+            entry.unlink()
+        if opened:
+            removed.append(f"{len(opened)} opened login(s)")
+    for base in _all_signin_profile_bases():     # every install's folder, installed or not
+        if base.is_dir() and not base.is_symlink():
+            for entry in base.glob("profile-*"):
+                shutil.rmtree(entry, ignore_errors=True)
+    _forget_kept_passwords()
+    cfg = _load_cookie_config()
+    cfg["defaults"] = {context: value for context, value in _cookie_defaults(cfg).items()
+                       if isinstance(value, str) and value.lower() in _BROWSERS}
+    _save_cookie_config(cfg)
+    _trace("_clear_all_logins", f"{len(removed)} kind(s) of saved login deleted")
+    return removed
+
+
+def _print_login_commands(name: str) -> None:
+    """Show the commands that change or remove a saved login.
+
+    Called by: _signin_flow().
+    """
+    print(f"\nSaved as '{name}' and set as the login for downloads and playback.")
+    print("Commands for your logins:")
+    for command, what in (
+        ("cookies status", "which login is used where"),
+        ("cookies use none --for both", "stop using a login (it stays saved)"),
+        (f"cookies use {_KEYRING_PREFIX}{name} --for both", "use it again (download, mpv or both)"),
+        ("cookies login", "sign in again (a fresh login or another account)"),
+        (f"cookies logout {name}", "delete this saved login"),
+        ("cookies logout --all", "delete every login this tool keeps"),
+    ):
+        print(f"  {PROG} {command:<44} {what}")
+
+
+def _signin_flow(for_command: bool) -> Optional[str]:
+    """Sign in with a browser, then [1] use once, [2] save, or [3] clear everything and sign in again.
+
+    for_command=True: a command is waiting for this login (the question at
+    its start); the opened login's path is returned for it.
+    for_command=False (`cookies login`): "use once" keeps the login for your
+    next download or play command (30 minutes at most); returns None.
+    After [3] only [1] and [2] are offered.
+    Called by: _offer_signin(), _cookies_login().
+    """
+    browser = _choose_signin_browser()
+    data = _run_signin_browser(browser)
+    once = ("for this command only; nothing is kept" if for_command else
+            "for your next download or play command, within 30 minutes; nothing is kept")
+    options = [f"Use it once ({once})",
+               "Save it until you change it (encrypted in your keyring; asks its password each time)",
+               "Clear ALL logins this tool keeps, then sign in again"]
+    cleared = False
+    while True:
+        shown = options[:2] if cleared else options
+        print("\nSigned in. What should the tool do with this login?")
+        for number, text in enumerate(shown, 1):
+            print(f"  [{number}] {text}")
+        choice = _pick_number(len(shown))
+        if choice != 3:
+            break
+        if _cookie_question("Delete every saved login, cookie profile and opened login of "
+                            "this tool? [y/N] ").lower() not in ("y", "yes"):
+            print("Nothing was deleted.")
+            continue
+        removed = _clear_all_logins()
+        print("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
+        print("Your normal browsers' own logins were not touched. Now sign in again.")
+        cleared = True
+        data = _run_signin_browser(browser)
+    if choice == 1:
+        if for_command:
+            return str(_write_unlocked(data))
+        _atomic_write_private(_unlocked_dir() / _ONCE_NAME, data)
+        print("It will be used by your next download or play command (within 30 "
+              "minutes), then deleted.")
+        return None
+    name = _save_keyring_login(data)
+    _store_cookie_default(_KEYRING_PREFIX + name, _COOKIE_CONTEXTS)
+    _print_login_commands(name)
+    return str(_write_unlocked(data)) if for_command else None
+
+
+def _offer_signin(context: str) -> Optional[str]:
+    """At the start of a command with no login: ask whether to sign in now.
+
+    [1] sign in now, [2] not now, [3] never ask again ("ask_signin": false
+    in cookies.json; `cookies login` still works any time).
+    Returns the login for this command, or None.
+    Called by: _prepare_login().
+    """
+    job = "downloads" if context == "download" else "playback"
+    print(f"No login is set for {job}. Some tracks (age-restricted, members-only ...)\n"
+          "need a signed-in YouTube account. Use an account made just for this tool\n"
+          "(a throwaway), never your main account.")
+    print("  [1] Sign in now")
+    print("  [2] Not now")
+    print(f"  [3] No, and do not ask again (sign in later with: {PROG} cookies login)")
+    choice = _pick_number(3, default=2)
+    if choice == 1:
+        return _signin_flow(for_command=True)
+    if choice == 3:
+        cfg = _load_cookie_config()
+        cfg["ask_signin"] = False
+        _save_cookie_config(cfg)
+        print(f"OK. Sign in any time with: {PROG} cookies login")
+    return None
+
+
+def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
+    """Choose the login for this command, open a saved one, and maybe offer to sign in.
+
+    Only `download` (not --status/--stop), `play` and `queue play|sync` use a
+    login. Order: --cookies (or MPV_YTDL_COOKIES you set yourself), then a
+    "use once" sign-in, then your saved default. With none of them, in a
+    terminal, you are asked whether to sign in (_offer_signin). A saved
+    login ("keyring:NAME") is opened with its password; the command gets
+    the opened copy's path, deleted when the command ends.
+    Called by: main().
+    """
+    if args.command == "download" and not (getattr(args, "status", False)
+                                           or getattr(args, "stop", False)):
+        context, explicit = "download", getattr(args, "cookie_source", None)
+    elif args.command == "play" or (args.command == "queue"
+                                    and getattr(args, "queue_cmd", None) in ("play", "sync")):
+        context = "mpv"
+        explicit = getattr(args, "mpv_cookies", None) or os.environ.get("MPV_YTDL_COOKIES") or None
+    else:
+        return
+    text = explicit or _take_once_login() or _cookie_default(context)
+    if (text is None and sys.stdin.isatty() and sys.stdout.isatty() and not use_json
+            and not getattr(args, "yes", False)
+            and _load_cookie_config().get("ask_signin", True) is not False):
+        text = _offer_signin(context)
+    if text and text.lower().startswith(_KEYRING_PREFIX):
+        _kind, name = _parse_cookie_source(text)        # checks the name
+        text = str(_unlock_keyring_login(name))
+    _trace("_prepare_login", f"{context} login: {_login_kind(text)}")
+    if context == "download":
+        args.cookie_source = text
+    elif text:
+        os.environ["MPV_YTDL_COOKIES"] = text

@@ -1,13 +1,14 @@
 """ytmusic_cli/cli.py: the command line: argparse setup and main().
 
 main() is what 13.0.0.py calls. It parses the arguments, applies the
-login choice, runs the command from commands.py (or logins.py for
+login choice, runs the command from commands_*.py (or cookies_command.py for
 `cookies`), and prints errors cleanly.
 
 Sections in this file (same numbers as in 12.2.1):
     13. ARGPARSE PLUMBING
     15. MAIN
 """
+
 
 import argparse
 import atexit
@@ -33,7 +34,9 @@ from .hardening import (
 from .help_text import _print_help, HELP_TOPICS
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import library_root_from_arg, PersistentQueue
-from .logins import _cmd_cookies, _parse_cookie_source, _prepare_login
+from .cookie_files import _parse_cookie_source
+from .signin import _prepare_login
+from .cookies_command import _cmd_cookies
 from .download import _check_ytdlp_version
 from .ytmusic_api import YouTubeMusic
 from .background import _downloader_main, _show_notice_banners
@@ -41,9 +44,9 @@ from .playback import (
     _playback_failed_hint, _prefetch_loop, _probe_stream_error, _reap_orphan_mpv, MpvSession,
     play_with_mpv,
 )
-from .commands import (
-    _cmd_download, _cmd_pause, _cmd_queue, _cmd_skip, _print_json, _print_partial_matches,
-)
+from .commands_player import _cmd_pause, _cmd_skip, _print_json, _print_partial_matches
+from .commands_queue import _cmd_queue
+from .commands_download import _cmd_download
 
 
 # ============================================================================

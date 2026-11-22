@@ -4,6 +4,7 @@ Sections in this file (same numbers as in 12.2.1):
     3b. HELP TOPICS
 """
 
+
 import sys
 from pathlib import Path
 from typing import Optional

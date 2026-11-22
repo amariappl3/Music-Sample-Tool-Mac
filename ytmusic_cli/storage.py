@@ -10,6 +10,7 @@ Sections in this file (same numbers as in 12.2.1):
     9. PERSISTENT STATE (library index, last-search cache, queue)
 """
 
+
 import contextlib
 import json
 import os

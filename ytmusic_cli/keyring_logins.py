@@ -1,0 +1,589 @@
+"""ytmusic_cli/keyring_logins.py: logins saved encrypted in your keyring (section 5c-2).
+
+Opened (decrypted) copies live only in your in-memory runtime folder and
+are deleted when the command ends. Passwords are asked here, checked with
+gpg, and, with `cookies keep on`, held by this tool's own gpg-agent for at
+most 15 minutes (13.0.0). Nothing here starts a browser: see signin.py.
+"""
+
+import atexit
+import contextlib
+import getpass
+import os
+import re
+import secrets
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+from .constants import (
+    _BROWSERS, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, PROG,
+    YTMusicWrapperError,
+)
+from .hardening import _clamp_text, _ensure_private_dir, _private_state_dir, _resolve_tool, _trace
+from .cookie_files import (
+    _atomic_write_private, _check_cookie_text, _cookie_defaults, _cookie_question,
+    _keyring_names, _KEYRING_PREFIX, _load_cookie_config, _save_cookie_config,
+)
+
+
+# ============================================================================
+# 5c-2. SIGN IN WITH A BROWSER, AND LOGINS SAVED IN THE KEYRING
+# ============================================================================
+#
+# `cookies login` (and the question at the start of a command that has no
+# login) opens a NEW, EMPTY browser profile used only for this. You sign in
+# to YouTube there yourself: the tool never sees your Google password. When
+# you close that browser, its YouTube/Google cookies are read (with
+# yt-dlp's own cookie reader) and the profile folder is deleted.
+#
+# Then the login is either
+#   used once   kept only in your in-memory runtime folder, then deleted, or
+#   saved      ENCRYPTED with a password you choose (gpg, AES-256), and the
+#              encrypted text stored in your desktop keyring (secret-tool).
+#              The password is never stored on disk. It is asked every time a
+#              saved login is opened, unless `cookies keep on` is set: then the
+#              tool's OWN gpg-agent (not yours) holds the password in its memory
+#              for at most 15 minutes (_KEEP_SECONDS), and the opened login is
+#              still deleted when each command ends. The encrypted text alone
+#              cannot be read without the password, not even by root.
+#
+# An opened ("unlocked") login is a 0600 file in
+# $XDG_RUNTIME_DIR/ytmusic-cli/unlocked/, which is in memory, never on disk.
+# It is deleted when the command ends or, for a background download, when
+# the downloader no longer needs it (DownloaderSession._release_unlocked).
+
+_KEYRING_APP = "ytmusic-cli"         # the keyring entry's "application" attribute
+_UNLOCKED_DIR_NAME = "unlocked"      # folder for opened logins, inside the runtime folder
+_ONCE_NAME = "once.txt"              # a "use once" login waiting for the next command
+_ONCE_MAX_AGE = 1800.0               # seconds a "use once" login may wait
+_PASSWORD_MIN = 10                   # characters, for a new saved-login password
+_PASSWORD_MAX = 1024
+_PASSWORD_TRIES = 3
+_KEEP_SECONDS = 900                  # `cookies keep on`: gpg-agent holds a saved login's password this long (15 min)
+_OLD_KEEP_PREFIX = "keep-"           # 12.2.1 left opened logins as keep-<name>.txt; any left over is deleted
+_GPG_HOME_NAME = "gnupg"             # the tool's own gpg folder: ~/.local/share/ytmusic-cli/gnupg
+# The tool's own gpg-agent settings. default- and max-cache-ttl together mean a
+# password is held at most 15 minutes after it was typed, however often it is used.
+# allow-preset-passphrase lets the tool hand over a password it has just checked.
+_GPG_AGENT_CONF = (
+    "# Written by ytmusic-cli. Changes are overwritten.\n"
+    f"default-cache-ttl {_KEEP_SECONDS}\n"
+    f"max-cache-ttl {_KEEP_SECONDS}\n"
+    "allow-preset-passphrase\n"
+    "allow-loopback-pinentry\n"
+).encode("ascii")
+_GPG_SALT_RE = re.compile(rb"\bsalt ([0-9A-Fa-f]{16})\b")   # in `gpg --list-packets` output
+_UNLOCKED_COPIES: list[Path] = []    # opened-login files this command must delete
+
+
+def _unlocked_dir() -> Path:
+    """The in-memory folder for opened logins: $XDG_RUNTIME_DIR/ytmusic-cli/unlocked.
+
+    An opened login is never written to disk. Without $XDG_RUNTIME_DIR (a
+    folder in memory that only you can open, emptied when you log out)
+    this refuses with YTMusicWrapperError.
+    Called by: _write_unlocked(), _take_once_login(), _is_unlocked_copy(),
+    _clear_all_logins(), _signin_flow().
+    """
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    state = _private_state_dir()
+    if not runtime.startswith("/") or state is None or state.parent != Path(runtime):
+        raise YTMusicWrapperError(
+            "A login is only opened into your in-memory runtime folder, and "
+            "$XDG_RUNTIME_DIR is not set here. Run this in your desktop session."
+        )
+    return _ensure_private_dir(state / _UNLOCKED_DIR_NAME)
+
+
+def _track_unlocked(path: Path) -> None:
+    """Remember an opened-login file so it is deleted when this command ends.
+
+    Called by: _write_unlocked(), _take_once_login().
+    """
+    if not _UNLOCKED_COPIES:
+        atexit.register(_delete_unlocked_copies)
+    _UNLOCKED_COPIES.append(path)
+
+
+def _write_unlocked(data: bytes) -> Path:
+    """Write an opened login to a new 0600 file in _unlocked_dir(); return its path.
+
+    It is deleted when this command ends (unless the background downloader
+    takes it over: _hand_over_unlocked).
+    Called by: _signin_flow(), _unlock_keyring_login().
+    """
+    path = _unlocked_dir() / f"use-{secrets.token_hex(8)}.txt"
+    _atomic_write_private(path, data)
+    _track_unlocked(path)
+    return path
+
+
+def _delete_unlocked_copies() -> None:
+    """Delete the opened-login files of this command. Runs at exit (atexit).
+
+    Called by: atexit, registered by _track_unlocked().
+    """
+    while _UNLOCKED_COPIES:
+        with contextlib.suppress(OSError):
+            _UNLOCKED_COPIES.pop().unlink()
+
+
+def _hand_over_unlocked(text: Optional[str]) -> None:
+    """The background downloader now owns this opened-login file: do not delete it at exit.
+
+    Called by: _queue_download().
+    """
+    for path in list(_UNLOCKED_COPIES):
+        if str(path) == text:
+            _UNLOCKED_COPIES.remove(path)
+
+
+def _is_unlocked_copy(text: Optional[str]) -> bool:
+    """True if `text` is the path of an opened-login file (so it must be deleted after use).
+
+    Called by: DownloaderSession.add_job().
+    """
+    if not text:
+        return False
+    try:
+        path = Path(text)
+        return path.parent == _unlocked_dir() and path.name.startswith("use-")
+    except (YTMusicWrapperError, OSError, ValueError):
+        return False
+
+
+def _take_once_login() -> Optional[str]:
+    """Take the "use once" login that `cookies login` left for the next command, or None.
+
+    It becomes this command's own file (deleted when the command ends), so
+    it is used exactly once. One older than 30 minutes is deleted unused.
+    Called by: _prepare_login().
+    """
+    try:
+        folder = _unlocked_dir()
+    except YTMusicWrapperError:
+        return None
+    once = folder / _ONCE_NAME
+    try:
+        st = once.lstat()
+    except OSError:
+        return None
+    if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+            or time.time() - st.st_mtime > _ONCE_MAX_AGE):
+        with contextlib.suppress(OSError):
+            once.unlink()
+        return None
+    path = folder / f"use-{secrets.token_hex(8)}.txt"
+    try:
+        os.replace(once, path)
+    except OSError:
+        return None
+    _track_unlocked(path)
+    _trace("_take_once_login", "using the sign-in you chose to use once")
+    return str(path)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def _ask_password(prompt: str) -> str:
+    """Read one password without showing it. Needs a terminal.
+
+    Called by: _ask_new_password(), _unlock_keyring_login().
+    """
+    if not sys.stdin.isatty():
+        raise YTMusicWrapperError(
+            "A saved login needs its password, and this is not a terminal. Run the "
+            "command in a terminal, or add --cookies none."
+        )
+    try:
+        password = getpass.getpass(prompt)
+    except EOFError:
+        raise YTMusicWrapperError("No password given; nothing was changed.") from None
+    if len(password) > _PASSWORD_MAX:
+        raise YTMusicWrapperError("That password is too long.")
+    return password
+
+
+def _ask_new_password() -> str:
+    """Ask for a new password twice: at least _PASSWORD_MIN characters, both the same.
+
+    Called by: _save_keyring_login().
+    """
+    for _ in range(_PASSWORD_TRIES):
+        first = _ask_password(f"New password (at least {_PASSWORD_MIN} characters): ")
+        if len(first) < _PASSWORD_MIN:
+            print(f"Too short: use at least {_PASSWORD_MIN} characters.")
+            continue
+        if _ask_password("Type it again: ") != first:
+            print("The two passwords are different.")
+            continue
+        return first
+    raise YTMusicWrapperError("No usable password was given; nothing was saved.")
+
+
+def _tool_gnupg_home(home: Optional[Path] = None) -> Path:
+    """The tool's own gpg folder (0700), with the gpg-agent.conf from _GPG_AGENT_CONF.
+
+    ~/.local/share/ytmusic-cli/gnupg (or under $XDG_DATA_HOME). Using our own
+    folder means your ~/.gnupg (keys, settings, cached passwords) is never
+    read or changed, and our gpg-agent holds only this tool's passwords.
+    If the settings file had to be (re)written, a running agent of ours is
+    stopped so the next one starts with the 15-minute limit.
+    `home` is for the self-test, which uses a temporary folder.
+    Called by: _gpg(), _gpg_cached_decrypt(), _saved_login_salt(),
+    _agent_hold_password(), _forget_kept_passwords(), _keep_self_test().
+    """
+    if home is not None:
+        return home
+    xdg = os.environ.get("XDG_DATA_HOME", "")
+    base = Path(xdg) if xdg.startswith("/") else Path.home() / ".local" / "share"
+    _ensure_private_dir(base / _STATE_DIR_NAME)
+    home = _ensure_private_dir(base / _STATE_DIR_NAME / _GPG_HOME_NAME)
+    conf = home / "gpg-agent.conf"
+    try:
+        current = conf.read_bytes() if conf.is_file() and not conf.is_symlink() else None
+    except OSError:
+        current = None
+    if current != _GPG_AGENT_CONF:
+        _atomic_write_private(conf, _GPG_AGENT_CONF)
+        _stop_tool_agent(home)       # an agent still running with old settings must not keep them
+    return home
+
+
+def _gpg_base(home: Path) -> list[str]:
+    """The fixed start of every gpg command line this tool runs.
+
+    --homedir      our own gpg folder (see _tool_gnupg_home)
+    --no-options   no gpg.conf can change what happens
+    --batch/--no-tty  never stop to ask on the terminal
+    Called by: _gpg(), _gpg_cached_decrypt(), _saved_login_salt().
+    """
+    return [_resolve_tool("gpg", ("/usr/bin/gpg",)), "--homedir", str(home),
+            "--batch", "--quiet", "--no-tty", "--no-options"]
+
+
+def _gpg(arguments: list[str], data: bytes, password: str,
+         home: Optional[Path] = None) -> subprocess.CompletedProcess:
+    """Run gpg on `data` with `password`. The password goes through a private pipe, never the command line.
+
+    --pinentry-mode loopback  gpg takes the password from us, not its own window
+    --no-symkey-cache         gpg-agent does NOT remember it here; only
+                              _agent_hold_password() hands it over, and only
+                              with `cookies keep on`, after it proved correct
+    Called by: _save_keyring_login(), _unlock_keyring_login(), _keep_self_test().
+    """
+    base = _gpg_base(_tool_gnupg_home(home))
+    read_end, write_end = os.pipe()
+    try:
+        os.write(write_end, password.encode("utf-8") + b"\n")   # small: fits the pipe
+    finally:
+        os.close(write_end)
+    try:
+        return subprocess.run(
+            [*base, "--pinentry-mode", "loopback",
+             "--no-symkey-cache", "--passphrase-fd", str(read_end), *arguments],
+            input=data, capture_output=True, pass_fds=(read_end,), timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise YTMusicWrapperError(f"gpg could not run: {_clamp_text(str(exc), 200)}") from None
+    finally:
+        os.close(read_end)
+
+
+def _saved_login_salt(sealed: bytes, home: Optional[Path] = None) -> Optional[str]:
+    """The 16-hex-digit salt of a saved login's password check, or None.
+
+    gpg-agent files a held password under "S" + this salt, so it is what
+    _agent_hold_password() and the later decrypt both use. Read with
+    `gpg --list-packets`, which needs no password (--no-symkey-cache makes
+    sure it does not decrypt anything). None, if the text has no single
+    salted password packet: then the password is simply asked every time.
+    Called by: _unlock_keyring_login(), _keep_self_test().
+    """
+    try:
+        listed = subprocess.run(
+            [*_gpg_base(_tool_gnupg_home(home)), "--pinentry-mode", "error",
+             "--no-symkey-cache", "--list-packets"],
+            input=sealed, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _trace("_saved_login_salt", f"gpg --list-packets failed: {exc!r}")
+        return None
+    salts = {m.group(1).decode("ascii").upper() for m in _GPG_SALT_RE.finditer(listed.stdout)}
+    return salts.pop() if len(salts) == 1 else None
+
+
+def _gpg_cached_decrypt(sealed: bytes, home: Optional[Path] = None) -> Optional[bytes]:
+    """Decrypt `sealed` with a password gpg-agent still holds; None if it holds none.
+
+    No password is given: gpg's question for one gets an empty answer (an
+    empty pipe), so without a held password this fails at once instead of
+    waiting. Called by: _unlock_keyring_login(), _keep_self_test().
+    """
+    base = _gpg_base(_tool_gnupg_home(home))
+    read_end, write_end = os.pipe()
+    os.close(write_end)                      # nothing to read: "no password from us"
+    try:
+        done = subprocess.run(
+            [*base, "--pinentry-mode", "loopback", "--command-fd", str(read_end),
+             "--decrypt", "--output", "-"],
+            input=sealed, capture_output=True, pass_fds=(read_end,), timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _trace("_gpg_cached_decrypt", f"gpg failed to run: {exc!r}")
+        return None
+    finally:
+        os.close(read_end)
+    return done.stdout if done.returncode == 0 and done.stdout else None
+
+
+def _agent_command(home: Path, command: str) -> bool:
+    """Send one command to our gpg-agent (started if needed); True if it answered OK.
+
+    The command goes through gpg-connect-agent's input pipe, never its
+    command line, because a command line can be read by every program on
+    this computer (ps). Called by: _agent_hold_password().
+    """
+    tool = _resolve_tool("gpg-connect-agent", ("/usr/bin/gpg-connect-agent",))
+    try:
+        done = subprocess.run([tool, "--homedir", str(home), "--no-ext-connect"],
+                              input=(command + "\n/bye\n").encode("ascii"),
+                              capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _trace("_agent_command", f"gpg-connect-agent failed to run: {exc!r}")
+        return False
+    lines = [ln.strip() for ln in done.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
+    return done.returncode == 0 and lines == ["OK"]
+
+
+def _agent_hold_password(salt: str, password: str, home: Optional[Path] = None) -> bool:
+    """Hand a password that has just opened a saved login to our gpg-agent for _KEEP_SECONDS.
+
+    gpg-agent drops it after 15 minutes (max-cache-ttl), when it is stopped
+    (`cookies keep off`, `cookies logout`), or when you log out. A failure is
+    reported, never hidden: the password is then asked again next time.
+    Called by: _unlock_keyring_login(), _keep_self_test().
+    """
+    if not re.fullmatch(r"[0-9A-F]{16}", salt):
+        return False
+    held = _agent_command(_tool_gnupg_home(home),
+                          f"PRESET_PASSPHRASE S{salt} -1 {password.encode('utf-8').hex().upper()}")
+    if not held and home is None:
+        print("Note: gpg-agent did not take the password, so it will be asked again next "
+              f"time. Check with: {PROG} cookies keep test", file=sys.stderr)
+    return held
+
+
+def _stop_tool_agent(home: Path) -> bool:
+    """Stop our own gpg-agent (only the one for `home`); every password it held is gone.
+
+    It starts again by itself when next needed. Never touches your own gpg-agent.
+    Called by: _tool_gnupg_home(), _forget_kept_passwords(), _keep_self_test().
+    """
+    try:
+        tool = _resolve_tool("gpgconf", ("/usr/bin/gpgconf",))
+        done = subprocess.run([tool, "--homedir", str(home), "--kill", "gpg-agent"],
+                              capture_output=True, timeout=30, check=False)
+    except (YTMusicWrapperError, OSError, subprocess.TimeoutExpired) as exc:
+        _trace("_stop_tool_agent", f"could not stop gpg-agent: {exc!r}")
+        return False
+    return done.returncode == 0
+
+
+def _forget_kept_passwords() -> None:
+    """Make our gpg-agent forget every saved-login password it holds, and delete 12.2.1 left-overs.
+
+    If stopping the agent fails, say so with the command that does it by
+    hand (the password would otherwise stay up to 15 minutes).
+    Called by: _delete_keyring_login(), _clear_all_logins(), _cookies_keep().
+    """
+    _remove_old_kept_files()
+    try:
+        home = _tool_gnupg_home()
+    except YTMusicWrapperError as exc:
+        print(f"Note: could not reach this tool's gpg folder ({exc}).", file=sys.stderr)
+        return
+    if not _stop_tool_agent(home):
+        print("Note: could not stop this tool's gpg-agent; a held password expires within "
+              f"15 minutes, or run: gpgconf --homedir '{home}' --kill gpg-agent", file=sys.stderr)
+
+
+def _remove_old_kept_files() -> None:
+    """Delete opened logins that 12.2.1 kept as keep-<name>.txt (13.0.0 never writes them).
+
+    Called by: _unlock_keyring_login(), _forget_kept_passwords().
+    """
+    with contextlib.suppress(OSError, YTMusicWrapperError):
+        for entry in _unlocked_dir().iterdir():
+            if (entry.name.startswith(_OLD_KEEP_PREFIX) and entry.is_file()
+                    and not entry.is_symlink()):
+                entry.unlink()
+                _trace("_remove_old_kept_files", "deleted a 12.2.1 kept login")
+
+
+def _secret_tool(arguments: list[str], data: bytes = b"") -> subprocess.CompletedProcess:
+    """Run secret-tool (the desktop keyring's command-line tool) with a fixed argument list.
+
+    Called by: _save_keyring_login(), _unlock_keyring_login(), _delete_keyring_login().
+    """
+    try:
+        tool = _resolve_tool("secret-tool", ("/usr/bin/secret-tool",))
+    except YTMusicWrapperError:
+        raise YTMusicWrapperError(
+            "Saved logins need the keyring tool secret-tool. Install it with: "
+            "sudo apt install libsecret-tools"
+        ) from None
+    try:
+        return subprocess.run([tool, *arguments], input=data, capture_output=True,
+                              timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise YTMusicWrapperError(f"secret-tool could not run: {_clamp_text(str(exc), 200)}") from None
+
+
+
+
+def _save_keyring_login(data: bytes) -> str:
+    """Save a login in the keyring, encrypted with a new password. Returns its name.
+
+    Steps: 1. a name; 2. a new password, typed twice; 3. gpg encrypts the
+    login with it (AES-256, with a slow password check so guessing is
+    expensive); 4. secret-tool stores the ENCRYPTED text in the keyring;
+    5. the name (never the password) is added to cookies.json.
+    Called by: _signin_flow().
+    """
+    names = _keyring_names(_load_cookie_config())
+    for _ in range(_MAX_PROMPT_INVALID):
+        name = _cookie_question("Name for this saved login [youtube]: ") or "youtube"
+        if not _PROFILE_NAME_RE.match(name) or name.lower() in _BROWSERS + ("none",):
+            print("Use 1-40 letters, digits, _ or - (not a browser name or 'none').")
+            continue
+        if name in names and _cookie_question(
+                f"A saved login '{name}' exists. Replace it? [y/N] ").lower() not in ("y", "yes"):
+            continue
+        break
+    else:
+        raise YTMusicWrapperError("Too many invalid names; nothing was saved.")
+    print("Choose a password for this saved login. It is asked every time the login is used\n"
+          "(or once every 15 minutes with `cookies keep on`) and is never saved to disk.\n"
+          "Use a new one, not your Google or computer password.")
+    password = _ask_new_password()
+    sealed = _gpg(["--symmetric", "--armor", "--cipher-algo", "AES256", "--s2k-mode", "3",
+                   "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--output", "-"],
+                  data, password)
+    if sealed.returncode != 0 or not sealed.stdout.startswith(b"-----BEGIN PGP MESSAGE-----"):
+        raise YTMusicWrapperError("gpg could not encrypt the login; nothing was saved.")
+    stored = _secret_tool(["store", "--label", f"ytmusic-cli login {name}",
+                           "application", _KEYRING_APP, "login", name], sealed.stdout)
+    if stored.returncode != 0:
+        raise YTMusicWrapperError(
+            "The keyring did not take the login (is it unlocked?); nothing was saved.")
+    cfg = _load_cookie_config()
+    cfg["keyring_logins"] = sorted(set(_keyring_names(cfg)) | {name})
+    _save_cookie_config(cfg)
+    _trace("_save_keyring_login", "a login was saved, encrypted, in the keyring")
+    return name
+
+
+def _keep_saved_login_enabled() -> bool:
+    """True if `cookies keep on` is set. Off by default: the password is asked every time.
+
+    Only the exact JSON value true counts, so a damaged setting stays off.
+    Called by: _unlock_keyring_login(), _cookies_keep(), _cookies_status().
+    """
+    return _load_cookie_config().get("keep_saved_login") is True
+
+
+def _unlock_keyring_login(name: str) -> Path:
+    """Open a saved login; return the path of the opened copy (in memory, deleted when the command ends).
+
+    Normally the password is asked every time. With `cookies keep on` (off
+    by default), a correct password is handed to this tool's own gpg-agent,
+    which holds it in memory for up to 15 minutes; until then the login is
+    opened without asking. No opened login is kept between commands. Three
+    wrong passwords stop. The keyring only ever holds the encrypted text.
+    Called by: _prepare_login().
+    """
+    if name not in _keyring_names(_load_cookie_config()):
+        raise YTMusicWrapperError(f"No saved login named '{name}'. See `{PROG} cookies status`.")
+    _remove_old_kept_files()
+    found = _secret_tool(["lookup", "application", _KEYRING_APP, "login", name])
+    if found.returncode != 0 or not found.stdout.strip():
+        raise YTMusicWrapperError(
+            f"The keyring has no saved login '{name}' (or it is locked). Sign in again "
+            f"with: {PROG} cookies login")
+    salt = None
+    if _keep_saved_login_enabled():
+        salt = _saved_login_salt(found.stdout)
+        if salt is None:
+            print(f"Note: gpg-agent cannot hold the password of '{name}' (unexpected format); "
+                  "it is asked every time.", file=sys.stderr)
+        else:
+            held = _gpg_cached_decrypt(found.stdout)
+            if held is not None:
+                _check_cookie_text(held, f"The saved login '{name}'")
+                _trace("_unlock_keyring_login", "gpg-agent still held the password (none asked)")
+                return _write_unlocked(held)
+    for _ in range(_PASSWORD_TRIES):
+        password = _ask_password(f"Password for the saved login '{name}': ")
+        opened = _gpg(["--decrypt", "--output", "-"], found.stdout, password)
+        if opened.returncode == 0:
+            _check_cookie_text(opened.stdout, f"The saved login '{name}'")
+            if salt is not None and _agent_hold_password(salt, password):
+                _trace("_unlock_keyring_login", "password handed to gpg-agent for 15 minutes")
+            _trace("_unlock_keyring_login", "a saved login was opened for this command")
+            return _write_unlocked(opened.stdout)
+        print("Wrong password (or the saved login is damaged).", file=sys.stderr)
+    raise YTMusicWrapperError("Three wrong passwords; the saved login stays locked.")
+
+
+def _delete_keyring_login(name: str) -> None:
+    """Remove a saved login from the keyring and cookies.json; defaults that used it are turned off.
+
+    Called by: _cookies_logout(), _clear_all_logins().
+    """
+    _secret_tool(["clear", "application", _KEYRING_APP, "login", name])
+    _forget_kept_passwords()
+    cfg = _load_cookie_config()
+    cfg["keyring_logins"] = [n for n in _keyring_names(cfg) if n != name]
+    cfg["defaults"] = {context: value for context, value in _cookie_defaults(cfg).items()
+                       if value != _KEYRING_PREFIX + name}
+    _save_cookie_config(cfg)

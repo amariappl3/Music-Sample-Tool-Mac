@@ -7,6 +7,7 @@ Sections in this file (same numbers as in 12.2.1):
     8b. BACKGROUND DOWNLOADER (threads, queues, parked questions, banner)
 """
 
+
 import contextlib
 import json
 import os
@@ -37,7 +38,8 @@ from .hardening import (
     _trace, song_url,
 )
 from .storage import _file_lock, _true_category, LibraryIndex
-from .logins import _atomic_write_private, _is_unlocked_copy
+from .cookie_files import _atomic_write_private
+from .keyring_logins import _is_unlocked_copy
 from .download import _download_track_safely, _retag_existing, Question, TrackTask
 
 
