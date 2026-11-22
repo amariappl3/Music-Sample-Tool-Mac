@@ -1,15 +1,15 @@
 """
-14.1.2 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.1.3 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.1.2.py <command> ...      (same commands as 12.2.1)
-    python 14.1.2.py gui                (the window; needs PySide6)
-    14.1.2.py is only the starting point; all code is in this folder,
+    python 14.1.3.py <command> ...      (same commands as 12.2.1)
+    python 14.1.3.py gui                (the window; needs PySide6)
+    14.1.3.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.1.2)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.1.3)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -351,7 +351,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.1.2.py queue play
+        YTMUSIC_TRACE=1 python 14.1.3.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -648,6 +648,15 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.1.3 (over 14.1.2) — no silent library clean-up
+    - FIX  A library record whose file was deleted or moved was removed
+           without a word. Now a warning names the track, its album and
+           the old path, once (LibraryIndex.lookup, _say_record_removed).
+    - CHG  14.1.2.py is now 14.1.3.py; tests/stress_14_1_2.py and
+           tests/test_14_1_2.py are now tests/stress_14_1_3.py and
+           tests/test_14_1_3.py.
+    - TEST test_14_core.py section 13.
 
 CHANGES IN 14.1.2 (over 14.1.1) — album tracks from your library
     - FIX  An album track YouTube Music gives no video ID for (Premium-only,
@@ -1313,4 +1322,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.1.2"
+__version__ = "14.1.3"
