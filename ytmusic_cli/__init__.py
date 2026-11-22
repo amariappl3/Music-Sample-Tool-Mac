@@ -1,14 +1,14 @@
 """
-13.1.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.0.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 13.1.0.py <command> ...      (same commands as 12.2.1)
-    13.1.0.py is only the starting point; all code is in this folder,
+    python 14.0.0.py <command> ...      (same commands as 12.2.1)
+    14.0.0.py is only the starting point; all code is in this folder,
     ytmusic_cli/. Keep the two together.
 
-MODULE MAP (13.1.0)
+MODULE MAP (14.0.0)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -327,7 +327,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 13.1.0.py queue play
+        YTMUSIC_TRACE=1 python 14.0.0.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -1110,4 +1110,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "13.1.0"
+__version__ = "14.0.0"

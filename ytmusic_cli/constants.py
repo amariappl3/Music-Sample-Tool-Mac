@@ -172,8 +172,8 @@ def _acoustid() -> Any:
 
 # The folder this script lives in; yt_tracker.py is looked for from here.
 _PACKAGE_DIR = Path(__file__).resolve().parent   # .../ytmusic_cli (this package)
-_HERE = _PACKAGE_DIR.parent                      # the project folder: 13.1.0.py, Subprocesses/, .venv
-_ENTRY_NAME = "13.1.0.py"                 # the program file in the project folder
+_HERE = _PACKAGE_DIR.parent                      # the project folder: 14.0.0.py, Subprocesses/, .venv
+_ENTRY_NAME = "14.0.0.py"                 # the program file in the project folder
 
 
 def _entry_script() -> Path:
@@ -273,9 +273,9 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "13.1.0"
+__version__ = "14.0.0"
 
-# PROG is how the help text spells the command, e.g. "python 13.1.0.py".
+# PROG is how the help text spells the command, e.g. "python 14.0.0.py".
 BASE_URL = "https://music.youtube.com"
 PROG = f"python {Path(sys.argv[0]).name or 'ytmusic_cli.py'}"
 
