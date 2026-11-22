@@ -92,10 +92,13 @@ class LoginsPanel(QWidget):
         folder_layout = QHBoxLayout(folder_row)
         for widget in (self.folder_label, self.folder_change_button, self.folder_default_button):
             folder_layout.addWidget(widget)
-        for label, widget in (("cookies import:", self.import_button), ("Name (--name):", self.import_name),
-                              ("", self.import_force), ("Default for (--for):", self.import_for),
-                              ("cookies folder:", folder_row), ("cookies remove:", self.remove_button)):
-            self.profiles.add_row(label, widget)
+        # row_widget, not widget: the loop above already uses `widget` for
+        # its own, narrower kinds of widget (mypy keeps one type per name).
+        for label, row_widget in (("cookies import:", self.import_button),
+                                  ("Name (--name):", self.import_name), ("", self.import_force),
+                                  ("Default for (--for):", self.import_for),
+                                  ("cookies folder:", folder_row), ("cookies remove:", self.remove_button)):
+            self.profiles.add_row(label, row_widget)
 
         use_row = QHBoxLayout()
         use_row.addWidget(plain_label("Default login:"))

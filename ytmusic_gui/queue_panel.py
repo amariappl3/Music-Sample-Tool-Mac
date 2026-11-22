@@ -80,9 +80,11 @@ class QueuePanel(QWidget):
         self.no_clear = QCheckBox("Add to the running playlist instead of replacing it (--no-clear)")
         self.video = QCheckBox("Show video (--video)")
         self.login = LoginBox()
-        for label, widget in (("Queue add:", add_row), ("Play queue:", self.no_clear), ("", self.video),
-                              ("Login for Play queue (--cookies):", self.login)):
-            self.options.add_row(label, widget)
+        # row_widget, not widget: the loop above already uses `widget` for
+        # its own, narrower kinds of widget (mypy keeps one type per name).
+        for label, row_widget in (("Queue add:", add_row), ("Play queue:", self.no_clear),
+                                  ("", self.video), ("Login for Play queue (--cookies):", self.login)):
+            self.options.add_row(label, row_widget)
 
         buttons = QHBoxLayout()
         for button in (self.play_button, self.remove_button, self.clear_button, self.clear_all_button):
