@@ -661,8 +661,10 @@ def _announce_command(args: argparse.Namespace) -> None:
     """Before a command runs: its trace line, the banners, and UTF-8 output.
 
     The banners say that a download question is waiting, or that an album
-    needs --album-fill (stderr), on every command but help and
-    `download --status` / `--stop`. Output is switched to UTF-8 (characters
+    needs --album-fill (stderr), on every command but help, gui and
+    `download --status` / `--stop`. (The window shows its questions itself,
+    and started from a shortcut it has no terminal, where the one-time
+    album notice would be used up unseen.) Output is switched to UTF-8 (characters
     the terminal cannot show become "?"); if that fails, the terminal's own
     encoding stays and a trace line says so.
     Called by: main().
@@ -670,7 +672,7 @@ def _announce_command(args: argparse.Namespace) -> None:
     _trace("main", "command: " + (" ".join(str(part) for part in (
         args.command, getattr(args, "queue_cmd", None), getattr(args, "cookies_cmd", None))
         if part) or "(none: overview help)"))
-    if args.command not in (None, "help") and not (
+    if args.command not in (None, "help", "gui") and not (
             args.command == "download"
             and (getattr(args, "status", False) or getattr(args, "stop", False))):
         _show_notice_banners()

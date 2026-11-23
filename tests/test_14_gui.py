@@ -928,7 +928,26 @@ win.queue._timer.start(3000)
 win.downloads._timer.start(3000)
 win.hide()
 
-print("15. closing")
+print("15. the terminal stays quiet: Qt's notes to the trace, its errors loud (packaged 14.2.2)")
+from PySide6.QtCore import QtMsgType  # noqa: E402
+
+from ytmusic_gui import app as gui_app  # noqa: E402
+
+heard = io.StringIO()
+with contextlib.redirect_stderr(heard):
+    gui_app._qt_message(QtMsgType.QtWarningMsg, None, "qt.qpa.wayland: a note")       # type: ignore[arg-type]
+    gui_app._qt_message(QtMsgType.QtInfoMsg, None, "an info line")                    # type: ignore[arg-type]
+check("Qt's warnings and notes do not reach the terminal", heard.getvalue() == "", heard.getvalue())
+with contextlib.redirect_stderr(heard):
+    os.environ["YTMUSIC_TRACE"] = "1"
+    gui_app._qt_message(QtMsgType.QtWarningMsg, None, "traced note")                  # type: ignore[arg-type]
+    os.environ.pop("YTMUSIC_TRACE")
+    gui_app._qt_message(QtMsgType.QtCriticalMsg, None, "a real problem")              # type: ignore[arg-type]
+said = heard.getvalue()
+check("... they show with YTMUSIC_TRACE=1, and Qt's errors always print",
+      "[trace] Qt: traced note" in said and "Qt error: a real problem" in said, said)
+
+print("16. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))
 t.start()
