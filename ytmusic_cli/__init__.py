@@ -1,15 +1,15 @@
 """
-14.2.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.2.2 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.2.1.py <command> ...      (same commands as 12.2.1)
-    python 14.2.1.py gui                (the window; needs PySide6)
-    14.2.1.py is only the starting point; all code is in this folder,
+    python 14.2.2.py <command> ...      (same commands as 12.2.1)
+    python 14.2.2.py gui                (the window; needs PySide6)
+    14.2.2.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.2.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.2.2)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -363,7 +363,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.2.1.py queue play
+        YTMUSIC_TRACE=1 python 14.2.2.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -664,6 +664,35 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.2.2 (over 14.2.1) — clearer code; everything works as before
+    - CHG  The four largest functions are split into named steps, so each
+           can be read on its own: cli.main (its 5 steps: _internal_mode,
+           _announce_command, _prepare_run, _run_command, error handling),
+           _cmd_queue (one function per subcommand), _download_track (4
+           steps: _settle_existing_track, _download_to_staging,
+           _move_into_library, _check_tags_with_acoustid) and
+           YouTubeMusic.resolve_album_report (3 steps:
+           _album_report_from_page, _read_album_playlist, _fill_strictly).
+           Cyclomatic complexity 88 / 44 / 52 / 56 -> at most 17 per function.
+    - TEST Every command prints and does exactly what it did: old and new
+           code were run side by side over 3,150 command lines and
+           situations, 15,360 download cases and 30,000 album pages, with
+           identical results, calls and printed text.
+    - DOC  About 90 "Called by" notes that named the wrong caller are
+           corrected (checked by syntax tree), and the module guide names
+           the new functions. With YTMUSIC_TRACE=1, a download's trace
+           lines name the step they come from.
+    - SEC  On a Mac, the check of who is on the other end of mpv's and the
+           downloader's socket now asks macOS (LOCAL_PEERCRED,
+           macos.peer_uid) in "shadow" mode: another account gives a
+           warning, not yet a refusal. tests/test_14_macos.py section 9
+           confirms on a real Mac that macOS's answer is read correctly;
+           after that, the check will refuse, as on Linux (stage 3).
+    - FIX  `help mac` named an old stress test (stress_14_1_3.py).
+    - CHG  14.2.1.py is now 14.2.2.py; tests/stress_14_2_1.py and
+           tests/test_14_2_1.py are now tests/stress_14_2_2.py and
+           tests/test_14_2_2.py.
 
 CHANGES IN 14.2.1 (over 14.2.0) — audit fixes; offline YouTube tests
     - FIX  A damaged or unexpected answer from YouTube Music (a list where a
@@ -1442,4 +1471,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.2.1"
+__version__ = "14.2.2"

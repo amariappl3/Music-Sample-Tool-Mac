@@ -1,6 +1,6 @@
 # Settings for the code checkers the stress test runs (section A).
 # Install them, if you like, with:  pip install ruff mypy
-# (stress_14_2_1.py skips a checker that is not installed).
+# (stress_14_2_2.py skips a checker that is not installed).
 
 [tool.ruff]
 line-length = 120
@@ -14,6 +14,6 @@ select = ["E9", "F"]
 [tool.mypy]
 # Checks that every call passes the right kinds of values. Libraries without
 # type information (yt-dlp, ytmusicapi) are not checked themselves.
-files = ["ytmusic_cli", "ytmusic_gui", "14.2.1.py", "tools"]
+files = ["ytmusic_cli", "ytmusic_gui", "14.2.2.py", "tools"]
 ignore_missing_imports = true
 follow_imports = "silent"

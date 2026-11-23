@@ -1,6 +1,6 @@
 """ytmusic_cli/cli.py: the command line: argparse setup and main().
 
-main() is what 14.2.1.py calls. It parses the arguments, applies the
+main() is what 14.2.2.py calls. It parses the arguments, applies the
 login choice, runs the command from commands_*.py (or cookies_command.py for
 `cookies`), and prints errors cleanly.
 
@@ -594,7 +594,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 14.2.1.py, and this file when run as a program (the last line).
+    Called by: 14.2.2.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     # 1. Internal helper modes (started by this program, not by users).
@@ -780,7 +780,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 14.2.1.py.", file=sys.stderr)
+              "Keep it next to 14.2.2.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 
