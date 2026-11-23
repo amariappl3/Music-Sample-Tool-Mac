@@ -282,8 +282,12 @@ def _tracker() -> Any:
 __version__ = "14.3.0"
 
 # PROG is how the help text spells the command, e.g. "python 14.3.0.py".
+# The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the
+# command you actually type there; any other value is ignored, because PROG is
+# printed in hints people copy and run.
 BASE_URL = "https://music.youtube.com"
-PROG = f"python {Path(sys.argv[0]).name or 'ytmusic_cli.py'}"
+PROG = ("./ytmusic" if os.environ.get("YTMUSIC_PROG") == "./ytmusic"
+        else f"python {Path(sys.argv[0]).name or 'ytmusic_cli.py'}")
 
 # The words each option accepts. The *_arg functions in section 13 check
 # user input against these.
