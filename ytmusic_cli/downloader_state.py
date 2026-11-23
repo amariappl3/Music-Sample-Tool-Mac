@@ -83,7 +83,7 @@ def _show_notice_banners() -> None:
     "questions" (a download question is waiting) stays on until every
     question is answered. "albumfill" (an album needs --album-fill) is shown
     ONCE and then cleared.
-    Called by: main(), for every command except help and `download --status`.
+    Called by: _announce_command(), for every command except help and `download --status`.
     """
     for kind, (_name, text) in _NOTICES.items():
         if not _notice_active(kind):

@@ -37,7 +37,7 @@ class SearchResult:
     def __str__(self) -> str:
         """The one-line text shown by `search`, e.g. "[song] Artist - Title  URL".
 
-        Called by: print() and f-strings, e.g. the search command in cli.main().
+        Called by: print() and f-strings, e.g. the search command (cli._cmd_search).
         """
         who = ", ".join(_safe_metadata_value(a) for a in self.artists if a)
         label = f"{who} - {_safe_metadata_value(self.title)}" if who else _safe_metadata_value(self.title)
@@ -47,7 +47,7 @@ class SearchResult:
     def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
         """Turn the result into a plain dict (for JSON and for the cache file).
 
-        Called by: LastSearchCache.save(), main().
+        Called by: LastSearchCache.save(), _cmd_search(), _cmd_play().
         """
         d = asdict(self)
         if not include_raw:

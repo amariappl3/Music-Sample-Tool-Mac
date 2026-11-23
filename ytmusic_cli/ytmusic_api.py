@@ -210,7 +210,7 @@ class YouTubeMusic:
             use_tracker    False for --no-tracker
             library_root   the --outdir value
 
-        Called by: main(), _queue_cmd_add(), _cmd_download(), _album_report() (the
+        Called by: _run_command(), _queue_cmd_add(), _cmd_download(), _album_report() (the
         signed-in lookup), services.make_client().
         """
         if not isinstance(language, str) or not language.strip():
@@ -273,7 +273,7 @@ class YouTubeMusic:
     def library_lookup(self, video_id_or_url: str) -> Optional[Path]:
         """The downloaded file for an ID or link, or None.
 
-        Called by: main().
+        Called by: playable_target().
         """
         try:
             vid = extract_id(video_id_or_url)
@@ -478,7 +478,7 @@ class YouTubeMusic:
         Without any of these, the saved list is reused only when the query and
         kind are the same. A stale or missing cache falls back to a live search.
 
-        Called by: _cmd_download(), _resolve_queue_target(), main().
+        Called by: _cmd_download(), _resolve_queue_target(), _cmd_play().
         """
         if use_last and refresh:
             raise YTMusicWrapperError("--use-last and --refresh are mutually exclusive.")
@@ -530,7 +530,7 @@ class YouTubeMusic:
     def suggestions(self, query: str) -> list[str]:
         """Autocomplete suggestions for a partly typed query.
 
-        Called by: main().
+        Called by: _run_youtube_command().
         """
         q = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
         if not q:
@@ -567,7 +567,7 @@ class YouTubeMusic:
         """Fetch a song's details; adds "url" and, if downloaded, "local_path".
 
         Called by: YouTubeMusic.resolve_song_entry(), _cmd_download(),
-        main().
+        _run_youtube_command().
         """
         vid = extract_id(video_id_or_url)
         data = self._call(self._yt.get_song, "videos.list", vid)
@@ -586,7 +586,7 @@ class YouTubeMusic:
         An OLAK5uy... playlist-style ID is first converted to a browse ID.
 
         Called by: YouTubeMusic.fill_from_other_versions(),
-        YouTubeMusic.resolve_album_report(), main().
+        YouTubeMusic.resolve_album_report(), _run_youtube_command().
         """
         bid = extract_id(browse_id_or_url)
         converter = getattr(self._yt, "get_album_browse_id", None)
@@ -610,7 +610,7 @@ class YouTubeMusic:
     def get_artist(self, channel_id_or_url: str) -> dict[str, Any]:
         """Fetch an artist page.
 
-        Called by: main().
+        Called by: _run_youtube_command().
         """
         cid = extract_id(channel_id_or_url)
         data = self._call(self._yt.get_artist, "channels.list", cid)
@@ -624,7 +624,7 @@ class YouTubeMusic:
         """Fetch a playlist and up to `limit` of its tracks.
 
         Called by: YouTubeMusic._fetch_album_playlist(),
-        YouTubeMusic.resolve_playlist(), main().
+        YouTubeMusic.resolve_playlist(), _run_youtube_command().
         """
         if not isinstance(limit, int) or limit < 1:
             raise YTMusicWrapperError("Playlist limit must be a positive integer.")
@@ -646,7 +646,7 @@ class YouTubeMusic:
     def get_related_tracks(self, video_id_or_url: str, limit: int = 25) -> list[dict]:
         """Fetch the "up next" tracks for a song.
 
-        Called by: main().
+        Called by: _run_youtube_command().
         """
         if not isinstance(limit, int) or limit < 1:
             raise YTMusicWrapperError("Related tracks limit must be a positive integer.")
@@ -666,7 +666,7 @@ class YouTubeMusic:
     def get_lyrics(self, video_id_or_url: str) -> Optional[str]:
         """Fetch a song's lyrics as text, or None if there are none.
 
-        Called by: main().
+        Called by: _run_youtube_command().
         """
         vid = extract_id(video_id_or_url)
         watch = self._call(self._yt.get_watch_playlist, "videos.list", videoId=vid)
@@ -687,7 +687,7 @@ class YouTubeMusic:
     def get_charts(self, country: str = "US") -> dict[str, Any]:
         """Fetch the charts for a two-letter country code (ZZ = worldwide).
 
-        Called by: main().
+        Called by: _run_youtube_command().
         """
         code = _strip_control(country or "").strip().upper()
         if code in {"GLOBAL", "WORLD", "WORLDWIDE"}:

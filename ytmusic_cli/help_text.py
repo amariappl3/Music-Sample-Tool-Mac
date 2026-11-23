@@ -1108,5 +1108,5 @@ def _help_text(topic: Optional[str] = None) -> str:
 
 
 def _print_help(topic: Optional[str] = None) -> None:
-    """Print one help topic (default: overview). Called by: main()."""
+    """Print one help topic (default: overview). Called by: _run_command()."""
     print(_help_text(topic))

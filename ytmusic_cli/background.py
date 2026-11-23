@@ -989,7 +989,7 @@ def _downloader_main() -> int:
     Output goes nowhere. With YTMUSIC_TRACE=1 the trace goes to
     <runtime>/ytmusic-cli/downloader.trace (private, emptied at each start).
     Exits quietly when another session is already running.
-    Called by: main() for the internal `_downloader` command. That command
+    Called by: _internal_mode() for the internal `_downloader` command. That command
     is started as a separate process by _dl_start_session; you never run it yourself.
     """
     try:

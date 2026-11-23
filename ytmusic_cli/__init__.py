@@ -122,13 +122,14 @@ HOW TO READ THIS FILE
 
 WHERE EACH COMMAND IS HANDLED
     Every run starts in main() (section 15). main() parses the command
-    line with _build_parser() (section 13), then hands over like this:
+    line with _build_parser() (section 13), prepares the run
+    (_prepare_run), then _run_command() hands over like this:
 
     command              handler            what the handler uses
     -------------------  -----------------  ---------------------------------
-    help                 main()             _print_help() -> HELP_TOPICS
-    search               main()             YouTubeMusic.search()
-    play                 main()             YouTubeMusic.search_or_reuse(),
+    help                 _run_command()     _print_help() -> HELP_TOPICS
+    search               _cmd_search()      YouTubeMusic.search()
+    play                 _cmd_play()        YouTubeMusic.search_or_reuse(),
                                             MpvSession.refresh(),
                                             MpvSession.append_and_verify();
                                             with --no-keep-alive: play_with_mpv()
@@ -155,13 +156,13 @@ WHERE EACH COMMAND IS HANDLED
     download --status    _cmd_download_status()  _dl_request(), _load_reports(),
                                             _ask_waiting_questions()
     download --stop      _cmd_download_stop()    _dl_request()
-    _downloader (internal)  main()          _downloader_main(); started by
+    _downloader (internal)  _internal_mode()  _downloader_main(); started by
                                             _dl_start_session(), never by you
-    song album artist    main()             YouTubeMusic.get_song() ... (one
-    playlist related                        get_* method per command)
-    lyrics               main()             YouTubeMusic.get_lyrics()
-    suggest              main()             YouTubeMusic.suggestions()
-    charts               main()             YouTubeMusic.get_charts()
+    song album artist    _run_youtube_command()  YouTubeMusic.get_song() ...
+    playlist related                        (one get_* method per command)
+    lyrics               _run_youtube_command()  YouTubeMusic.get_lyrics()
+    suggest              _run_youtube_command()  YouTubeMusic.suggestions()
+    charts               _run_youtube_command()  YouTubeMusic.get_charts()
     cookies [ACTION]     _cmd_cookies()     _cookies_status() / _cookies_import() /
                                             _cookies_use() / _cookies_choose() /
                                             _cookies_folder() / _cookies_remove()
@@ -171,7 +172,7 @@ WHERE EACH COMMAND IS HANDLED
     cookies logout       _cmd_cookies()     _cookies_logout() -> _delete_keyring_login()
                                             or _clear_all_logins()
     cookies auth         _cmd_cookies()     _cookies_auth() -> _store_auth_file()
-    (start of download)  main()             _prepare_login() -> _resolve_login()
+    (start of download)  _run_command()     _prepare_login() -> _resolve_login()
                                             (--cookies / "use once"; nothing is asked)
     (play, queue play|sync, the window)
                          play_target() /    _stream_login() (a new mpv that
@@ -189,7 +190,7 @@ WHERE EACH COMMAND IS HANDLED
                          _download_one()    _ask_cookie_fallback(), _fallback_login();
                          _ask_waiting_      background: the "login" answer carries
                          questions()        the opened saved login
-    _prefetch (internal) main()             _prefetch_loop(); started by
+    _prefetch (internal) _internal_mode()   _prefetch_loop(); started by
                                             _spawn_prefetcher(), never by you
 
 WHERE EACH OPTION IS USED
@@ -209,7 +210,7 @@ WHERE EACH OPTION IS USED
     --kind KIND                _kind_arg (search, play)  YouTubeMusic.search();
                                _queue_kind_arg           _resolve_queue_target();
                                _download_kind_arg        _cmd_download()
-    --index N                  _index_arg                picks results[N-1] in main()
+    --index N                  _index_arg                picks results[N-1] in _cmd_play()
                                                          (play), _resolve_queue_target(),
                                                          _cmd_download()
     --limit N                  _limit_arg                search(), resolve_playlist()
@@ -218,18 +219,20 @@ WHERE EACH OPTION IS USED
     --video                    play, queue play          _mpv_common_args() (leaves
                                                          out --no-video)
                                download                  _run_ytdlp() (keep_video)
-    --skip-current             play                      main(), play branch
-    --pause-at-start           play                      main(), play branch
-    --keep-alive (default)     _add_keepalive_opts       main(): play_with_mpv();
-    --no-keep-alive                                      _queue_cmd_play(): foreground mpv
+    --skip-current             play                      play_target(); _report_kept_alive_play()
+    --pause-at-start           play                      play_target(); _report_kept_alive_play()
+    --keep-alive (default)     _add_keepalive_opts       _cmd_play(): play_target();
+    --no-keep-alive                                      _cmd_play(): play_private();
+                                                         _queue_cmd_play(): foreground mpv
                                                          + _block_until_idle()
-    --cookies SOURCE           _add_mpv_cookie_opt       main() copies it into
-    --cookies-from-browser     (play, queue play)        MPV_YTDL_COOKIES, read by
-                                                         _mpv_cookie_entry()
+    --cookies SOURCE           _add_mpv_cookie_opt       _prepare_login() keeps it; a new
+    --cookies-from-browser     (play, queue play)        mpv that streams gets it as
+                                                         MPV_YTDL_COOKIES (_mpv_login_env),
+                                                         read by _mpv_cookie_entry()
     --cookies SOURCE           _build_parser             _build_tasks() ->
     --cookies-from-browser     (download)                _download_to_staging() -> _run_ytdlp()
                                                          via _cookie_copy()
-    cookies status|import|...  main() -> _cmd_cookies()  _cookies_status() and the
+    cookies status|import|...  _cmd_cookies()            _cookies_status() and the
                                                          other _cookies_* actions
     --name --force --for       cookies import            _cookies_import()
     --for                      cookies use | choose      _cookies_use(), _cookies_choose()
@@ -413,7 +416,7 @@ MESSAGE INDEX (what printed a line you saw)
     Warning: YTMUSIC_ALBUM_FILL=... _album_fill_mode()
     Warning: mpv did not answer     _print_clear_result() (queue clear)
     Note: --cookies applies when mpv starts
-                                    main(), play branch
+                                    play_kept_alive()
     Note: the previous mpv session was gone
                                     play_kept_alive() (play), queue_start() (queue play)
     Note: no fresh cached search    YouTubeMusic.search_or_reuse()

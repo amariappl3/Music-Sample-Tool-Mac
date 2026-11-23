@@ -19,7 +19,7 @@ import re
 import signal
 import sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _MAX_INDEX, _MAX_LIMIT,
@@ -40,6 +40,9 @@ from .signin import _prepare_login
 # The modules that do the work of one command (downloading, playback, the
 # YouTube Music client, ...) are imported inside main(), in the branch of the
 # command that needs them, so a command only loads its own code (13.0.0).
+if TYPE_CHECKING:                       # for the type hints only: no import at run time
+    from .commands_player import PlayOutcome
+    from .ytmusic_api import YouTubeMusic
 
 
 # ============================================================================
@@ -278,7 +281,9 @@ def _add_search_reuse_opts(sp: argparse.ArgumentParser, *,
 def _add_mpv_cookie_opt(sp: argparse.ArgumentParser) -> None:
     """Add --cookies and --cookies-from-browser for commands that start mpv.
 
-    Both land in args.mpv_cookies; main() copies it to MPV_YTDL_COOKIES.
+    Both land in args.mpv_cookies. _prepare_login() keeps the choice
+    (args.mpv_explicit); it reaches mpv as MPV_YTDL_COOKIES only when a new
+    mpv streams (commands_player._mpv_login_env).
     Called by: _build_parser() for play, queue play and queue sync.
     """
     sp.add_argument("--cookies", type=_cookie_source_arg, default=None,
@@ -577,32 +582,94 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[list[str]] = None) -> int:
     """Program entry point. Returns the exit code (0 = success).
 
-    Order of work:
-      1. `_prefetch <socket>` is the internal look-ahead helper, and
-         `_downloader` is the background downloader (section 8b).
-      2. Parse the command line (_build_parser).
-      3. Check --auth, apply the security settings, clean up stray mpv
-         processes, forget a dead queue session.
-      4. Run the command (see the table at the top of this file).
-      5. Turn any error into a short message, unless YTMUSIC_DEBUG is set.
+    Order of work (each step is one function below):
+      1. _internal_mode(): `_prefetch <socket>` is the internal look-ahead
+         helper, and `_downloader` the background downloader (section 8b).
+      2. Parse the command line (_build_parser), then _announce_command():
+         the trace line, the waiting-question banners, UTF-8 output.
+      3. Check --auth, then _prepare_run(): the security settings, stray mpv
+         processes, the yt-dlp checks, a dead queue session.
+      4. _run_command() runs the command (see the table at the top of the file).
+      5. Turn any error into a short message, unless YTMUSIC_DEBUG is set
+         (then the full traceback). Ctrl-C exits with 130; output piped into
+         a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: the `if __name__ == "__main__":` line at the end of the file.
+    Called by: 14.2.1.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
-    # 1. Internal helper mode (started by _spawn_prefetcher, not by users).
+    # 1. Internal helper modes (started by this program, not by users).
+    internal = _internal_mode(raw_args)
+    if internal is not None:
+        return internal
+    # 2. Parse the command line. `args` now holds every option as an attribute.
+    # getattr(args, "x", default) is used because not every command defines
+    # every option.
+    args = _build_parser().parse_args(argv)
+    _announce_command(args)
+    debug = bool(os.environ.get("YTMUSIC_DEBUG"))
+    use_json = getattr(args, "json", False)
+    auth_path = getattr(args, "auth", None)
+    # 3. Preparation that every real command needs.
+    if auth_path and args.command not in (None, "help"):
+        try:
+            auth_path = sanitize_and_validate_auth_path(auth_path)
+        except YTMusicWrapperError as exc:
+            print(f"Error: {_safe_terminal_text(exc)}", file=sys.stderr)
+            return 1
+    _prepare_run(args, debug)
+    # 4. Run the command; 5. errors. Expected problems print one line;
+    # YTMUSIC_DEBUG=1 shows the full traceback instead.
+    try:
+        return _run_command(args, use_json, auth_path)
+    except YTMusicWrapperError as exc:
+        if debug:
+            raise
+        print(f"Error: {_safe_terminal_text(_clamp_text(str(exc), 500))}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
+    except BrokenPipeError:
+        return _quiet_closed_pipe()
+    except Exception as exc:
+        if debug:
+            raise
+        print(f"Unexpected error ({type(exc).__name__}): "
+              f"{_clamp_text(str(exc), 500)}\n"
+              "Set YTMUSIC_DEBUG=1 to see technical details.", file=sys.stderr)
+        return 1
+
+
+def _internal_mode(raw_args: list[str]) -> Optional[int]:
+    """Run an internal helper mode and return its exit code; None for a normal command.
+
+    `_prefetch <socket>` (started by _spawn_prefetcher) and `_downloader`
+    (started by _spawn_downloader) are this program starting itself in
+    another role; users never type them.
+    Called by: main().
+    """
     if len(raw_args) == 2 and raw_args[0] == "_prefetch":
         from .playback import _prefetch_loop
         return _prefetch_loop(Path(raw_args[1]))
     if raw_args == ["_downloader"]:
         from .background import _downloader_main
         return _downloader_main()
-    # 2. Parse the command line. `args` now holds every option as an attribute.
-    args = _build_parser().parse_args(argv)
+    return None
+
+
+def _announce_command(args: argparse.Namespace) -> None:
+    """Before a command runs: its trace line, the banners, and UTF-8 output.
+
+    The banners say that a download question is waiting, or that an album
+    needs --album-fill (stderr), on every command but help and
+    `download --status` / `--stop`. Output is switched to UTF-8 (characters
+    the terminal cannot show become "?"); if that fails, the terminal's own
+    encoding stays and a trace line says so.
+    Called by: main().
+    """
     _trace("main", "command: " + (" ".join(str(part) for part in (
         args.command, getattr(args, "queue_cmd", None), getattr(args, "cookies_cmd", None))
         if part) or "(none: overview help)"))
-    # A download question is waiting, or an album needs --album-fill: say so
-    # (stderr), on every command but help and `download --status`.
     if args.command not in (None, "help") and not (
             args.command == "download"
             and (getattr(args, "status", False) or getattr(args, "stop", False))):
@@ -614,270 +681,333 @@ def main(argv: Optional[list[str]] = None) -> int:
                 reconfigure(encoding="utf-8", errors="replace")
             except Exception as exc:  # noqa: BLE001 - output then keeps the terminal's own encoding; traced, not hidden
                 _trace("main", f"switching output to UTF-8 failed: {type(exc).__name__}")
-    # getattr(args, "x", default) is used because not every command defines
-    # every option.
-    debug = bool(os.environ.get("YTMUSIC_DEBUG"))
-    use_json = getattr(args, "json", False)
-    auth_path = getattr(args, "auth", None)
-    use_tracker = not getattr(args, "no_tracker", False)
-    outdir_arg = getattr(args, "outdir", _DEFAULT_LIBRARY)
-    # 3. Preparation that every real command needs.
-    if auth_path and args.command not in (None, "help"):
-        try:
-            auth_path = sanitize_and_validate_auth_path(auth_path)
-        # 5. Errors. Expected problems print one line. YTMUSIC_DEBUG=1 shows the
-        # full traceback instead.
-        except YTMusicWrapperError as exc:
-            print(f"Error: {_safe_terminal_text(exc)}", file=sys.stderr)
-            return 1
-    if args.command not in (None, "help"):
-        atexit.register(_reap_orphan_mpv)
 
-    def _on_sigterm(signum: int, _frame: Any) -> None:
-        """Turn a polite kill signal into a normal exit so cleanup still runs."""
-        raise SystemExit(128 + signum)
 
-    with contextlib.suppress(ValueError, OSError):
-        signal.signal(signal.SIGTERM, _on_sigterm)
+def _on_sigterm(signum: int, _frame: Any) -> None:
+    """Turn a polite kill signal into a normal exit so cleanup still runs. Set by: _prepare_run()."""
+    raise SystemExit(128 + signum)
 
-    if args.command not in (None, "help"):
-        _validate_mpv_ytdl_options()
-        _ytdlp_isolated()
 
-    needs_ytdlp_check = (
+def _needs_ytdlp_check(args: argparse.Namespace) -> bool:
+    """True for the commands that run yt-dlp: download (not --status/--stop), play, queue play|sync.
+
+    Called by: _prepare_run().
+    """
+    return (
         (args.command == "download"
          and not (getattr(args, "status", False) or getattr(args, "stop", False)))
         or args.command == "play"
         or (args.command == "queue" and getattr(args, "queue_cmd", None) in ("play", "sync"))
     )
-    if needs_ytdlp_check:
+
+
+def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
+    """Step 3: the preparation every real command needs (help needs none).
+
+    Clean-up of lost mpv players at exit (atexit) and now; SIGTERM ends the
+    program normally, so clean-up still runs; MPV_YTDL_OPTIONS and yt-dlp's
+    isolation are checked; commands that run yt-dlp check its version; a
+    queue session whose mpv is gone is forgotten (reconcile_on_startup; a
+    failure there only shows with YTMUSIC_DEBUG, as it never stops a command).
+    Called by: main().
+    """
+    real_command = args.command not in (None, "help")
+    if real_command:
+        atexit.register(_reap_orphan_mpv)
+    with contextlib.suppress(ValueError, OSError):
+        signal.signal(signal.SIGTERM, _on_sigterm)
+    if real_command:
+        _validate_mpv_ytdl_options()
+        _ytdlp_isolated()
+    if _needs_ytdlp_check(args):
         from .download import _check_ytdlp_version
         _check_ytdlp_version()
-
-    if args.command not in (None, "help"):
+    if real_command:
         _reap_orphan_mpv()
+        outdir_arg = getattr(args, "outdir", _DEFAULT_LIBRARY)
         try:
             PersistentQueue(library_root_from_arg(outdir_arg)).reconcile_on_startup()
         except Exception as exc:
             if debug:
                 print(f"[debug] queue reconciliation skipped: {exc!r}", file=sys.stderr)
 
-    try:
-        # 4. Run the command. skip, pause, queue and download have their own
-        # functions; the rest are short enough to live below.
-        if args.command in (None, "help"):
-            _print_help(getattr(args, "topic", None))
-            return 0
-        # The window. It chooses logins itself (services.play_result and
-        # services.start_queue, through the same functions as play) and asks
-        # its questions in dialogs, so it skips _prepare_login below. It is
-        # the one place this package imports the window's package, and only
-        # here, so commands that never open a window never load PySide6.
-        if args.command == "gui":
-            try:
-                from ytmusic_gui.launch import run as run_window
-            except ImportError as exc:
-                if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
-                    raise
-                print("Error: the window's code folder (ytmusic_gui) is missing. "
-                      "Keep it next to 14.2.1.py.", file=sys.stderr)
-                return 1
-            return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
-        # Logins, anonymous first: `download` opens --cookies or a "use once"
-        # sign-in here; play and queue play|sync only note your choices, and
-        # open a login later, only for a new mpv that streams. Your saved
-        # login is offered only after YouTube asks for a sign-in.
-        _prepare_login(args, use_json)
-        if args.command == "skip":
-            from .commands_player import _cmd_skip
-            return _cmd_skip(args, use_json)
-        if args.command == "pause":
-            from .commands_player import _cmd_pause
-            return _cmd_pause(args, use_json)
-        if args.command == "queue":
-            from .commands_queue import _cmd_queue
-            return _cmd_queue(args, use_json)
-        if args.command == "download":
-            from .commands_download import _cmd_download
-            return _cmd_download(args, use_json)
-        if args.command == "cookies":
-            from .cookies_command import _cmd_cookies
-            return _cmd_cookies(args, use_json)
-        # Every command below talks to YouTube Music.
-        from .commands_player import _print_json, _print_partial_matches
-        from .ytmusic_api import YouTubeMusic
-        yt = YouTubeMusic(auth=auth_path, use_tracker=use_tracker,
-                          library_root=outdir_arg)
-        if args.command == "search":
-            results = yt.search(" ".join(args.query), kind=args.kind,
-                                limit=args.limit)
-            if not results:
-                if not _looks_like_id_or_url(" ".join(args.query)):
-                    _print_partial_matches(yt, " ".join(args.query), args.kind)
-                else:
-                    print("No results.", file=sys.stderr)
-                return 1
-            if use_json:
-                _print_json([r.to_dict() for r in results])
-            else:
-                for i, r in enumerate(results, 1):
-                    print(f"{i:>2}. {r}")
-        # ---- play ----------------------------------------------------------
-        # a. find the track (search, or reuse the saved search)
-        # b. choose the local file if downloaded, else the stream link
-        # c. keep-alive: add it to the shared mpv and check it
-        #    --no-keep-alive: play it in a private mpv and wait
-        elif args.command == "play":
-            from .commands_player import play_private, play_target, playable_target
-            from .playback import _playback_failed_hint
-            query_str = " ".join(args.query)
-            use_last = bool(getattr(args, "use_last", False))
-            refresh = bool(getattr(args, "refresh", False))
-            from_cache = bool(getattr(args, "from_cache", False))
-            if not query_str and not use_last and not from_cache:
-                print(
-                    "Error: play needs a query, --use-last, or --from-cache.\n"
-                    f"Hint: to resume the persistent queue, run: {PROG} queue play",
-                    file=sys.stderr,
-                )
-                return 1
-            results = yt.search_or_reuse(
-                query_str, args.kind, max(args.index, 10),
-                use_last=use_last, refresh=refresh, from_cache=from_cache,
-                persist=False,
-            )
-            if not results:
-                if not use_last and not _looks_like_id_or_url(query_str):
-                    _print_partial_matches(yt, query_str, args.kind)
-                else:
-                    print("No results to play.", file=sys.stderr)
-                return 1
-            if args.index > len(results):
-                raise YTMusicWrapperError(
-                    f"Only {len(results)} result(s); --index {args.index} is out of range."
-                )
-            chosen = results[args.index - 1]
-            if chosen.type in ("album", "artist"):
-                raise YTMusicWrapperError(
-                    f"Result #{args.index} is an {chosen.type}, which mpv cannot "
-                    f"stream directly. Use `{PROG} queue add <link> --kind album` "
-                    f"then `{PROG} queue play`, or pick a song."
-                )
-            target, local = playable_target(yt, chosen, f"Result #{args.index}")
-            where = f"local file: {local}" if local is not None else "stream"
 
-            if use_json:
-                _print_json({
-                    "playing": chosen.to_dict(),
-                    "source": "local" if local else "remote",
-                    "target": target,
-                    "keep_alive": bool(args.keep_alive),
-                    "paused": bool(args.pause_at_start),
-                })
-            else:
-                try:
-                    print(f"\u25b6  {chosen}  [{where}]")
-                except UnicodeEncodeError:
-                    print(f">  {chosen}  [{where}]")
+def _run_command(args: argparse.Namespace, use_json: bool, auth_path: Optional[str]) -> int:
+    """Step 4: run the command and return its exit code. Errors are left to main().
 
-            # The login (if any) is chosen inside: only a NEW mpv that will
-            # stream gets one, and your saved login only after a sign-in error.
-            explicit = getattr(args, "mpv_explicit", None)
-            may_offer = bool(getattr(args, "may_offer", False))
-            if args.keep_alive:
-                outcome = play_target(
-                    target, video=args.video, skip_current=args.skip_current,
-                    pause_at_start=args.pause_at_start,
-                    explicit=explicit, may_offer=may_offer,
-                    cookies_given=bool(getattr(args, "mpv_cookies", None)),
-                )
-                if outcome.login_retry and not use_json:
-                    print("The player was restarted with your saved login; it keeps "
-                          f"that login until it closes (`{PROG} skip --quit`).",
-                          file=sys.stderr)
-                if outcome.outcome == "queued" and not args.skip_current and not use_json:
-                    print("Another track is playing, so this one is queued "
-                          f"after it. Run `{PROG} skip` to jump ahead.")
-                if outcome.paused and not use_json:
-                    print(f"Started paused. Resume with `{PROG} pause --off`.")
-                if args.skip_current and not use_json:
-                    if outcome.skipped is True:
-                        print("Skipped the track that was playing.")
-                    elif outcome.skipped is False:
-                        print("Nothing to skip to (already at last).")
-                    else:
-                        print("--skip-current had nothing to skip: nothing "
-                              "was playing when the command started. "
-                              "(The new track is now playing.)",
-                              file=sys.stderr)
-                if not outcome.playing and not use_json:
-                    print("Queued the track, but mpv is not playing.",
-                          file=sys.stderr)
-                    _playback_failed_hint(PROG, outcome.stderr_tail,
-                                          outcome.mpv_state, outcome.probe_msg)
-            else:
-                if args.skip_current or args.pause_at_start:
-                    print("Note: --skip-current and --pause-at-start only "
-                          "apply to kept-alive sessions; ignored because "
-                          "--no-keep-alive was passed.", file=sys.stderr)
-                play_private(target, video=args.video, explicit=explicit,
-                             may_offer=may_offer)
-        elif args.command == "suggest":
-            out = yt.suggestions(" ".join(args.query))
-            if use_json:
-                _print_json(out)
-            else:
-                print("\n".join(out) if out else "No suggestions.")
-        elif args.command == "lyrics":
-            text = yt.get_lyrics(args.id)
-            if use_json:
-                _print_json({"lyrics": text})
-            else:
-                print(text if text else "No lyrics available for this track.")
-        elif args.command == "charts":
-            _print_json(yt.get_charts(args.country))
-        else:
-            # The simple lookup commands share one pattern: pick the matching
-            # get_* method from this table, call it, print the result as JSON.
-            getter = {
-                "song": lambda: yt.get_song(args.id),
-                "album": lambda: yt.get_album(args.id),
-                "artist": lambda: yt.get_artist(args.id),
-                "playlist": lambda: yt.get_playlist(args.id, limit=args.limit),
-                "related": lambda: yt.get_related_tracks(args.id, limit=args.limit),
-            }[args.command]
-            _print_json(getter())
-    except YTMusicWrapperError as exc:
-        if debug:
-            raise
-        print(f"Error: {_safe_terminal_text(_clamp_text(str(exc), 500))}", file=sys.stderr)
-        return 1
-    except KeyboardInterrupt:
-        print("\nCancelled.", file=sys.stderr)
-        return 130
-    # Output was piped into a program that stopped reading (e.g. `| head`).
-    # Not an error: point stdout at nothing so Python exits quietly.
-    except BrokenPipeError:
-        try:
-            sys.stdout.flush()
-        except Exception as exc:  # noqa: BLE001 - the reader of the output went away; traced, not hidden
-            _trace("main", f"flushing output failed: {type(exc).__name__}")
-        try:
-            devnull_fd = os.open(os.devnull, os.O_WRONLY)
-            try:
-                os.dup2(devnull_fd, sys.stdout.fileno())
-            finally:
-                os.close(devnull_fd)
-        except Exception as exc:  # noqa: BLE001 - the reader of the output went away; traced, not hidden
-            _trace("main", f"redirecting output to /dev/null failed: {type(exc).__name__}")
+    help prints; the window (gui) chooses its logins itself; every other
+    command first gets its login prepared (_prepare_login). skip, pause,
+    queue, download and cookies live in their own modules
+    (_run_module_command); the rest talk to YouTube Music
+    (_run_youtube_command).
+    Called by: main().
+    """
+    if args.command in (None, "help"):
+        _print_help(getattr(args, "topic", None))
         return 0
-    except Exception as exc:
-        if debug:
+    outdir_arg = getattr(args, "outdir", _DEFAULT_LIBRARY)
+    use_tracker = not getattr(args, "no_tracker", False)
+    if args.command == "gui":
+        return _open_window(outdir_arg, auth_path, use_tracker)
+    # Logins, anonymous first: `download` opens --cookies or a "use once"
+    # sign-in here; play and queue play|sync only note your choices, and
+    # open a login later, only for a new mpv that streams. Your saved
+    # login is offered only after YouTube asks for a sign-in.
+    _prepare_login(args, use_json)
+    code = _run_module_command(args, use_json)
+    if code is not None:
+        return code
+    # Every command below talks to YouTube Music.
+    from .ytmusic_api import YouTubeMusic
+    yt = YouTubeMusic(auth=auth_path, use_tracker=use_tracker, library_root=outdir_arg)
+    return _run_youtube_command(yt, args, use_json)
+
+
+def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -> int:
+    """`gui`: open the window and return its exit code.
+
+    The window chooses logins itself (services.play_result and
+    services.start_queue, through the same functions as play) and asks its
+    questions in dialogs, so it skips _prepare_login. This is the one place
+    this package imports the window's package, and only here, so commands
+    that never open a window never load PySide6. A missing ytmusic_gui
+    folder gives a clear error; any other import problem is raised.
+    Called by: _run_command().
+    """
+    try:
+        from ytmusic_gui.launch import run as run_window
+    except ImportError as exc:
+        if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
-        print(f"Unexpected error ({type(exc).__name__}): "
-              f"{_clamp_text(str(exc), 500)}\n"
-              "Set YTMUSIC_DEBUG=1 to see technical details.", file=sys.stderr)
+        print("Error: the window's code folder (ytmusic_gui) is missing. "
+              "Keep it next to 14.2.1.py.", file=sys.stderr)
         return 1
+    return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
+
+
+def _run_module_command(args: argparse.Namespace, use_json: bool) -> Optional[int]:
+    """Run skip, pause, queue, download or cookies (each in its own module); None for any other command.
+
+    Each module is imported only here, when its command runs, so a command
+    loads only its own code (13.0.0).
+    Called by: _run_command().
+    """
+    if args.command == "skip":
+        from .commands_player import _cmd_skip
+        return _cmd_skip(args, use_json)
+    if args.command == "pause":
+        from .commands_player import _cmd_pause
+        return _cmd_pause(args, use_json)
+    if args.command == "queue":
+        from .commands_queue import _cmd_queue
+        return _cmd_queue(args, use_json)
+    if args.command == "download":
+        from .commands_download import _cmd_download
+        return _cmd_download(args, use_json)
+    if args.command == "cookies":
+        from .cookies_command import _cmd_cookies
+        return _cmd_cookies(args, use_json)
+    return None
+
+
+def _run_youtube_command(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> int:
+    """Run search, play, suggest, lyrics, charts or a lookup (song, album, artist, playlist, related).
+
+    Called by: _run_command().
+    """
+    if args.command == "search":
+        return _cmd_search(yt, args, use_json)
+    if args.command == "play":
+        return _cmd_play(yt, args, use_json)
+    from .commands_player import _print_json
+    if args.command == "suggest":
+        out = yt.suggestions(" ".join(args.query))
+        if use_json:
+            _print_json(out)
+        else:
+            print("\n".join(out) if out else "No suggestions.")
+    elif args.command == "lyrics":
+        text = yt.get_lyrics(args.id)
+        if use_json:
+            _print_json({"lyrics": text})
+        else:
+            print(text if text else "No lyrics available for this track.")
+    elif args.command == "charts":
+        _print_json(yt.get_charts(args.country))
+    else:
+        # The simple lookup commands share one pattern: pick the matching
+        # get_* method from this table, call it, print the result as JSON.
+        getter = {
+            "song": lambda: yt.get_song(args.id),
+            "album": lambda: yt.get_album(args.id),
+            "artist": lambda: yt.get_artist(args.id),
+            "playlist": lambda: yt.get_playlist(args.id, limit=args.limit),
+            "related": lambda: yt.get_related_tracks(args.id, limit=args.limit),
+        }[args.command]
+        _print_json(getter())
+    return 0
+
+
+def _cmd_search(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> int:
+    """`search`: print the numbered results (or JSON); exit code 1 when there are none.
+
+    With no results, a query that is not an ID or link gets "did you mean"
+    suggestions (_print_partial_matches).
+    Called by: _run_youtube_command().
+    """
+    from .commands_player import _print_json, _print_partial_matches
+    query = " ".join(args.query)
+    results = yt.search(query, kind=args.kind, limit=args.limit)
+    if not results:
+        if not _looks_like_id_or_url(query):
+            _print_partial_matches(yt, query, args.kind)
+        else:
+            print("No results.", file=sys.stderr)
+        return 1
+    if use_json:
+        _print_json([r.to_dict() for r in results])
+    else:
+        for i, r in enumerate(results, 1):
+            print(f"{i:>2}. {r}")
+    return 0
+
+
+def _cmd_play(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> int:
+    """`play`: find the track, choose the local file or the stream, and play it.
+
+      a. find the track (search, or reuse the saved search)
+      b. choose the local file if downloaded, else the stream link
+         (playable_target); an album or artist result cannot be streamed
+      c. keep-alive: add it to the shared mpv and check it (play_target,
+         then _report_kept_alive_play); --no-keep-alive: play it in a
+         private mpv and wait (play_private)
+    The login (if any) is chosen inside play_target / play_private: only a
+    NEW mpv that will stream gets one, your saved login only after a
+    sign-in error. Exit code 1 when there is nothing to play.
+    Called by: _run_youtube_command().
+    """
+    from .commands_player import (_print_json, _print_partial_matches, play_private, play_target,
+                                  playable_target)
+    query_str = " ".join(args.query)
+    use_last = bool(getattr(args, "use_last", False))
+    refresh = bool(getattr(args, "refresh", False))
+    from_cache = bool(getattr(args, "from_cache", False))
+    if not query_str and not use_last and not from_cache:
+        print(
+            "Error: play needs a query, --use-last, or --from-cache.\n"
+            f"Hint: to resume the persistent queue, run: {PROG} queue play",
+            file=sys.stderr,
+        )
+        return 1
+    results = yt.search_or_reuse(
+        query_str, args.kind, max(args.index, 10),
+        use_last=use_last, refresh=refresh, from_cache=from_cache,
+        persist=False,
+    )
+    if not results:
+        if not use_last and not _looks_like_id_or_url(query_str):
+            _print_partial_matches(yt, query_str, args.kind)
+        else:
+            print("No results to play.", file=sys.stderr)
+        return 1
+    if args.index > len(results):
+        raise YTMusicWrapperError(
+            f"Only {len(results)} result(s); --index {args.index} is out of range."
+        )
+    chosen = results[args.index - 1]
+    if chosen.type in ("album", "artist"):
+        raise YTMusicWrapperError(
+            f"Result #{args.index} is an {chosen.type}, which mpv cannot "
+            f"stream directly. Use `{PROG} queue add <link> --kind album` "
+            f"then `{PROG} queue play`, or pick a song."
+        )
+    target, local = playable_target(yt, chosen, f"Result #{args.index}")
+    where = f"local file: {local}" if local is not None else "stream"
+    if use_json:
+        _print_json({
+            "playing": chosen.to_dict(),
+            "source": "local" if local else "remote",
+            "target": target,
+            "keep_alive": bool(args.keep_alive),
+            "paused": bool(args.pause_at_start),
+        })
+    else:
+        try:
+            print(f"▶  {chosen}  [{where}]")
+        except UnicodeEncodeError:
+            print(f">  {chosen}  [{where}]")
+    explicit = getattr(args, "mpv_explicit", None)
+    may_offer = bool(getattr(args, "may_offer", False))
+    if args.keep_alive:
+        outcome = play_target(
+            target, video=args.video, skip_current=args.skip_current,
+            pause_at_start=args.pause_at_start,
+            explicit=explicit, may_offer=may_offer,
+            cookies_given=bool(getattr(args, "mpv_cookies", None)),
+        )
+        if not use_json:
+            _report_kept_alive_play(outcome, args)
+    else:
+        if args.skip_current or args.pause_at_start:
+            print("Note: --skip-current and --pause-at-start only "
+                  "apply to kept-alive sessions; ignored because "
+                  "--no-keep-alive was passed.", file=sys.stderr)
+        play_private(target, video=args.video, explicit=explicit,
+                     may_offer=may_offer)
+    return 0
+
+
+def _report_kept_alive_play(outcome: "PlayOutcome", args: argparse.Namespace) -> None:
+    """Say what `play` did in the kept-alive mpv: restarted with a login, queued, paused, skipped, not playing.
+
+    Called by: _cmd_play() (not with --json).
+    """
+    from .playback import _playback_failed_hint
+    if outcome.login_retry:
+        print("The player was restarted with your saved login; it keeps "
+              f"that login until it closes (`{PROG} skip --quit`).",
+              file=sys.stderr)
+    if outcome.outcome == "queued" and not args.skip_current:
+        print("Another track is playing, so this one is queued "
+              f"after it. Run `{PROG} skip` to jump ahead.")
+    if outcome.paused:
+        print(f"Started paused. Resume with `{PROG} pause --off`.")
+    if args.skip_current:
+        if outcome.skipped is True:
+            print("Skipped the track that was playing.")
+        elif outcome.skipped is False:
+            print("Nothing to skip to (already at last).")
+        else:
+            print("--skip-current had nothing to skip: nothing "
+                  "was playing when the command started. "
+                  "(The new track is now playing.)",
+                  file=sys.stderr)
+    if not outcome.playing:
+        print("Queued the track, but mpv is not playing.",
+              file=sys.stderr)
+        _playback_failed_hint(PROG, outcome.stderr_tail,
+                              outcome.mpv_state, outcome.probe_msg)
+
+
+def _quiet_closed_pipe() -> int:
+    """Output was piped into a program that stopped reading (e.g. `| head`): exit quietly with 0.
+
+    Not an error. stdout is pointed at /dev/null so Python's own exit does
+    not complain about the closed pipe; a failure on the way is traced.
+    Called by: main().
+    """
+    try:
+        sys.stdout.flush()
+    except Exception as exc:  # noqa: BLE001 - the reader of the output went away; traced, not hidden
+        _trace("main", f"flushing output failed: {type(exc).__name__}")
+    try:
+        devnull_fd = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull_fd, sys.stdout.fileno())
+        finally:
+            os.close(devnull_fd)
+    except Exception as exc:  # noqa: BLE001 - the reader of the output went away; traced, not hidden
+        _trace("main", f"redirecting output to /dev/null failed: {type(exc).__name__}")
     return 0
 
 

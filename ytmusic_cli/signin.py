@@ -769,7 +769,7 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
         args.may_offer      whether "sign in now?" may be asked AFTER a
                             sign-in error, when no login is saved (14.0.1:
                             no longer at the start)
-    Called by: main().
+    Called by: _run_command().
     """
     may_offer = (sys.stdin.isatty() and sys.stdout.isatty() and not use_json
                  and not getattr(args, "yes", False))

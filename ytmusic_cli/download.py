@@ -104,7 +104,7 @@ def _postprocessor_classes() -> tuple[Any, Any]:
 def _check_ytdlp_version(*, enforce: bool = False) -> None:
     """Warn, or with enforce=True raise, when yt-dlp is older than the minimum.
 
-    Called by: _download_once(), _ytdlp_flat_playlist(), main().
+    Called by: _download_once(), _ytdlp_flat_playlist(), _prepare_run().
     """
     yt_dlp = _yt_dlp()
     if yt_dlp is None:

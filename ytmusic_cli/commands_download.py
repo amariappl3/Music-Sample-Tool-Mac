@@ -143,7 +143,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     `download --status` and `download --stop` skip steps 1 to 3 and talk to
     the background downloader.
 
-    Called by: main().
+    Called by: _run_module_command().
     """
     if getattr(args, "status", False):
         return _cmd_download_status(use_json)

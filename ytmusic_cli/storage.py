@@ -308,7 +308,7 @@ def library_root_from_arg(value: Optional[str]) -> Path:
     folder belongs to someone else or is writable by everyone.
 
     Called by: YouTubeMusic.__init__(), _cmd_queue(), _watch_queue(),
-    main(), services.library_root().
+    _prepare_run(), services.library_root().
     """
     if value is not None and not _strip_control(str(value)).strip():
         # 13.0.0: a blank --outdir ("" or only spaces) used to mean the current
@@ -835,7 +835,7 @@ class PersistentQueue:
     def __init__(self, root: Path) -> None:
         """Set up paths; the file is read by each method when needed.
 
-        Called by: main(), YouTubeMusic.__init__(), the queue_* functions and
+        Called by: _prepare_run(), YouTubeMusic.__init__(), the queue_* functions and
         _watch_queue() (commands_queue.py), services.startup().
         """
         self.root = root
@@ -995,7 +995,7 @@ class PersistentQueue:
     def reconcile_on_startup(self) -> None:
         """Forget the stored session ID if that mpv is no longer running.
 
-        Called by: main(), at the start of every command.
+        Called by: _prepare_run(), at the start of every command.
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()

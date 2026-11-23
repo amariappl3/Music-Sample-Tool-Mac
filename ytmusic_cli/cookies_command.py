@@ -44,7 +44,7 @@ from .signin import _clear_all_logins, _signin_flow, _user_browsers_allowed
 
 
 def _cmd_cookies(args: argparse.Namespace, use_json: bool) -> int:
-    """Run `cookies` and its action (status when none is given). Called by: main()."""
+    """Run `cookies` and its action (status when none is given). Called by: _run_module_command()."""
     actions = {
         "status": _cookies_status,
         "import": _cookies_import,

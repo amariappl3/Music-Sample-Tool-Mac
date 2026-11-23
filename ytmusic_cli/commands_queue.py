@@ -1020,7 +1020,7 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
     _queue_cmd_* functions print it. The window calls the same workers.
     Each _queue_cmd_* takes (args, root, use_json) and returns the exit code.
 
-    Called by: main().
+    Called by: _run_module_command().
     """
     outdir = getattr(args, "outdir", _DEFAULT_LIBRARY)
     root = library_root_from_arg(outdir)

@@ -36,7 +36,7 @@ from .playback import ForegroundStartFailed, MpvSession, _probe_stream_error, pl
 def _print_partial_matches(yt: YouTubeMusic, query: str, kind: Optional[str]) -> None:
     """Print "No results ... Did you mean:" with the closest matches.
 
-    Called by: _cmd_download(), _resolve_queue_target(), main().
+    Called by: _cmd_download(), _resolve_queue_target(), _cmd_search(), _cmd_play().
     """
     try:
         matches = yt.partial_matches(query, kind=kind, limit=5)
@@ -231,7 +231,7 @@ def playable_target(yt: YouTubeMusic, chosen: SearchResult,
     A downloaded copy in your library wins; otherwise the result's link,
     or a link built from a song/video ID. `label` names the result in
     errors ("Result #3"). Albums and artists cannot be streamed.
-    Called by: main() (`play`), the window's Play button.
+    Called by: _cmd_play() (`play`), the window's Play button.
     """
     if chosen.type in ("album", "artist"):
         raise YTMusicWrapperError(f"{label} is an {chosen.type}, which mpv cannot stream "
@@ -407,7 +407,7 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
     2. If the track then fails with a sign-in error, you may restart the
        player with your saved login (_login_after_sign_in_error); the
        result then has login_retry=True.
-    Called by: main() (`play`), services.play_result() (the window).
+    Called by: _cmd_play() (`play`), services.play_result() (the window).
     """
     new_mpv = not player_status(details=False).running
     text = _stream_login([target], explicit=explicit, new_mpv=new_mpv)
@@ -435,7 +435,7 @@ def play_private(target: str, *, video: bool = False, explicit: Optional[str] = 
     a stream (_stream_login). If it fails with a sign-in error, you may
     start it again with your saved login. Otherwise the usual explanation
     is printed and ForegroundStartFailed (a YTMusicWrapperError) raised.
-    Called by: main() (`play --no-keep-alive`).
+    Called by: _cmd_play() (`play --no-keep-alive`).
     """
     text = _stream_login([target], explicit=explicit, new_mpv=True)
     try:
@@ -515,7 +515,7 @@ def _cmd_skip(args: argparse.Namespace, use_json: bool) -> int:
         --quit     quit mpv and remove its folder
         (none)     go to the next track
 
-    Called by: main().
+    Called by: _run_module_command().
     """
     if args.status:
         status = player_status(details=False)
@@ -564,7 +564,7 @@ def _cmd_skip(args: argparse.Namespace, use_json: bool) -> int:
 def _cmd_pause(args: argparse.Namespace, use_json: bool) -> int:
     """The `pause` command: --on, --off, --status, or toggle when none given.
 
-    Called by: main().
+    Called by: _run_module_command().
     """
     if getattr(args, "pause_status", False):
         mode = "status"

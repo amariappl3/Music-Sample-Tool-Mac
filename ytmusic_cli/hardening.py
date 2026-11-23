@@ -327,7 +327,7 @@ def _safe_json_load(path: Path) -> Optional[Any]:
 def _validate_mpv_ytdl_options() -> None:
     """Warn when MPV_YTDL_OPTIONS names a YouTube client we do not know.
 
-    Called by: main(), once per run. It only prints; it changes nothing.
+    Called by: _prepare_run(), once per run. It only prints; it changes nothing.
     """
     raw = os.environ.get("MPV_YTDL_OPTIONS", "").strip()
     if not raw:
@@ -587,7 +587,7 @@ def _ytdlp_isolated() -> bool:
     our environment, which yt-dlp itself obeys; every yt-dlp we start
     later inherits it. If you opted out but the config could be changed by
     another account, isolation is forced on and a warning is printed.
-    Called by: main(), _download_once(), _ytdlp_flat_playlist(),
+    Called by: _prepare_run(), _download_once(), _ytdlp_flat_playlist(),
     _ytdlp_for_mpv(), _mpv_common_args().
     """
     isolate, _no_config = _isolation_settings()
@@ -1243,7 +1243,7 @@ def _looks_like_bare_id(token: str) -> bool:
 def _looks_like_id_or_url(value: str) -> bool:
     """True if the text should be treated as an ID or link, not searched for.
 
-    Called by: _resolve_queue_target(), _cmd_download(), main().
+    Called by: _resolve_queue_target(), _cmd_download(), _cmd_search(), _cmd_play().
     """
     v = _strip_control(_strip_invisible(str(value or ""))).strip().strip("\"'<>")
     if not v:

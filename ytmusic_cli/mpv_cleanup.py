@@ -198,7 +198,7 @@ def _reap_orphan_mpv() -> None:
     younger than 15 seconds is spared. The processes are found through
     /proc on Linux and through psutil on a Mac (14.1.3_Mac); the rules that
     decide are the same. On a Mac without psutil it says so, once a day.
-    Called by: main() at start and at exit, and MpvSession.refresh().
+    Called by: _prepare_run() at start and at exit, and MpvSession.refresh().
     """
     if _PROC.is_dir():
         candidates = _scan_proc()

@@ -192,7 +192,7 @@ class MpvSession:
     def stderr_tail(self, limit: int = 700) -> str:
         """The most useful recent mpv error text (log first, then stderr).
 
-        Called by: _verify_after_start(), main(), play_with_mpv().
+        Called by: _verify_after_start(), play_kept_alive(), play_with_mpv().
         """
         logged = self.log_tail(limit)
         if logged:
@@ -357,7 +357,7 @@ class MpvSession:
         The whole check-then-start runs inside _mpv_start_lock(), so a copy
         of the tool that arrives while another is starting mpv waits and
         then gets "reused".
-        Called by: main() (play) and queue_start() (queue play).
+        Called by: play_kept_alive() (play) and queue_start() (queue play).
         """
         with _mpv_start_lock():
             had_record = _read_last_socket_text() is not None
@@ -380,7 +380,7 @@ class MpvSession:
     def close(self) -> None:
         """Close our connection. mpv itself keeps running.
 
-        Called by: 6 functions, e.g. main(), _queue_cmd_play(), _cmd_skip(), _watch_queue().
+        Called by: 6 functions, e.g. play_kept_alive(), _queue_cmd_play(), _cmd_skip(), _watch_queue().
         """
         if self._sock is not None:
             with contextlib.suppress(OSError):
@@ -436,7 +436,7 @@ class MpvSession:
         which only happens once the stream has really opened.
 
         Called by: MpvSession._entry_state(),
-        MpvSession.wait_until_playing(), _cmd_skip(), main().
+        MpvSession.wait_until_playing(), _cmd_skip(), play_kept_alive().
         """
         try:
             idle = self._get("idle-active")
@@ -455,7 +455,7 @@ class MpvSession:
     def debug_state(self) -> str:
         """A one-line summary of mpv's state for error messages.
 
-        Called by: _verify_after_start(), main(), play_with_mpv().
+        Called by: _verify_after_start(), play_kept_alive(), play_with_mpv().
         """
         parts = []
         for prop in ("idle-active", "core-idle", "pause", "playlist-pos",
@@ -498,7 +498,7 @@ class MpvSession:
     def skip(self) -> bool:
         """Go to the next playlist entry. False if already at the last one.
 
-        Called by: _cmd_skip(), main().
+        Called by: _cmd_skip(), play_kept_alive().
         """
         pos = self._get("playlist-pos")
         count = self._get("playlist-count")
@@ -532,7 +532,7 @@ class MpvSession:
     def pause_on(self) -> None:
         """Pause playback.
 
-        Called by: _cmd_pause(), main().
+        Called by: _cmd_pause(), play_kept_alive().
         """
         self._set("pause", True)
 
@@ -765,7 +765,7 @@ class MpvSession:
         A retry restarts only the appended entry, so the rest of mpv's
         playlist is never replaced.
 
-        Called by: main().
+        Called by: play_kept_alive().
         """
         safe = _mpv_safe_url(target)
         self.append(target)
@@ -834,7 +834,7 @@ def _prefetch_loop(sock_path: Path) -> int:
     launcher with --ytm-prefetch for each new link, so the answer is ready
     when mpv needs it. Ends when mpv stops answering.
 
-    Called by: main().
+    Called by: _internal_mode().
     """
     if not _safe_socket_path(sock_path):
         return 1
@@ -1028,7 +1028,7 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                           probe: str = "") -> None:
     """Print the "mpv is not playing" explanation and what to try next.
 
-    Called by: _print_play_result() (queue play), main() (play),
+    Called by: _print_play_result() (queue play), _report_kept_alive_play() (play),
     ForegroundStartFailed.report().
     """
     yt_dlp = _yt_dlp()
