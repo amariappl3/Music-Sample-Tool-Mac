@@ -38,7 +38,7 @@ except ImportError:
 SIMULATED = PySide6.__version__.endswith("simulated")      # the workspace's stand-in Qt
 
 from PySide6.QtCore import QTimer, Qt  # noqa: E402
-from PySide6.QtGui import QCloseEvent  # noqa: E402
+from PySide6.QtGui import QCloseEvent, QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLineEdit, QListWidget, QMessageBox  # noqa: E402
 
 from ytmusic_cli import services  # noqa: E402
@@ -157,6 +157,9 @@ services.player_pause = lambda mode="toggle": (CALLS.append(("pause", mode)), Tr
 services.player_skip = lambda: (CALLS.append("skip"), False)[1]
 services.player_back = lambda: (CALLS.append("back"), True)[1]
 services.player_quit = lambda: (CALLS.append("quit"), True)[1]
+services.player_seek = lambda seconds: (CALLS.append(("seek", seconds)), seconds)[1]
+# "In library": the song is downloaded (14.2.0).
+services.in_library = lambda client, results: {r.id for r in results if r.id == SONG.id}
 # The Downloads and Logins tabs (14.0.1).
 QUESTION = services.DownloadQuestion(7, "exists", f'"{HTML_TITLE}" is already in your library.',
                                      [("replace", "Replace the track"), ("retag", "Re-tag only"),
@@ -339,10 +342,10 @@ check("messages from background threads reach the log",
 
 print("7. the Downloads tab (14.0.1)")
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
-check("the window has three tabs: Listen, Downloads (with the waiting count), Logins",
-      wait_until(lambda: win.tabs.tabText(1) == "Downloads (1)")
-      and [win.tabs.tabText(i) for i in (0, 2)] == ["Listen", "Logins"],
-      ", ".join(win.tabs.tabText(i) for i in range(win.tabs.count())))
+check("the sidebar lists Listen, Downloads (with the waiting count), Logins",
+      wait_until(lambda: win.sidebar.text(1) == "Downloads (1)")
+      and [win.sidebar.text(i) for i in (0, 2)] == ["Listen", "Logins"],
+      ", ".join(win.sidebar.text(i) for i in range(5)))
 check("the downloader's state is shown as plain text (a title with HTML stays text)",
       HTML_TITLE in win.downloads.state.toPlainText() and "Recent jobs:" in win.downloads.state.toPlainText())
 check("the waiting question is listed", win.downloads.questions.count() == 1
@@ -369,8 +372,8 @@ answer_next_dialog(answer_retag_for_all)
 win.downloads.answer_button.click()
 check("Answer sends the chosen answer, saved for the same problem when ticked",
       wait_until(lambda: ("answer", 7, "retag", True) in CALLS), str(CALLS[-3:]))
-check("after answering, the list and the tab title update",
-      wait_until(lambda: win.tabs.tabText(1) == "Downloads" and win.downloads.questions.count() == 0))
+check("after answering, the list and the sidebar's count update",
+      wait_until(lambda: win.sidebar.text(1) == "Downloads" and win.downloads.questions.count() == 0))
 answer_next_dialog(click_no)
 win.downloads.stop_button.click()
 answer_next_dialog(click_yes)
@@ -440,9 +443,11 @@ t.join(2)
 check("the window can show the sign-in's menus", services.get_ui().can_show_menus())
 
 print("9. every terminal option reaches the core (14.1.0)")
-check("the login lists offer the saved logins once the Logins tab has read them",
-      wait_until(lambda: win.search.login.count() == 4 and win.queue.login.count() == 4
-                 and win.downloads.login.count() == 4), str(win.search.login.count()))
+check("the window's one login (sidebar) offers the saved logins once the Logins page has read them",
+      wait_until(lambda: win.sidebar.login.count() == 4), str(win.sidebar.login.count()))
+check("... and the panels have no login lists of their own any more (14.2.0)",
+      not any(hasattr(panel, "login") for panel in (win.search, win.queue, win.downloads)))
+check("... anonymous first is its default", win.sidebar.login.value() is None)
 win.search.limit.setValue(40)
 win.search.words.setText("abc\x1b[31m\u202e")             # escape codes and a direction mark
 win.search.search_button.click()
@@ -455,7 +460,7 @@ check("More options opens", win.search.options.body.isVisible() if SIMULATED els
 win.search.video.setChecked(True)
 win.search.skip_current.setChecked(True)
 win.search.pause_at_start.setChecked(True)
-win.search.login.setCurrentIndex(win.search.login.findData("keyring:yt"))
+win.sidebar.login.setCurrentIndex(win.sidebar.login.findData("keyring:yt"))
 win.search.results.setCurrentRow(0)
 win.search.play_button.click()
 check("play: --video, --skip-current, --pause-at-start and --cookies are passed",
@@ -477,7 +482,7 @@ check("queue add TARGET --kind --index from the queue's options",
       wait_until(lambda: ("add", "daft punk", "song") in CALLS and OPTS["add"]["index"] == 3), str(OPTS.get("add")))
 win.queue.no_clear.setChecked(True)
 win.queue.video.setChecked(True)
-win.queue.login.setCurrentIndex(win.queue.login.findData("none"))
+win.sidebar.login.setCurrentIndex(win.sidebar.login.findData("none"))
 win.queue.entries.setCurrentRow(0)
 win.queue.play_button.click()
 check("queue play: --no-clear, --video and --cookies none are passed",
@@ -490,7 +495,7 @@ d.album_fill.setCurrentIndex(d.album_fill.findData("playlist"))
 d.keep_video.setChecked(True)
 d.replace.setChecked(True)
 d.never_ask.setChecked(True)
-d.login.setCurrentIndex(d.login.findData("firefox"))
+win.sidebar.login.setCurrentIndex(win.sidebar.login.findData("firefox"))
 d.target.setText("some song")
 d.kind.setCurrentIndex(0)
 d.download_button.click()
@@ -506,9 +511,9 @@ check("Last search shows the saved results (--use-last / --from-cache)",
 
 print("10. the Browse and Help tabs (14.1.0)")
 b = win.browse
-check("the tabs: Listen, Downloads, Logins, Browse, Help",
-      [win.tabs.tabText(i).split(" (")[0] for i in range(win.tabs.count())]
-      == ["Listen", "Downloads", "Logins", "Browse", "Help"])
+check("the pages: Listen, Downloads, Logins, Browse, Help",
+      [win.sidebar.text(i).split(" (")[0] for i in range(win.sidebar.pages.count())]
+      == ["Listen", "Downloads", "Logins", "Browse", "Help"] and win.pages.count() == 5)
 b.what.setCurrentIndex(b.what.findData("playlist"))
 check("playlist offers --limit (default 100)", b.limit.isEnabled() and b.limit.value() == 100)
 b.limit.setValue(7)
@@ -625,7 +630,228 @@ opened_by_window = keyring_logins._unlocked_dir() / "use-0123456789abcdef.txt"
 opened_by_window.write_text("# Netscape HTTP Cookie File\n")
 keyring_logins._track_unlocked(opened_by_window)
 
-print("13. closing")
+print("13. the look and navigation (14.2.0)")
+import json  # noqa: E402
+from PySide6.QtGui import QPalette  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QSlider  # noqa: E402
+from ytmusic_cli import commands_player  # noqa: E402
+from ytmusic_gui import theme, workers  # noqa: E402
+from ytmusic_gui.icons import KINDS, make_icon  # noqa: E402
+from ytmusic_gui.search_panel import _MARKS_ROLE, IN_LIBRARY, UNAVAILABLE, marks  # noqa: E402
+HIGHLIGHT = QPalette.ColorRole.Highlight
+
+
+def contrast(a: str, b: str) -> float:
+    """WCAG 2.1 contrast ratio of two "#rrggbb" colours."""
+    def lum(color: str) -> float:
+        parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, bl = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in parts]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+    high, low = sorted((lum(a), lum(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+theme.install(app)
+check("theme: Fusion, lavender accent by default",
+      app.property("ytmusicStyle") == "fusion"
+      and app.palette().color(HIGHLIGHT).name() in ("#6e56cf", "#b9a8f5"))
+every = True
+for mode, _text in theme.MODES:
+    for accent, _text in theme.ACCENTS:
+        theme.set_theme(app, mode, accent)
+        dark = bool(app.property("ytmusicDark"))
+        every &= (app.palette().color(HIGHLIGHT).name() == theme._spec(dark, accent)["accent"].lower()
+                  and (mode == "system" or dark == (mode == "dark")))
+check("theme: every mode and accent colours the window", every)
+low = [f"{accent}/{'dark' if dark else 'light'}: {what} {ratio:.2f}"
+       for accent, _text in theme.ACCENTS for dark in (False, True)
+       for spec in [theme._spec(dark, accent)]
+       for what, ratio in (("text on accent", contrast(spec["on_accent"], spec["accent"])),
+                           ("accent on the list", contrast(spec["accent"], spec["base"])),
+                           ("accent on alternate rows", contrast(spec["accent"], spec["alternate_base"])),
+                           ("kind label", contrast(spec["chip_text"], spec["chip"])),
+                           ("body text", contrast(spec["text"], spec["base"])),
+                           ("Unavailable mark", contrast(spec["warning"], spec["base"])))
+       if ratio < 4.5]
+check("theme: every accent passes WCAG AA (4.5:1) in both modes", not low, "; ".join(low))
+try:
+    theme.set_theme(app, "neon", "lavender")
+    refused = False
+except ValueError:
+    refused = True
+check("theme: a value the menu does not offer is refused", refused)
+dark_action = next(a for a in win.mode_actions.actions() if a.data() == "dark")
+teal_action = next(a for a in win.accent_actions.actions() if a.data() == "teal")
+dark_action.trigger()
+teal_action.trigger()
+check("View > Theme: Dark and Teal apply at once",
+      app.property("ytmusicDark") is True and app.palette().color(HIGHLIGHT).name() == "#5eead4")
+kept = window_settings.load()
+check("... and are kept in window.json", (kept.theme_mode, kept.theme_accent) == ("dark", "teal"))
+raw = json.loads(window_settings._path().read_text())
+raw["theme_accent"] = "<neon>"
+from ytmusic_cli.cookie_files import _atomic_write_private  # noqa: E402
+_atomic_write_private(window_settings._path(), json.dumps(raw).encode())
+check("a theme value window.json should not hold: the default, and a warning",
+      window_settings.load().theme_accent == theme.DEFAULT_ACCENT
+      and wait_until(lambda: "theme_accent is not one of" in win.log.toPlainText()))
+check("a 14.1.x window.json (no theme, no log setting) loads with the defaults",
+      window_settings.WindowSettings().theme_mode == "system" and window_settings.WindowSettings().show_log)
+next(a for a in win.mode_actions.actions() if a.data() == "system").trigger()
+next(a for a in win.accent_actions.actions() if a.data() == "lavender").trigger()
+colors = theme.colors(win)
+check("the custom-drawn rows use the theme's colours", colors.accent.name() in ("#6e56cf", "#b9a8f5"))
+
+win.page_actions.actions()[3].trigger()
+check("View > Browse (Ctrl+4) shows the Browse page and selects it in the sidebar",
+      win.pages.currentIndex() == 3 and win.sidebar.current() == 3)
+win.sidebar.select(1)
+check("picking a page in the sidebar ticks it in the View menu",
+      win.pages.currentIndex() == 1 and win.page_actions.actions()[1].isChecked())
+win.focus_search()
+check("Ctrl+F goes back to Listen", win.pages.currentIndex() == 0)
+shortcut_keys = {a.shortcut().toString() for a in win.findChildren(type(win.settings_action))}
+check("the shortcuts are set: Ctrl+1..5, Ctrl+L, Ctrl+, Esc, Ctrl+Left/Right",
+      {"Ctrl+1", "Ctrl+5", "Ctrl+L", "Ctrl+,", "Esc", "Ctrl+Left", "Ctrl+Right"} <= shortcut_keys,
+      ", ".join(sorted(shortcut_keys)))
+
+win.set_log_visible(False)
+check("the log can be hidden, and that is kept",
+      not win.log.isVisible() and not window_settings.load().show_log and win.log_button.text() == "Show log")
+win.report("a problem while the log is hidden", True)
+check("a problem while the log is hidden is counted on the Log button (never missed)",
+      win.log_button.text() == "Show log: 1 new problem" and win.log_button.property("problems") is True)
+win.log_button.click()
+check("the Log button shows the log, with the problem in it",
+      win.log_action.isChecked() and win.log_button.text() == "Hide log"
+      and "a problem while the log is hidden" in win.log.toPlainText() and window_settings.load().show_log)
+
+gate, ran, got = threading.Event(), [], {}
+win.work.submit(lambda: gate.wait(5), lambda v: got.setdefault("running", "done"),
+                lambda m, b: got.setdefault("running", m), "Blocker")
+win.work.submit(lambda: ran.append("waiting"), lambda v: got.setdefault("waiting", "done"),
+                lambda m, b: got.setdefault("waiting", m), "Waiting job")
+win.work.submit(lambda: ran.append("kept"), lambda v: got.setdefault("kept", "done"),
+                lambda m, b: got.setdefault("kept", m), "Kept job", keep_on_esc=True)
+check("the status bar names the job running", wait_until(lambda: "Working: Blocker" in win.busy_label.text()))
+win.cancel_action.trigger()
+gate.set()
+wait_until(lambda: len(got) == 3)
+check("Esc: a running play/add/download finishes", got.get("running") == "done", str(got))
+check("Esc: a waiting job is dropped, never runs, and says so",
+      str(got.get("waiting", "")).startswith(workers.CANCELLED) and "waiting" not in ran, str(got))
+check("Esc: start-up (keep_on_esc) is never dropped", got.get("kept") == "done" and "kept" in ran, str(got))
+gate2, got2 = threading.Event(), {}
+win.work.submit(lambda: (gate2.wait(5), "a result")[1], lambda v: got2.setdefault("v", v),
+                lambda m, b: got2.setdefault("v", m), "Lookup", discard_on_esc=True)
+wait_until(lambda: "Working: Lookup" in win.busy_label.text())
+win.cancel_waiting()
+gate2.set()
+check("Esc: a running lookup's result is ignored, and that is said",
+      wait_until(lambda: "v" in got2) and "result was ignored" in str(got2["v"]), str(got2))
+wait_until(lambda: not win.work.busy)
+win.cancel_waiting()
+check("Esc with nothing waiting says so", "Nothing to cancel." in win.statusBar().currentMessage())
+gate3 = threading.Event()
+real_search = services.search
+services.search = lambda client, words, kind=None, limit=10: (gate3.wait(5), [SONG])[1]
+win.search.words.setText("slow words")
+win.search.search_button.click()
+wait_until(lambda: "Working: Search" in win.busy_label.text())
+win.cancel_waiting()
+gate3.set()
+check("Esc during a search: 'Search cancelled.', and the button works again",
+      wait_until(lambda: win.search.heading.text() == "Search cancelled.") and win.search.search_button.isEnabled())
+services.search = real_search
+
+win.search.words.setText("daft punk")
+win.search.search_button.click()
+wait_until(lambda: win.search.results.count() == 3 and "result(s)" in win.search.heading.text())
+row0 = win.search.results.item(0)
+check("a downloaded song is marked 'In library' (and its row's text says so)",
+      row0.data(_MARKS_ROLE) == (IN_LIBRARY,) and row0.text().endswith(f"[{IN_LIBRARY}]"),
+      repr(row0.data(_MARKS_ROLE)))
+gone = SearchResult(type="song", id="BBBBBBBBBBB", title="Gone", raw={"isAvailable": False})
+check("'Unavailable' only when YouTube Music says so",
+      marks(gone, set()) == (UNAVAILABLE,) and marks(SONG, set()) == ())
+picture = win.search.results.grab()
+check("the results draw (two-line rows, kinds, marks) without errors", not picture.isNull())
+check("each result row is two lines tall",
+      win.search.results.sizeHintForRow(0) >= 2 * win.search.results.fontMetrics().height())
+win.search.show_results("zzz", [], [])
+check("an empty result list shows a hint", win.search.results.count() == 0
+      and win.search.results._hint.startswith("Nothing found"))
+check("the empty list (with its hint) draws", not win.search.results.grab().isNull())
+
+pb = win.player_bar
+STATE["status"] = services.PlayerStatus(running=True, playing=True, title="Now", position=0, count=2,
+                                        played=30.0, length=60.0)
+pb.refresh()
+check("the bar can be jumped in while a track with a length plays", wait_until(lambda: pb.progress.isEnabled()))
+pb.progress.setValue(750)
+pb._seek_now()
+check("letting go of the bar jumps there (3/4 of 60 s = 45 s)", wait_until(lambda: ("seek", 45.0) in CALLS),
+      str(CALLS[-3:]))
+wait_until(lambda: not pb._seeking)
+pb.progress.triggerAction(QSlider.SliderAction.SliderSingleStepAdd)
+check("an arrow key on the bar jumps a moment later, once",
+      wait_until(lambda: any(c[0] == "seek" and c[1] != 45.0 for c in CALLS if isinstance(c, tuple))))
+wait_until(lambda: not pb._seeking)
+pb.progress.setSliderDown(True)
+pb.progress.setValue(900)
+STATE["status"] = services.PlayerStatus(running=True, playing=True, title="Now", position=0, count=2,
+                                        played=6.0, length=60.0)
+pb.refresh()
+wait_until(lambda: False, 0.4)
+check("while you hold the bar, the refresh leaves it where you put it", pb.progress.value() == 900)
+seeks_before = sum(1 for c in CALLS if isinstance(c, tuple) and c[0] == "seek")
+pb.progress.setSliderDown(False)
+check("... and letting go sends exactly one jump",
+      wait_until(lambda: sum(1 for c in CALLS if isinstance(c, tuple) and c[0] == "seek") == seeks_before + 1))
+STATE["status"] = services.PlayerStatus(running=True, playing=True, title="Live", position=0, count=1,
+                                        played=30.0, length=None)
+pb.refresh()
+check("a track without a length (live) cannot be jumped in", wait_until(lambda: not pb.progress.isEnabled()))
+STATE["status"] = services.PlayerStatus(running=False)
+pb.refresh()
+wait_until(lambda: not pb.pause_button.isEnabled())
+icons_ok = all(not make_icon(kind, QColor("#000000"), QColor("#888888")).isNull()
+               for kind in KINDS)
+try:
+    make_icon("eject", QColor("#000000"), QColor("#888888"))
+    unknown_refused = False
+except ValueError:
+    unknown_refused = True
+check("the player's and pages' icons are drawn; an unknown one is a bug, not a blank",
+      icons_ok and unknown_refused)
+bad_times = []
+for bad in (float("nan"), float("inf"), -1, True, "10"):
+    try:
+        commands_player.player_seek(bad)
+        bad_times.append(repr(bad))
+    except YTMusicWrapperError:
+        pass
+check("player_seek refuses NaN, infinity, negative, True and text", not bad_times, ", ".join(bad_times))
+check("player_seek with no player running: None (nothing to jump in)", commands_player.player_seek(5.0) is None)
+
+win.show()
+win.activateWindow()
+QTest.qWaitForWindowActive(win, 2000)
+pauses = CALLS.count(("pause", "toggle"))
+win.search.words.setText("")
+win.search.words.setFocus()
+QTest.keyClick(win.search.words, Qt.Key.Key_Space)
+check("Space in the search box types a space (it does not pause)",
+      win.search.words.text() == " " and CALLS.count(("pause", "toggle")) == pauses)
+win.queue.entries.setFocus()
+QTest.keyClick(win.queue.entries, Qt.Key.Key_Space)
+check("Space in the queue list plays/pauses", wait_until(lambda: CALLS.count(("pause", "toggle")) == pauses + 1))
+QTest.keyClick(win, Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)
+check("Ctrl+2 opens Downloads", wait_until(lambda: win.pages.currentIndex() == 1))
+win.hide()
+
+print("14. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))
 t.start()

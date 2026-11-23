@@ -5,6 +5,8 @@ What the terminal sets with global options, the window keeps between runs:
     tracker          --no-tracker (the call-budget checker in yt_tracker.py)
     auth file        --auth FILE (a ytmusicapi auth file used from the start;
                      anonymous first means: leave it empty)
+    message log      shown or hidden (View > Show message log; 14.2.0)
+    theme            light/dark mode and accent colour (View > Theme; 14.2.0)
 
 They are stored in window.json in your private config folder
 (~/.config/ytmusic-cli, made 0700), written atomically with 0600
@@ -28,6 +30,7 @@ from ytmusic_cli.hardening import _read_small_file
 from ytmusic_cli.secret_files import sanitize_and_validate_auth_path
 from ytmusic_cli.ui import get_ui
 
+from . import theme
 from .common import clean, plain_label, text_box
 
 _FILE_NAME = "window.json"
@@ -36,10 +39,13 @@ _MAX_BYTES = 16 * 1024
 
 @dataclass
 class WindowSettings:
-    """The window's settings: library folder, tracker on/off, auth file (None: none)."""
+    """The window's settings: library folder, tracker on/off, auth file (None: none), log shown."""
     outdir: str = _DEFAULT_LIBRARY
     use_tracker: bool = True
     auth: Optional[str] = None
+    show_log: bool = True
+    theme_mode: str = theme.DEFAULT_MODE        # one of theme.MODES
+    theme_accent: str = theme.DEFAULT_ACCENT    # one of theme.ACCENTS
 
 
 def _path() -> Path:
@@ -77,15 +83,29 @@ def load() -> WindowSettings:
         settings.use_tracker = raw["use_tracker"]
     if isinstance(raw.get("auth"), str) and raw["auth"].strip():
         settings.auth = clean(raw["auth"])
+    if isinstance(raw.get("show_log"), bool):         # absent in 14.1.x files: shown
+        settings.show_log = raw["show_log"]
+    # The theme: only a value the menu offers; anything else is said and replaced by the default.
+    for key, offered in (("theme_mode", dict(theme.MODES)), ("theme_accent", dict(theme.ACCENTS))):
+        value = raw.get(key)
+        if value is None:
+            continue                                   # absent in 14.1.x files: the default
+        if isinstance(value, str) and value in offered:
+            setattr(settings, key, value)
+        else:
+            get_ui().say(f"Warning: {path}: {key} is not one of {', '.join(offered)}; "
+                         "using the default.", error=True)
     return settings
 
 
 def save(settings: WindowSettings) -> None:
     """Write the settings: atomically, 0600, in your private config folder.
 
-    Called by: MainWindow, after the Settings dialog.
+    Called by: MainWindow, after the Settings dialog and when the log is shown or hidden.
     """
-    body = {"outdir": settings.outdir, "use_tracker": settings.use_tracker, "auth": settings.auth}
+    body = {"outdir": settings.outdir, "use_tracker": settings.use_tracker, "auth": settings.auth,
+            "show_log": settings.show_log, "theme_mode": settings.theme_mode,
+            "theme_accent": settings.theme_accent}
     _atomic_write_private(_path(), (json.dumps(body, indent=2) + "\n").encode("utf-8"))
 
 
@@ -104,8 +124,9 @@ class SettingsDialog(QDialog):
     """Library folder, tracker, auth file. OK checks the auth file before anything is saved."""
 
     def __init__(self, current: WindowSettings, parent: Optional[QWidget] = None) -> None:
-        """Start from `current`."""
+        """Start from `current` (what the dialog does not show, the log and the theme, is kept)."""
         super().__init__(parent)
+        self._current = current
         self.setWindowTitle("Settings")
         self.setModal(True)
         self.outdir = text_box("Library folder", _MAX_INPUT)
@@ -164,4 +185,7 @@ class SettingsDialog(QDialog):
         """What the dialog shows now, as settings. Called by: MainWindow, after OK."""
         return WindowSettings(outdir=clean(self.outdir.text()) or _DEFAULT_LIBRARY,
                               use_tracker=self.tracker.isChecked(),
-                              auth=clean(self.auth.text()) or None)
+                              auth=clean(self.auth.text()) or None,
+                              show_log=self._current.show_log,
+                              theme_mode=self._current.theme_mode,
+                              theme_accent=self._current.theme_accent)

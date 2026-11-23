@@ -13,6 +13,15 @@ with a Qt signal. Signals are Qt's safe way to pass data between threads.
 One runner runs one job at a time, in the order they were submitted. The
 window uses three runners so a quick action (Pause) never waits behind a
 slow one (a search): see ytmusic_gui/__init__.py, THREADS.
+
+Esc (cancel_waiting, 14.2.0): a job that is already talking to YouTube or
+mpv cannot be stopped safely half-way, so Esc never interrupts one. It
+DROPS the jobs still waiting their turn, and, for jobs that only read
+(searches, lookups: submit(..., discard_on_esc=True)), ignores the result
+of one that is running. Every dropped job still reaches its on_error with
+a message starting with CANCELLED, so the panel tidies up (re-enables its
+button) and the log says what did not happen. Jobs submitted with
+keep_on_esc=True (start-up) are never dropped.
 """
 
 import queue
@@ -30,6 +39,9 @@ from ytmusic_cli.hardening import _clamp_text, _trace
 OnDone = Callable[[Any], None]
 OnError = Callable[[str, bool], None]
 
+# The start of the message a job dropped by Esc hands to its on_error.
+CANCELLED = "Cancelled (Esc)"
+
 
 class JobRunner(QObject):
     """A background thread that runs submitted functions one at a time.
@@ -37,10 +49,12 @@ class JobRunner(QObject):
     Signals (received on the window's thread):
         problem(message, is_bug)   a job failed and had no on_error of its own
         busy_changed(busy)         True when work starts, False when all is done
+        job_started(label)         a job's work() begins (the status bar names it)
     """
 
     problem = Signal(str, bool)
     busy_changed = Signal(bool)
+    job_started = Signal(str)
     # Internal: carries (callback, outcome) from the background thread back.
     _finished = Signal(object, object)
 
@@ -51,6 +65,12 @@ class JobRunner(QObject):
         self._jobs: "queue.Queue[Optional[tuple]]" = queue.Queue()
         self._pending = 0                       # jobs submitted but not delivered (GUI thread only)
         self._stopped = False
+        # Esc: every job numbered below _cancel_below is dropped if it has not
+        # started. Written on the window's thread, read on the background one;
+        # assigning an int is atomic in Python, and a job that starts in the
+        # same instant is handled when its result is delivered (_deliver).
+        self._ticket = 0
+        self._cancel_below = 0
         # This object lives on the window's thread, so the signal is delivered
         # there even though it is sent from the background thread.
         self._finished.connect(self._deliver)
@@ -65,7 +85,8 @@ class JobRunner(QObject):
         return self._pending > 0
 
     def submit(self, work: Callable[[], Any], on_done: Optional[OnDone] = None,
-               on_error: Optional[OnError] = None, label: str = "") -> None:
+               on_error: Optional[OnError] = None, label: str = "", *,
+               keep_on_esc: bool = False, discard_on_esc: bool = False) -> None:
         """Run `work()` on the background thread; then call on_done(value) on the window's thread.
 
         If work() raises YTMusicWrapperError (an expected problem, with a
@@ -74,6 +95,9 @@ class JobRunner(QObject):
         is printed to the terminal. Without on_error, the `problem` signal
         reports it. Nothing is ever dropped silently.
         `label` names the job in messages ("Search").
+        keep_on_esc     Esc never drops this job (start-up: the window needs it)
+        discard_on_esc  the job only reads, so Esc may also ignore its result
+                        while it runs (searches, lookups)
         Called by: the panels, on the window's thread only.
         """
         if self._stopped:
@@ -81,7 +105,19 @@ class JobRunner(QObject):
         self._pending += 1
         if self._pending == 1:
             self.busy_changed.emit(True)
-        self._jobs.put((work, on_done, on_error, label))
+        self._ticket += 1
+        ticket = -1 if keep_on_esc else self._ticket       # -1: never below _cancel_below
+        self._jobs.put((work, on_done, on_error, label, ticket, discard_on_esc))
+
+    def cancel_waiting(self) -> int:
+        """Esc: drop the jobs waiting their turn (and ignore a running read-only one).
+
+        Returns how many jobs were waiting or running (0: nothing to cancel).
+        Each dropped job is reported through its on_error (see CANCELLED).
+        Called by: MainWindow, for Esc and Playback > Cancel waiting jobs.
+        """
+        self._cancel_below = self._ticket + 1
+        return self._pending
 
     def stop(self) -> None:
         """Stop taking jobs; the thread ends after the job it is running. Called by: MainWindow.closeEvent()."""
@@ -94,9 +130,15 @@ class JobRunner(QObject):
             job = self._jobs.get()
             if job is None:
                 return
-            work, on_done, on_error, label = job
+            work, on_done, on_error, label, ticket, discard = job
+            if 0 <= ticket < self._cancel_below:
+                # Dropped by Esc before it started: work() never runs.
+                outcome: tuple = ("cancelled", f"{CANCELLED}: {label or 'a job'} (it had not started).")
+                self._finished.emit(on_error, outcome + (ticket, discard))
+                continue
+            self.job_started.emit(label)
             try:
-                outcome: tuple = ("ok", work())
+                outcome = ("ok", work())
                 callback: Any = on_done
             except YTMusicWrapperError as exc:
                 outcome = ("error", _clamp_text(str(exc), 600) or "failed")
@@ -108,13 +150,28 @@ class JobRunner(QObject):
                                   "The details are in the terminal.")
                 callback = on_error
             _trace("JobRunner", f"{self.name}: {label or 'job'} -> {outcome[0]}")
-            self._finished.emit(callback, outcome)
+            if outcome[0] == "ok":
+                # The result travels with on_error too: if Esc comes while it
+                # is on its way, _deliver may hand on_error the cancel message.
+                self._finished.emit((on_done, on_error, label), outcome + (ticket, discard))
+            else:
+                self._finished.emit(callback, outcome + (ticket, discard))
 
     @Slot(object, object)
     def _deliver(self, callback: Any, outcome: tuple) -> None:
-        """On the window's thread: hand the outcome to the callback (or to `problem`)."""
+        """On the window's thread: hand the outcome to the callback (or to `problem`).
+
+        A read-only job whose result arrives after Esc (discard_on_esc) gets
+        the cancel message instead of its result: Esc said "never mind".
+        """
         self._pending -= 1
-        kind, value = outcome
+        kind, value, ticket, discard = outcome
+        if kind == "ok":
+            on_done, on_error, label = callback
+            if discard and 0 <= ticket < self._cancel_below:
+                kind, value, callback = "cancelled", f"{CANCELLED}: {label or 'a job'} (its result was ignored).", on_error
+            else:
+                callback = on_done
         try:
             if kind == "ok":
                 if callback is not None:

@@ -9,11 +9,14 @@ text_box()     a one-line text box with a length limit (pasted text is limited t
 OptionsSection a "More options" button that shows or hides a group of options
 LoginBox       pick the login for one action (like --cookies): anonymous first by default
 number_box()   a whole-number box with a range (like --limit, --index)
+HintList       a list that shows a hint while it is empty (14.2.0)
+primary()      mark a button as the main one of its row (lavender; theme.py)
 """
 
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeyEvent, QPaintEvent, QPainter, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
     QLineEdit, QListWidget, QMessageBox, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
@@ -196,7 +199,7 @@ class LoginBox(QComboBox):
     def set_choices(self, choices: list[tuple[str, str]]) -> None:
         """Offer `choices` ((label, value) from services.login_choices), keeping the current pick.
 
-        Called by: MainWindow, whenever the Logins tab has read them.
+        Called by: MainWindow, whenever the Logins page has read them.
         """
         current = self.currentData()
         self.clear()
@@ -212,3 +215,60 @@ class LoginBox(QComboBox):
         """None for "anonymous first", else the login text (as --cookies takes it)."""
         data = self.currentData()
         return str(data) if data is not None else None
+
+
+class HintList(QListWidget):
+    """A one-choice list that, while empty, shows a short hint in its middle (14.2.0).
+
+    The hint is fixed text written by this program, drawn as plain text in
+    the palette's placeholder colour. set_hint() changes it (e.g. "No
+    results"). Called by: the search results, the queue, the download questions.
+
+    Signal:
+        space_pressed()   Space was pressed in the list, if `space_plays` is set
+                          (MainWindow: play / pause). Handled here, not with a
+                          QShortcut: Qt fires neither of two Space shortcuts on
+                          two lists, and a window-wide one would take Space away
+                          from a focused button.
+    """
+
+    space_pressed = Signal()
+
+    def __init__(self, hint: str, parent: Optional[QWidget] = None) -> None:
+        """Single selection; `hint` is shown while the list has no rows."""
+        super().__init__(parent)
+        self._hint = hint
+        self.space_plays = False
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Space (no Ctrl/Shift/Alt) -> space_pressed, when space_plays; every other key as usual."""
+        if (self.space_plays and event.key() == Qt.Key.Key_Space
+                and event.modifiers() == Qt.KeyboardModifier.NoModifier):
+            self.space_pressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def set_hint(self, hint: str) -> None:
+        """Show `hint` while the list is empty."""
+        if hint != self._hint:
+            self._hint = hint
+            self.viewport().update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Draw the rows; with none, the hint (word-wrapped, centred)."""
+        super().paintEvent(event)
+        if self.count() or not self._hint:
+            return
+        painter = QPainter(self.viewport())
+        painter.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
+        area = self.viewport().rect().adjusted(24, 24, -24, -24)
+        painter.drawText(area, int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), self._hint)
+        painter.end()
+
+
+def primary(button: QPushButton) -> QPushButton:
+    """Mark `button` as the main action of its row; theme.py colours it lavender. Returns it."""
+    button.setProperty("primary", True)
+    return button

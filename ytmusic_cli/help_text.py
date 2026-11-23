@@ -36,25 +36,35 @@ INSTALL (one time)
         pip install pyacoustid        # optional: AcoustID tag checking
         sudo apt install mpv ffmpeg libchromaprint-tools
 
-THE WINDOW (14.1.0)
+THE WINDOW (14.2.0)
     {prog} gui              the window. Needs PySide6:  pip install PySide6-Essentials
                             (or, pinned: pip install --require-hashes -r requirements.lock)
-      Listen tab            search; play, add to the queue or download a result;
-                            the queue; the player bar below every tab
-      Downloads tab         download a song, album or playlist; watch the
+    Pages, in the sidebar on the left (Ctrl+1 ... Ctrl+5):
+      Listen                search; play, add to the queue or download a result;
+                            the queue (the track playing now in bold)
+      Downloads             download a song, album or playlist; watch the
                             background downloader; answer its questions (the
-                            tab's title counts them)
-      Logins tab            `cookies status`; the default login; sign in with a
+                            sidebar counts them)
+      Logins                `cookies status`; the default login; sign in with a
                             browser; log out; `cookies keep`; browsers owned by
                             you; the auth file; cookie profiles (import, folder,
                             remove)
-      Browse tab            song, album, artist, playlist, lyrics, related,
+      Browse                song, album, artist, playlist, lyrics, related,
                             suggest, charts
-      Help tab              every help topic, and what is terminal-only
-      Settings (menu)       library folder (--outdir), tracker (--no-tracker),
-                            auth file (--auth); kept in window.json (0600)
-    Every option of play, queue and download is under "More options" in
-    its tab. Terminal only: --json, --quiet, --no-keep-alive, download
+      Help                  every help topic, and what is terminal-only
+    Login for this window   (sidebar) the login Play, Play queue and Download
+                            use, like --cookies; anonymous first by default
+    The player bar is at the bottom of every page: click or drag its bar to
+    jump in the track. Search results show their kind, the title in bold,
+    then artists, album, length and year, and the marks "In library" and
+    "Unavailable".
+    Menus: File (Settings: library folder, tracker, auth file; kept in
+    window.json, 0600), View (pages, the message log, Theme: light, dark or
+    like your system, and an accent colour, lavender by default), Playback,
+    Logins, Help (keyboard shortcuts). Space plays/pauses in the result and
+    queue lists; Esc drops the jobs still waiting their turn.
+    Every option of play, queue and download is under "More options" on
+    its page. Terminal only: --json, --quiet, --no-keep-alive, download
     --wait and --parallel, queue list --watch.
     The window refuses to run as root, and only one window opens at a
     time. The commands below keep working as before; the window and the
@@ -750,7 +760,7 @@ SIGN IN WITH A BROWSER (easiest)
     when YouTube refuses a stream with a sign-in error does playback (in
     a terminal or the window) ask whether to sign in now; answer [3]
     there to turn that question off. Downloads offer your Firefox login
-    then, as before. The window can also sign in from its Logins tab.
+    then, as before. The window can also sign in from its Logins page.
 
 ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
     YouTube Music hides some albums' tracks from signed-out lookups (and

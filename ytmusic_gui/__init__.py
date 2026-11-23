@@ -3,21 +3,25 @@
 HOW TO RUN
     python 14.1.3.py gui            (needs PySide6-Essentials; see requirements.in)
 
-THE WINDOW (14.1.0)
-    Five tabs above the message log and the player bar, and a Settings menu:
+THE WINDOW (14.2.0)
+    A sidebar of five pages, the message log under them, the player bar at
+    the bottom, and the menus File, View, Playback, Logins, Help:
       Listen     search, play, add to the queue or download a result; the queue
       Downloads  start a download (song, album or playlist, in m4a/opus/mp3/best),
                  watch the background downloader, answer its questions; the
-                 tab's title counts the questions waiting
+                 sidebar counts the questions waiting
       Logins     what `cookies status` shows; choose the default login, sign in
                  with a browser, log out, `cookies keep` and its test, browsers
                  owned by you, the auth file, cookie profiles (import, folder,
                  remove)
       Browse     song, album, artist, playlist, lyrics, related, suggest, charts
       Help       every help topic, and the options that are terminal-only
-      Settings   library folder, tracker, auth file (settings.py; window.json)
-    Every option of play, queue add, queue play and download is in its tab
-    under "More options" (14.1.0).
+      Settings   (File menu) library folder, tracker, auth file (settings.py; window.json)
+    The sidebar also holds the window's ONE login (Play, Play queue and
+    Download; the GUI's --cookies). Every other option of play, queue add,
+    queue play and download is on its page under "More options".
+    The look (theme.py): Fusion, light or dark like your system (or chosen
+    in View > Theme), with an accent colour, lavender by default.
 
 The window is a second "front end" on the same program as the command
 line. It does no music work itself: everything goes through
@@ -28,22 +32,29 @@ MODULE MAP (in the order they build on each other)
     launch.py        run(): checks PySide6 like every library, then opens the window.
                      Imports no Qt at the top, so a missing or unsafe PySide6
                      gives a clear message instead of a crash.
+    theme.py         the look: Fusion, light/dark palettes, accent colours (14.2.0)
+    icons.py         the player's and the pages' icons, drawn in the theme's colours
     common.py        small helpers: plain-text labels, time format, yes/no and
-                     list questions, input cleaning, option groups, login lists
+                     list questions, input cleaning, option groups, the login
+                     list, lists with a hint while empty
     workers.py       JobRunner: runs slow work on a background thread and hands
                      the result back to the window's thread
     bridge.py        QtUI: the window's "user interface" for the shared core
                      (messages -> the log; questions -> dialogs)
     log_panel.py     the message log at the bottom of the window
-    player_bar.py    Previous / Play-Pause / Next / Stop, the title and progress
-    search_panel.py  the search box and its results; Play, Add to queue, Download
+    player_bar.py    Previous / Play-Pause / Next / Stop, the title, the progress
+                     bar you can jump in (14.2.0)
+    search_panel.py  the search box and its results (two-line rows with marks);
+                     Play, Add to queue, Download
     queue_panel.py   the stored queue; Play queue, Remove, Clear
-    downloads_panel.py  the Downloads tab (14.0.1)
-    logins_panel.py  the Logins tab (14.0.1)
-    browse_panel.py  the Browse tab (14.1.0)
-    help_panel.py    the Help tab (14.1.0)
+    downloads_panel.py  the Downloads page (14.0.1)
+    logins_panel.py  the Logins page (14.0.1)
+    browse_panel.py  the Browse page (14.1.0)
+    help_panel.py    the Help page (14.1.0)
     settings.py      the window's settings (window.json) and the Settings dialog (14.1.0)
-    main_window.py   MainWindow: puts the panels and tabs together; start-up and closing
+    sidebar.py       the page list and the window's one login (14.2.0)
+    main_window.py   MainWindow: puts the sidebar, pages, menus and shortcuts
+                     together; start-up and closing
     app.py           main(): QApplication, installs QtUI, shows the window
 
 THREADS (why the window never freezes)
@@ -51,13 +62,16 @@ THREADS (why the window never freezes)
     (network, starting mpv) runs on a background thread from workers.py:
         work     search, add to queue, play, play queue, remove, clear,
                  start a download, answer a download question, stop the
-                 downloader, the Browse tab's lookups
-        player   Previous / Play-Pause / Next / Stop (quick; never waits
-                 behind a slow search)
+                 downloader, the Browse page's lookups
+        player   Previous / Play-Pause / Next / Stop, jumps in the track
+                 (quick; never waits behind a slow search)
         poll     the player status, the queue and the downloader's state,
                  refreshed on a timer
-        logins   everything in the Logins tab (a browser sign-in waits until
+        logins   everything on the Logins page (a browser sign-in waits until
                  you close that browser, so it gets its own thread)
+    Esc drops the work jobs still waiting their turn; a running search or
+    lookup has its result ignored; a running play, add or download always
+    finishes; every dropped job says so in the log (workers.py).
     Results come back to the GUI thread through Qt signals, which are safe
     to send between threads. Only the GUI thread touches widgets.
 

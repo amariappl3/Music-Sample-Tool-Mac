@@ -1,4 +1,4 @@
-"""ytmusic_gui/help_panel.py: HelpPanel, the Help tab (14.1.0).
+"""ytmusic_gui/help_panel.py: HelpPanel, the Help page (14.1.0).
 
     [overview v]   (every `help` topic, the same text the terminal prints)
     ...
@@ -28,7 +28,7 @@ TERMINAL ONLY (not in the window, on purpose)
                                 the window always uses the background downloader
     queue list --watch          reprints the queue as it changes; the window's
                                 queue is re-read every few seconds anyway
-    help, --version             this tab, and the version in the window's title
+    help, --version             this page, and the version in the window's title
 """
 
 

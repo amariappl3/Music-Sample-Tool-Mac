@@ -1,13 +1,19 @@
 """ytmusic_gui/search_panel.py: SearchPanel, the search box and its results.
 
     [ search words ............ ] [Everything v] [25] [Search] [Last search]
-    results, one per line
+    | SONG  | Title (bold)                                       [In library]
+    |       | Artist, Artist · Album · 3:07 · 2019
     [Play]  [Add to queue]  [Download]
     More options ▸   (the command line's options for play and queue add)
         Play:  [ ] show video (--video)   [ ] skip the track playing now
                (--skip-current)   [ ] start paused (--pause-at-start)
-               Login: [Anonymous first v] (--cookies)
         Add:   Album gaps: [Ask v] (--album-fill)   Playlist tracks: [100] (--limit)
+
+Each result is drawn on two lines (ResultDelegate, 14.2.0): its kind, the
+title in bold, then the artists, album, length and year, in the full text
+colour. Marks on the right: "In library" (downloaded; plays from the file)
+and "Unavailable" (YouTube Music says it cannot be played). The login for
+Play is the window's one login, in the sidebar (14.2.0; --cookies).
 
 Double-clicking a song plays it; double-clicking an album or playlist adds
 it to the queue. When a search finds nothing, the closest matches are
@@ -19,17 +25,19 @@ the last search, from the window or a terminal (what --use-last and
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QListWidget, QListWidgetItem,
-    QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QHBoxLayout, QListWidgetItem, QPushButton, QStyle,
+    QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
 from ytmusic_cli.constants import _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY
 
-from .common import LoginBox, OptionsSection, clean, number_box, plain_label, text_box
-from .workers import JobRunner
+from . import theme
+from .common import HintList, OptionsSection, clean, number_box, plain_label, primary, text_box
+from .workers import CANCELLED, JobRunner
 
 # What the kind box offers, and the search kind each means (None: everything).
 _KINDS = [("Everything", None), ("Songs", "songs"), ("Videos", "videos"), ("Albums", "albums"),
@@ -37,6 +45,11 @@ _KINDS = [("Everything", None), ("Songs", "songs"), ("Videos", "videos"), ("Albu
 # How a result type is added to the queue (artists cannot be).
 _QUEUE_KIND = {"song": "song", "video": "song", "album": "album", "playlist": "playlist"}
 _PLAYABLE = ("song", "video")
+# Where a result's marks ("In library", "Unavailable") are kept on its list row.
+_MARKS_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+IN_LIBRARY, UNAVAILABLE = "In library", "Unavailable"
+_EMPTY_HINT = ("Search for a song, album, artist or playlist above.\n"
+               "Double-click a song to play it, or an album or playlist to add it to the queue.")
 
 
 def describe(result: services.SearchResult) -> str:
@@ -51,6 +64,121 @@ def describe(result: services.SearchResult) -> str:
     return f"{result.type.capitalize()}: {name}" + (f"  ({extra})" if extra else "")
 
 
+def marks(result: services.SearchResult, downloaded: set[str]) -> tuple[str, ...]:
+    """The marks shown on a result's row: "In library" and/or "Unavailable".
+
+    "Unavailable" only when YouTube Music itself says so (isAvailable is
+    False); a missing field means nothing. Called by: SearchPanel.show_results().
+    """
+    found = []
+    if result.id in downloaded:
+        found.append(IN_LIBRARY)
+    if result.raw.get("isAvailable") is False:
+        found.append(UNAVAILABLE)
+    return tuple(found)
+
+
+class ResultDelegate(QStyledItemDelegate):
+    """Draws one search result on two lines: kind, bold title, then artists · album · length · year.
+
+    Everything is drawn with QPainter.drawText, which only ever draws plain
+    text, and cut to fit with "…" (a long title never widens the window).
+    The row's own text (describe()) is still what copying and screen
+    readers get. Artist and album use the full text colour (not muted).
+    """
+
+    _PAD = 7          # pixels around and between the parts of a row
+
+    def _fonts(self, base: QFont) -> tuple[QFont, QFont]:
+        """(bold title font, small bold font for the kind and the marks), from the list's font."""
+        title = QFont(base)
+        title.setBold(True)
+        small = QFont(base)
+        small.setBold(True)
+        size = base.pointSizeF()
+        if size > 0:
+            small.setPointSizeF(max(size * 0.78, 7.0))
+        return title, small
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> QSize:
+        """Two lines of text plus padding."""
+        title, _small = self._fonts(option.font)
+        height = QFontMetrics(title).height() + option.fontMetrics.height() + 3 * self._PAD
+        return QSize(200, height)                      # the width: whatever the list gives
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem,
+              index: QModelIndex | QPersistentModelIndex) -> None:
+        """Draw the row: background and selection (Qt's), then the kind, the two lines and the marks."""
+        result = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(result, services.SearchResult):
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""                                  # Qt draws only the background and selection
+        widget = opt.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, widget)
+
+        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        text_color = opt.palette.color(QPalette.ColorRole.HighlightedText if selected
+                                       else QPalette.ColorRole.Text)
+        colors = theme.colors(widget) if widget is not None else None
+        title_font, small_font = self._fonts(opt.font)
+        small_fm = QFontMetrics(small_font)
+        pad = self._PAD
+        area = opt.rect.adjusted(pad + 3, pad, -pad - 3, -pad)
+        chip_h = small_fm.height() + 4
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # The kind, in a lavender label of the same width on every row (so titles line up).
+        kind = (result.type or "?").upper()[:9]
+        chip_w = max(small_fm.horizontalAdvance(word) for word in ("PLAYLIST", "EPISODE", kind)) + 14
+        chip = QRect(area.left(), area.center().y() - chip_h // 2, chip_w, chip_h)
+        if colors is not None:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(colors.chip)
+            painter.drawRoundedRect(chip, 4, 4)
+            painter.setPen(colors.chip_text)
+        else:
+            painter.setPen(text_color)
+        painter.setFont(small_font)
+        painter.drawText(chip, int(Qt.AlignmentFlag.AlignCenter), kind)
+
+        # The marks, from the right edge leftwards, outlined.
+        right = area.right()
+        for mark in reversed(index.data(_MARKS_ROLE) or ()):
+            width = small_fm.horizontalAdvance(mark) + 14
+            box = QRect(right - width + 1, chip.top(), width, chip_h)
+            if selected or colors is None:
+                color = text_color
+            else:
+                color = colors.warning if mark == UNAVAILABLE else colors.accent
+            painter.setPen(QPen(color, 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(box.adjusted(0, 0, -1, -1), 4, 4)
+            painter.drawText(box, int(Qt.AlignmentFlag.AlignCenter), mark)
+            right = box.left() - pad
+
+        # The two lines: the title (bold), then who, album, length, year.
+        left = chip.right() + pad + 4
+        width = max(right - left - pad, 10)
+        title_fm = QFontMetrics(title_font)
+        line1 = QRect(left, area.top(), width, title_fm.height())
+        line2 = QRect(left, line1.bottom() + 1 + pad // 2, width, opt.fontMetrics.height())
+        who = ", ".join(a for a in result.artists if a)
+        details = " \u00b7 ".join(x for x in (who, result.album, result.duration, result.year) if x)
+        painter.setPen(text_color)
+        painter.setFont(title_font)
+        painter.drawText(line1, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                         title_fm.elidedText(result.title or "(no title)", Qt.TextElideMode.ElideRight, width))
+        painter.setFont(opt.font)
+        painter.drawText(line2, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                         opt.fontMetrics.elidedText(details, Qt.TextElideMode.ElideRight, width))
+        painter.restore()
+
+
 class SearchPanel(QWidget):
     """The search box, the results list, and Play / Add to queue.
 
@@ -58,7 +186,7 @@ class SearchPanel(QWidget):
         queue_changed()                  something was added to the queue (the queue
                                          panel refreshes)
         download_requested(target, kind, title)
-                                         Download was pressed (the Downloads tab
+                                         Download was pressed (the Downloads page
                                          queues it, in its chosen format)
     """
 
@@ -66,10 +194,11 @@ class SearchPanel(QWidget):
     download_requested = Signal(str, str, str)
 
     def __init__(self, work: JobRunner, report: Callable[[str, bool], None],
-                 parent: QWidget | None = None) -> None:
-        """`work` runs searches and actions; `report(message, is_error)` shows results."""
+                 login: Callable[[], Optional[str]], parent: QWidget | None = None) -> None:
+        """`work` runs searches and actions; `report(message, is_error)` shows results;
+        `login()` is the window's login for Play (the sidebar's; None = anonymous first)."""
         super().__init__(parent)
-        self._work, self._report = work, report
+        self._work, self._report, self._login = work, report, login
         self._client: Optional[services.YouTubeMusic] = None
         self._root: Optional[Path] = None
 
@@ -79,27 +208,33 @@ class SearchPanel(QWidget):
             self.kind.addItem(label)
         self.limit = number_box(1, _MAX_LIMIT, 25)
         self.limit.setToolTip("How many results (--limit)")
-        self.search_button = QPushButton("Search")
+        self.kind.setToolTip("What kind of result to look for")
+        self.search_button = primary(QPushButton("Search"))
+        self.search_button.setToolTip("Search YouTube Music (Enter in the box; Ctrl+F jumps to the box)")
         self.last_button = QPushButton("Last search")
         self.last_button.setToolTip("Show the saved results of the last search (--use-last / --from-cache)")
         self.heading = plain_label("", stretch=True)
-        self.results = QListWidget()
-        self.results.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.play_button = QPushButton("Play")
+        self.results = HintList(_EMPTY_HINT)
+        self.results.setItemDelegate(ResultDelegate(self.results))
+        self.results.setAlternatingRowColors(True)
+        self.results.setUniformItemSizes(True)        # every row is two lines: faster layout
+        # Rows fit the width (long text ends in "…"); never a sideways scroll bar.
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.play_button = primary(QPushButton("Play"))
+        self.play_button.setToolTip("Play the selected song now (double-click does the same)")
         self.add_button = QPushButton("Add to queue")
+        self.add_button.setToolTip("Add the selected song, album or playlist to the end of the queue")
         self.download_button = QPushButton("Download")
-        self.download_button.setToolTip("Download into your library (format: see the Downloads tab)")
+        self.download_button.setToolTip("Download into your library (format: see the Downloads page)")
         self.options = OptionsSection()
         self.video = QCheckBox("Show video (--video)")
         self.skip_current = QCheckBox("Skip the track playing now (--skip-current)")
         self.pause_at_start = QCheckBox("Start paused (--pause-at-start)")
-        self.login = LoginBox()
         self.album_fill = QComboBox()
         for mode in _ALBUM_FILL_MODES:
             self.album_fill.addItem("Ask (a menu)" if mode == "ask" else mode, mode)
         self.playlist_limit = number_box(1, _MAX_LIMIT, 100)
         for label, widget in (("Play:", self.video), ("", self.skip_current), ("", self.pause_at_start),
-                              ("Login for Play (--cookies):", self.login),
                               ("Album gaps (--album-fill):", self.album_fill),
                               ("Playlist tracks to add (--limit):", self.playlist_limit)):
             self.options.add_row(label, widget)
@@ -164,21 +299,26 @@ class SearchPanel(QWidget):
         self.heading.setText(f"Searching for {words!r} ...")
         self.search_button.setEnabled(False)
 
-        def work() -> tuple[list[services.SearchResult], list[services.SearchResult]]:
-            """Search; when nothing is found, also look for close matches."""
+        def work() -> tuple[list[services.SearchResult], list[services.SearchResult], set[str]]:
+            """Search; when nothing is found, also look for close matches; then which are downloaded."""
             found = services.search(client, words, kind, limit=limit)
-            return found, ([] if found else services.did_you_mean(client, words, kind))
+            close = [] if found else services.did_you_mean(client, words, kind)
+            return found, close, services.in_library(client, found or close)
 
         def failed(message: str, bug: bool) -> None:
             self.search_button.setEnabled(True)
-            self.heading.setText("Search failed.")
+            self.heading.setText("Search cancelled." if message.startswith(CANCELLED) else "Search failed.")
             self._report(message, True)
 
-        self._work.submit(work, lambda found: self.show_results(words, *found), failed, "Search")
+        self._work.submit(work, lambda found: self.show_results(words, *found), failed, "Search",
+                          discard_on_esc=True)
 
     def show_results(self, words: str, found: list[services.SearchResult],
-                     close: list[services.SearchResult]) -> None:
-        """Fill the list with `found`, or with the close matches `close` when nothing was found."""
+                     close: list[services.SearchResult], downloaded: Optional[set[str]] = None) -> None:
+        """Fill the list with `found`, or with the close matches `close` when nothing was found.
+
+        `downloaded`: the IDs that are in your library (services.in_library).
+        """
         self.search_button.setEnabled(True)
         self.results.clear()
         shown = found or close
@@ -188,9 +328,14 @@ class SearchPanel(QWidget):
             self.heading.setText(f"No results for {words!r}. Did you mean:")
         else:
             self.heading.setText(f"No results for {words!r}.")
+        self.results.set_hint("Nothing found. Try other words, or another kind (Songs, Albums ...)."
+                              if not shown else _EMPTY_HINT)
         for result in shown:
-            item = QListWidgetItem(describe(result))
+            found_marks = marks(result, downloaded or set())
+            # The row's text (copying, screen readers) names the marks too; the delegate draws them.
+            item = QListWidgetItem(describe(result) + "".join(f"  [{m}]" for m in found_marks))
             item.setData(Qt.ItemDataRole.UserRole, result)   # the result itself travels with its line
+            item.setData(_MARKS_ROLE, found_marks)
             self.results.addItem(item)
         if shown:
             self.results.setCurrentRow(0)
@@ -202,17 +347,22 @@ class SearchPanel(QWidget):
         if client is None:
             return
 
-        def done(saved: Optional[services.LastSearch]) -> None:
+        def work() -> tuple[Optional[services.LastSearch], set[str]]:
+            saved = services.last_search(client)
+            return saved, services.in_library(client, saved.results) if saved is not None else set()
+
+        def done(value: tuple[Optional[services.LastSearch], set[str]]) -> None:
+            saved, downloaded = value
             if saved is None or not saved.results:
                 self.heading.setText("No saved search (none yet, or older than 14 days).")
                 self.results.clear()
                 self._update_buttons()
                 return
-            self.show_results(saved.query, saved.results, [])
+            self.show_results(saved.query, saved.results, [], downloaded)
             self.heading.setText(f"Last search: {len(saved.results)} result(s) for {saved.query!r}")
 
-        self._work.submit(lambda: services.last_search(client), done,
-                          lambda message, bug: self._report(message, True), "Last search")
+        self._work.submit(work, done, lambda message, bug: self._report(message, True), "Last search",
+                          discard_on_esc=True)
 
     # ---- acting on a result --------------------------------------------
 
@@ -247,7 +397,7 @@ class SearchPanel(QWidget):
 
         video, skip, paused = (self.video.isChecked(), self.skip_current.isChecked(),
                                self.pause_at_start.isChecked())
-        login = self.login.value()
+        login = self._login()
 
         def done_with_notes(outcome: services.PlayOutcome) -> None:
             done(outcome)
@@ -293,7 +443,7 @@ class SearchPanel(QWidget):
                           done, lambda message, bug: self._report(message, True), "Add to queue")
 
     def download_selected(self) -> None:
-        """Hand the selected song, album or playlist to the Downloads tab (download_requested)."""
+        """Hand the selected song, album or playlist to the Downloads page (download_requested)."""
         chosen = self.selected()
         if chosen is None or self._client is None or chosen.type not in _QUEUE_KIND:
             return

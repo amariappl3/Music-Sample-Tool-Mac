@@ -1,11 +1,10 @@
-"""ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads tab (14.0.1).
+"""ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads page (14.0.1).
 
     [ link, ID, or song search ......... ] [Song v] [m4a v] [Download]
     More options ▸   (the command line's options for download)
         result [1] (--index)   playlist tracks [100] (--limit)   album gaps [Ask v]
         (--album-fill)   [ ] keep the video too (--video)   [ ] download again and
         replace tracks you have (--no-skip-existing)   [ ] never ask (--yes)
-        Login: [Anonymous first v] (--cookies)
     Background downloader: running                  (re-read every few seconds)
       Download thread 1: downloading "..."; 2 track(s) waiting
       ...
@@ -18,8 +17,9 @@ Downloads always go to the background downloader, the same one the
 `download` command uses, so a download keeps going when the window is
 closed, and `download --status` in a terminal sees the same jobs. A track
 that needs your answer (already in your library, a sign-in error, AcoustID
-tags that differ) waits in the list at the bottom; the tab's title shows how
-many are waiting. Answer them when you like.
+tags that differ) waits in the list at the bottom; the sidebar shows how
+many are waiting. Answer them when you like. The login used from the start
+is the window's one login, in the sidebar (14.2.0; --cookies).
 Terminal only: --wait, --parallel and --quiet (downloading inside one
 command and waiting for it); the window always uses the background
 downloader.
@@ -29,8 +29,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QListWidget, QListWidgetItem,
-    QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QHBoxLayout, QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
@@ -39,7 +38,7 @@ from ytmusic_cli.constants import (
 )
 
 from .common import (
-    LoginBox, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, text_box,
+    HintList, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, primary, text_box,
 )
 from .workers import JobRunner
 
@@ -50,16 +49,17 @@ class DownloadsPanel(QWidget):
     """Start downloads, watch the background downloader, answer its questions.
 
     Signal:
-        waiting_changed(count)   how many questions wait (MainWindow puts it in the tab title)
+        waiting_changed(count)   how many questions wait (MainWindow shows it in the sidebar)
     """
 
     waiting_changed = Signal(int)
 
     def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
-                 parent: Optional[QWidget] = None) -> None:
-        """`work` starts downloads and sends answers, `poll` re-reads the state; `report` shows results."""
+                 login: Callable[[], Optional[str]], parent: Optional[QWidget] = None) -> None:
+        """`work` starts downloads and sends answers, `poll` re-reads the state; `report` shows results;
+        `login()` is the window's login (the sidebar's; None = anonymous first)."""
         super().__init__(parent)
-        self._work, self._poll, self._report = work, poll, report
+        self._work, self._poll, self._report, self._login = work, poll, report, login
         self._client: Optional[services.YouTubeMusic] = None
         self._questions: list[services.DownloadQuestion] = []
         self._again = False                   # a refresh was asked while the poller was busy
@@ -71,7 +71,10 @@ class DownloadsPanel(QWidget):
         self.audio_format = QComboBox()
         for fmt in AUDIO_FORMATS:
             self.audio_format.addItem(fmt, fmt)
-        self.download_button = QPushButton("Download")
+        self.kind.setToolTip("What the link or ID is: a song, an album or a playlist")
+        self.audio_format.setToolTip("The audio format to save (--format)")
+        self.download_button = primary(QPushButton("Download"))
+        self.download_button.setToolTip("Hand it to the background downloader (Enter in the box)")
         self.options = OptionsSection()
         self.index = number_box(1, _MAX_LIMIT, 1)
         self.limit = number_box(1, _MAX_LIMIT, 100)
@@ -82,20 +85,20 @@ class DownloadsPanel(QWidget):
         self.replace = QCheckBox("Download again and replace tracks you already have (--no-skip-existing)")
         self.never_ask = QCheckBox("Never ask: keep tracks you have, keep YouTube's tags, offer no "
                                    "login (--yes)")
-        self.login = LoginBox()
         for label, widget in (("Search result, for a song (--index):", self.index),
                               ("Playlist tracks (--limit):", self.limit),
                               ("Album gaps (--album-fill):", self.album_fill),
-                              ("", self.keep_video), ("", self.replace), ("", self.never_ask),
-                              ("Login from the start (--cookies):", self.login)):
+                              ("", self.keep_video), ("", self.replace), ("", self.never_ask)):
             self.options.add_row(label, widget)
         self.state = QPlainTextEdit()
         self.state.setReadOnly(True)          # plain text only: titles cannot format themselves
+        self.state.setPlaceholderText("The background downloader's state appears here.")
         self.waiting_heading = plain_label("Waiting for your answer: none", stretch=True)
-        self.questions = QListWidget()
-        self.questions.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.questions = HintList("No downloads are waiting for an answer.")
         self.answer_button = QPushButton("Answer ...")
+        self.answer_button.setToolTip("Answer the selected question (double-click does the same)")
         self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.setToolTip("Read the downloader's state now (it is re-read every 3 seconds)")
         self.stop_button = QPushButton("Stop downloader")
         self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
                                     "a track being downloaded finishes first")
@@ -214,7 +217,7 @@ class DownloadsPanel(QWidget):
         index, limit = self.index.value(), self.limit.value()
         album_fill = None if fill_mode == "ask" else str(fill_mode)
         video, skip_existing = self.keep_video.isChecked(), not self.replace.isChecked()
-        never_ask, login = self.never_ask.isChecked(), self.login.value()
+        never_ask, login = self.never_ask.isChecked(), self._login()
 
         def done(lines: list[str]) -> None:
             self._report("\n".join(lines), False)

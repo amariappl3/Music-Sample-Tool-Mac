@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from ytmusic_cli import services
 
+from . import theme
 from .bridge import QtUI
 from .main_window import MainWindow
 
@@ -21,15 +22,19 @@ def main(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
       1. Make the QApplication. It gets only the program name, never your
          other arguments: Qt reads options such as -platformpluginpath from
          them, which could make it load code from another folder.
-      2. Install QtUI, so the shared core's messages and questions come to
+      2. The look (theme.install): Fusion, light/dark like your system,
+         lavender; the window then applies your saved View > Theme choice.
+      3. Install QtUI, so the shared core's messages and questions come to
          the window (services.set_ui).
-      3. Show the window and start the background preparation.
-      4. app.exec() runs Qt's event loop: it waits for clicks, timers and
+      4. Show the window and start the background preparation.
+      5. app.exec() runs Qt's event loop: it waits for clicks, timers and
          signals, and returns when the last window closes.
     Called by: launch.run().
     """
     app = QApplication.instance() or QApplication([sys.argv[0] if sys.argv else "ytmusic"])
     app.setApplicationName("YouTube Music CLI")
+    if isinstance(app, QApplication):        # always, unless something made a non-window Qt app
+        theme.install(app)
     ui = QtUI()
     services.set_ui(ui)
     window = MainWindow(ui, outdir=outdir, auth=auth, use_tracker=use_tracker)

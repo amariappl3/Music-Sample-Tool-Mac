@@ -8,7 +8,9 @@
         Add: [ link, ID or song search ] [Song v] result [1] [Add]   (queue add)
              album gaps and playlist tracks: as set in the search panel's options
         Play queue: [ ] add to the running playlist (--no-clear)  [ ] show video
-             (--video)  Login: [Anonymous first v] (--cookies)
+             (--video)
+    The track playing now is in bold. The login for Play queue is the
+    window's one login, in the sidebar (14.2.0; --cookies).
 
 The list is the same stored queue the command line uses (`queue list`),
 so changes made in a terminal show up here too: it is re-read every few
@@ -20,17 +22,18 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton,
-    QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QHBoxLayout, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
 from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS, YTMusicWrapperError
 
-from .common import LoginBox, OptionsSection, ask_yes_no, clean, number_box, plain_label, text_box
+from .common import HintList, OptionsSection, ask_yes_no, clean, number_box, plain_label, primary, text_box
 from .workers import JobRunner
 
 _REFRESH_MS = 3000        # re-read the stored queue this often
+_EMPTY_HINT = ("The queue is empty.\nAdd songs, albums or playlists from the search results "
+               "(Add to queue, or double-click an album).")
 
 
 class QueuePanel(QWidget):
@@ -45,20 +48,22 @@ class QueuePanel(QWidget):
     add_requested = Signal(str, str, int)
 
     def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
-                 parent: QWidget | None = None) -> None:
-        """`work` runs changes, `poll` re-reads the queue; `report(message, is_error)` shows results."""
+                 login: Callable[[], Optional[str]], parent: QWidget | None = None) -> None:
+        """`work` runs changes, `poll` re-reads the queue; `report(message, is_error)` shows results;
+        `login()` is the window's login for Play queue (the sidebar's; None = anonymous first)."""
         super().__init__(parent)
-        self._work, self._poll, self._report = work, poll, report
+        self._work, self._poll, self._report, self._login = work, poll, report, login
         self._root: Optional[Path] = None
         self._entries: list[services.QueueEntry] = []
         self._again = False                   # a refresh was asked while the poller was busy
 
         self.heading = plain_label("Queue", stretch=True)
-        self.entries = QListWidget()
-        self.entries.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.play_button = QPushButton("Play queue")
-        self.play_button.setToolTip("Play the queue, starting at the selected track")
+        self.entries = HintList(_EMPTY_HINT)
+        self.entries.setAlternatingRowColors(True)
+        self.play_button = primary(QPushButton("Play queue"))
+        self.play_button.setToolTip("Play the queue, starting at the selected track (double-click a track)")
         self.remove_button = QPushButton("Remove")
+        self.remove_button.setToolTip("Remove the selected track from the queue")
         self.clear_button = QPushButton("Clear")
         self.clear_button.setToolTip("Remove every track except the one playing now")
         self.clear_all_button = QPushButton("Clear all")
@@ -79,11 +84,10 @@ class QueuePanel(QWidget):
             add_layout.addWidget(widget)
         self.no_clear = QCheckBox("Add to the running playlist instead of replacing it (--no-clear)")
         self.video = QCheckBox("Show video (--video)")
-        self.login = LoginBox()
         # row_widget, not widget: the loop above already uses `widget` for
         # its own, narrower kinds of widget (mypy keeps one type per name).
         for label, row_widget in (("Queue add:", add_row), ("Play queue:", self.no_clear),
-                                  ("", self.video), ("Login for Play queue (--cookies):", self.login)):
+                                  ("", self.video)):
             self.options.add_row(label, row_widget)
 
         buttons = QHBoxLayout()
@@ -160,9 +164,14 @@ class QueuePanel(QWidget):
         self._entries = state.entries
         self.entries.clear()
         for number, entry in enumerate(state.entries, 1):
-            mark = ">" if number - 1 == state.playing_index else " "
-            item = QListWidgetItem(f"{mark} {number:>3}. {entry.label()}  [{entry.source or 'remote'}]")
+            playing = number - 1 == state.playing_index
+            item = QListWidgetItem(f"{'>' if playing else ' '} {number:>3}. {entry.label()}  "
+                                   f"[{entry.source or 'remote'}]")
             item.setData(Qt.ItemDataRole.UserRole, entry.video_id)
+            if playing:                                     # the track playing now stands out
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
             self.entries.addItem(item)
             if selected is not None and entry.video_id == selected:
                 self.entries.setCurrentItem(item)
@@ -207,7 +216,7 @@ class QueuePanel(QWidget):
                 self._report(f"Queued {result.count} track(s), but mpv is not playing. "
                              + (result.probe_msg or result.stderr_tail or ""), True)
 
-        video, no_clear, login = self.video.isChecked(), self.no_clear.isChecked(), self.login.value()
+        video, no_clear, login = self.video.isChecked(), self.no_clear.isChecked(), self._login()
         self._report("Starting the queue ...", False)
         self._run(lambda: services.start_queue(root, start, video=video, no_clear=no_clear, login=login),
                   done, "Play queue")

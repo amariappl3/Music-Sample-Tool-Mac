@@ -1,4 +1,4 @@
-"""ytmusic_gui/browse_panel.py: BrowsePanel, the Browse tab (14.1.0).
+"""ytmusic_gui/browse_panel.py: BrowsePanel, the Browse page (14.1.0).
 
     Look up: [Song v] [ ID or link ............. ] tracks [100] [Look up]
     Suggest: [ start of a search ..... ] [Suggest]
