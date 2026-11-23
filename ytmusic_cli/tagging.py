@@ -104,31 +104,47 @@ def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[
         return None
     if not isinstance(response, dict) or response.get("status") != "ok":
         return None
-    results = response.get("results") or []
-    if not results:
+    # Every level of the answer is checked before it is read: a changed or
+    # damaged answer means "no AcoustID check" (the track stays as YouTube
+    # Music named it), never a crash that would mark a good download as
+    # failed (14.2.1).
+    results = response.get("results")
+    best = results[0] if isinstance(results, list) and results else None
+    if not isinstance(best, dict):
+        if results:                       # something came back, but not in the known shape
+            print("  [sidecar] AcoustID's answer could not be read; the tags stay as they are.",
+                  file=sys.stderr)
         return None
-    best = results[0]
     score = best.get("score", 0.0)
-    if not isinstance(score, (int, float)) or score < 0.5:
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not score >= 0.5:
+        return None                       # also refuses NaN (every comparison with NaN is False)
+    recordings = best.get("recordings")
+    rec = recordings[0] if isinstance(recordings, list) and recordings else None
+    if not isinstance(rec, dict):
         return None
-    recordings = best.get("recordings") or []
-    if not recordings:
-        return None
-    rec = recordings[0]
     artist = ""
-    artists = rec.get("artists") or []
-    if artists and isinstance(artists[0], dict):
-        artist = _clamp_text(artists[0].get("name") or "")
-    title = _clamp_text(rec.get("title") or "")
+    artists = rec.get("artists")
+    if isinstance(artists, list) and artists and isinstance(artists[0], dict):
+        artist = _clamp_text(_text(artists[0].get("name")))
+    title = _clamp_text(_text(rec.get("title")))
     album = ""
-    for rg in rec.get("releasegroups") or []:
-        if isinstance(rg, dict) and rg.get("title"):
-            album = _clamp_text(rg["title"])
+    groups = rec.get("releasegroups")
+    for rg in groups if isinstance(groups, list) else []:
+        if isinstance(rg, dict) and _text(rg.get("title")):
+            album = _clamp_text(_text(rg.get("title")))
             break
     return {
         "artist": artist, "album": album, "title": title,
         "track_number": None, "score": float(score), "source": "acoustid",
     }
+
+
+def _text(value: Any) -> str:
+    """`value` if it is text, else "" (AcoustID fields are read only as text).
+
+    Called by: _sidecar_fingerprint_lookup().
+    """
+    return value if isinstance(value, str) else ""
 
 
 def _sidecar_verify(file_path: Path) -> Optional[dict[str, Any]]:

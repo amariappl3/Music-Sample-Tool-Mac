@@ -41,6 +41,33 @@ from .ui import get_ui
 # 12. YTMUSIC WRAPPER
 # ============================================================================
 
+
+def _expect(answer: Any, kind: type, what: str) -> Any:
+    """`answer` if it has the shape this tool reads (a dict = a page, a list = rows); else a clean error.
+
+    YouTube Music changes its answers from time to time, and ytmusicapi
+    passes them on as they come. A page where a list should be (or a number,
+    or nothing usable) used to crash further down with a bare TypeError; it
+    now stops here, saying what was expected (14.2.1).
+    Called by: every YouTubeMusic method that reads an answer.
+    """
+    if isinstance(answer, kind) and not isinstance(answer, bool):
+        return answer
+    expected = "a page" if kind is dict else "a list"
+    raise YTMusicWrapperError(
+        f"YouTube Music sent {what} this tool cannot read (expected {expected}, got "
+        f"{type(answer).__name__}). YouTube Music may have changed its answers; a newer "
+        "ytmusicapi usually fixes this.")
+
+
+def _rows(value: Any) -> list[dict[str, Any]]:
+    """The dict rows of a list-valued field (tracks, other versions ...); [] for anything else.
+
+    Called by: the YouTubeMusic methods that walk tracks or versions.
+    """
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+
 class YouTubeMusic:
     """Everything that talks to YouTube Music, through the ytmusicapi library.
 
@@ -306,7 +333,8 @@ class YouTubeMusic:
         else:
             raw = self._call(self._yt.search, "search.list", query,
                              filter=kind, limit=limit)
-        results = [r for r in (self._to_result(i) for i in (raw or [])) if r is not None][:limit]
+        rows = _expect(raw or [], list, "search results")
+        results = [r for r in (self._to_result(i) for i in rows) if r is not None][:limit]
         if persist:
             self._last_search.save(query, kind, results)
         return results
@@ -387,7 +415,7 @@ class YouTubeMusic:
         q = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
         if not q:
             raise YTMusicWrapperError("Suggestion text cannot be empty.")
-        raw = self._call(self._yt.get_search_suggestions, "search.list", q) or []
+        raw = _expect(self._call(self._yt.get_search_suggestions, "search.list", q) or [], list, "suggestions")
         return [_clamp_text(s, 200) for s in raw if isinstance(s, str)]
 
     def partial_matches(self, query: str, kind: Optional[str] = None,
@@ -402,7 +430,8 @@ class YouTubeMusic:
         limit = min(max(1, limit), 50)
         raw = self._call(self._yt.search, "search.list", q, filter=None,
                          limit=max(limit * 3, 10))
-        results = [r for r in (self._to_result(i) for i in (raw or [])) if r is not None]
+        results = [r for r in (self._to_result(i) for i in _expect(raw or [], list, "search results"))
+                   if r is not None]
         if not results:
             return []
         q_norm = q.lower()
@@ -424,6 +453,7 @@ class YouTubeMusic:
         data = self._call(self._yt.get_song, "videos.list", vid)
         if not data:
             raise YTMusicWrapperError(f"get_song returned no data for {vid!r}")
+        data = _expect(data, dict, "a song page")
         data["url"] = song_url(vid)
         local = self._library.lookup(vid)
         if local is not None:
@@ -447,9 +477,10 @@ class YouTubeMusic:
         data = self._call(self._yt.get_album, "browse.list", bid)
         if not data:
             raise YTMusicWrapperError(f"get_album returned no data for {bid!r}")
+        data = _expect(data, dict, "an album page")
         data["url"] = album_url(bid)
-        for t in data.get("tracks") or []:
-            if isinstance(t, dict) and t.get("videoId"):
+        for t in _rows(data.get("tracks")):
+            if _is_valid_id(t.get("videoId")):
                 t["url"] = song_url(str(t["videoId"]))
                 local = self._library.lookup(str(t["videoId"]))
                 if local is not None:
@@ -465,6 +496,7 @@ class YouTubeMusic:
         data = self._call(self._yt.get_artist, "channels.list", cid)
         if not data:
             raise YTMusicWrapperError(f"get_artist returned no data for {cid!r}")
+        data = _expect(data, dict, "an artist page")
         data["url"] = artist_url(cid)
         return data
 
@@ -481,9 +513,10 @@ class YouTubeMusic:
         data = self._call(self._yt.get_playlist, "playlists.list", pid, limit=limit)
         if not data:
             raise YTMusicWrapperError(f"get_playlist returned no data for {pid!r}")
+        data = _expect(data, dict, "a playlist page")
         data["url"] = playlist_url(pid)
-        for t in data.get("tracks") or []:
-            if isinstance(t, dict) and t.get("videoId"):
+        for t in _rows(data.get("tracks")):
+            if _is_valid_id(t.get("videoId")):
                 t["url"] = song_url(str(t["videoId"]))
                 local = self._library.lookup(str(t["videoId"]))
                 if local is not None:
@@ -501,9 +534,9 @@ class YouTubeMusic:
         vid = extract_id(video_id_or_url)
         data = self._call(self._yt.get_watch_playlist, "playlistItems.list",
                           videoId=vid, limit=limit)
-        tracks = [t for t in ((data or {}).get("tracks") or []) if isinstance(t, dict)]
+        tracks = _rows(_expect(data or {}, dict, "the 'up next' list").get("tracks"))
         for t in tracks:
-            if t.get("videoId"):
+            if _is_valid_id(t.get("videoId")):
                 t["url"] = song_url(str(t["videoId"]))
                 local = self._library.lookup(str(t["videoId"]))
                 if local is not None:
@@ -517,7 +550,7 @@ class YouTubeMusic:
         """
         vid = extract_id(video_id_or_url)
         watch = self._call(self._yt.get_watch_playlist, "videos.list", videoId=vid)
-        browse_id = (watch or {}).get("lyrics")
+        browse_id = _expect(watch or {}, dict, "the song's 'up next' page").get("lyrics")
         if isinstance(browse_id, dict):
             browse_id = browse_id.get("browseId")
         if not browse_id or not _RAW_ID_RE.match(str(browse_id)):
@@ -603,7 +636,7 @@ class YouTubeMusic:
                 if isinstance(first, dict)
                 else _clamp_text(str(first))
             )
-        raw_tracks = [row for row in (data.get("tracks") or []) if isinstance(row, dict)]
+        raw_tracks = _rows(data.get("tracks"))
         report = AlbumResolution(
             title=album_name, track_count=track_count, album_artist=album_artist,
             slot_titles=[_clamp_text(row.get("title") or "") for row in raw_tracks],
@@ -616,8 +649,8 @@ class YouTubeMusic:
         report.unavailable_rows = sum(
             1 for row in raw_tracks
             if not _is_valid_id(row.get("videoId")) and row.get("isAvailable") is False)
-        for version in (data.get("other_versions") or [])[:5]:
-            if isinstance(version, dict) and _is_valid_id(version.get("browseId")):
+        for version in _rows(data.get("other_versions"))[:5]:
+            if _is_valid_id(version.get("browseId")):
                 explicit = version.get("isExplicit")
                 label = "explicit" if explicit is True else "clean" if explicit is False else ""
                 report.other_versions.append((str(version["browseId"]),
@@ -696,7 +729,7 @@ class YouTubeMusic:
         problems: list[str] = []
         try:
             data = self.get_playlist(playlist_id, limit=limit)
-            rows = [r for r in (data.get("tracks") or []) if isinstance(r, dict)]
+            rows = _rows(data.get("tracks"))
             if rows:
                 return rows, "get_playlist", problems
             problems.append("get_playlist: no tracks")
@@ -705,7 +738,7 @@ class YouTubeMusic:
         try:
             data = self._call(self._yt.get_watch_playlist, "playlistItems.list",
                               playlistId=playlist_id, limit=max(limit, 25))
-            rows = [r for r in ((data or {}).get("tracks") or []) if isinstance(r, dict)]
+            rows = _rows(_expect(data or {}, dict, "an album's 'up next' list").get("tracks"))
             if rows:
                 return rows, "get_watch_playlist", problems
             problems.append("get_watch_playlist: no tracks")
@@ -739,8 +772,8 @@ class YouTubeMusic:
                 get_ui().say(f"    {name}: could not be read ({_clamp_text(str(exc), 90)})", error=True)
                 continue
             by_title: dict[str, list[str]] = {}
-            for row in data.get("tracks") or []:
-                if isinstance(row, dict) and _is_valid_id(row.get("videoId")):
+            for row in _rows(data.get("tracks")):
+                if _is_valid_id(row.get("videoId")):
                     by_title.setdefault(_normalize_title_for_match(row.get("title")),
                                         []).append(str(row["videoId"]))
             got = 0
@@ -883,9 +916,7 @@ class YouTubeMusic:
         """
         data = self.get_playlist(playlist_id_or_url, limit=limit)
         out: list[tuple[str, str, str, str, str]] = []
-        for t in data.get("tracks") or []:
-            if not isinstance(t, dict):
-                continue
+        for t in _rows(data.get("tracks")):
             vid = t.get("videoId")
             if not isinstance(vid, str) or not _RAW_ID_RE.match(vid):
                 continue

@@ -899,10 +899,13 @@ if ytmusicapi is None or not getattr(ytmusicapi, "__version__", None):
     print("  SKIP  the real ytmusicapi is not installed here; its acceptance of the headers is "
           "checked where it is")
 else:
+    # X-Goog-Visitor-Id is given so ytmusicapi does not fetch one from YouTube Music
+    # while the client is made: this check stays offline (14.2.1; it used to need the internet).
     probe = ytmusicapi.YTMusic(__import__("json").dumps({
         "cookie": "__Secure-3PAPISID=abc; SAPISID=abc", "authorization": "SAPISIDHASH 1_x",
         "x-goog-authuser": "0", "origin": "https://music.youtube.com",
-        "user-agent": "x", "content-type": "application/json", "accept": "*/*"}))
+        "user-agent": "x", "content-type": "application/json", "accept": "*/*",
+        "X-Goog-Visitor-Id": "offline-test"}))
     kind = getattr(getattr(probe, "auth_type", None), "name", "")
     try:
         renewed = str(dict(probe.headers).get("authorization", ""))   # recomputed for a browser sign-in

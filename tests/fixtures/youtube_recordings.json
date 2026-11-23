@@ -1,0 +1,1434 @@
+{
+ "format": 1,
+ "source": "hand-written",
+ "ytmusicapi": "1.12.3 (the shapes followed)",
+ "about": "Hand-written answers of YouTube Music (through ytmusicapi), yt-dlp and AcoustID, in the shapes those libraries return, with made-up IDs and the awkward cases the tests need (gaps, duplicates, odd types, hostile text). tests/test_14_youtube.py replays them offline. They are fixed cases: they never need refreshing. Real answers are in youtube_live.json (tools/record_fixtures.py).",
+ "calls": {
+  "search_songs": {
+   "method": "search",
+   "args": [
+    "daft punk around the world"
+   ],
+   "kwargs": {
+    "filter": "songs"
+   },
+   "note": "Songs: a normal hit, a variant, a malformed ID (dropped), a hostile title",
+   "result": [
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "AAAAAAAAAAA",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": "1997",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World (Radio Edit)",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "AAAAAAAAAAB",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "4:00",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "a row whose videoId is not an ID (dropped)",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "bad id!",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "<b>Bold</b><img src=x onerror=alert(1)> & Co \u202e\u001b[31m",
+     "album": null,
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "AAAAAAAAAAC",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": null,
+     "artists": [
+      {
+       "name": "<b>Bold</b><img src=x onerror=alert(1)> & Co \u202e\u001b[31m",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    }
+   ]
+  },
+  "search_everything": {
+   "method": "search",
+   "args": [
+    "daft punk"
+   ],
+   "kwargs": {
+    "filter": null
+   },
+   "note": "Everything: one of each kind, plus rows the tool must drop",
+   "result": [
+    {
+     "category": "Top result",
+     "resultType": "artist",
+     "artist": "Daft Punk",
+     "shuffleId": "RDAOx",
+     "radioId": "RDEMx",
+     "browseId": "UCdaftpunk0000000000001",
+     "thumbnails": []
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "AAAAAAAAAAA",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": "1997",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Discovery",
+     "type": "Album",
+     "duration": null,
+     "year": "2001",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "browseId": "MPREb_gaps000001",
+     "isExplicit": false,
+     "thumbnails": []
+    },
+    {
+     "category": "Videos",
+     "resultType": "video",
+     "title": "Get Lucky (Official Audio)",
+     "videoId": "VVVVVVVVVVV",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      },
+      {
+       "name": "Pharrell Williams",
+       "id": "UCpharrell000000000001"
+      }
+     ],
+     "views": "1.2B",
+     "duration": "6:09",
+     "duration_seconds": 369,
+     "thumbnails": []
+    },
+    {
+     "category": "Community playlists",
+     "resultType": "playlist",
+     "title": "Daft Punk Essentials",
+     "itemCount": "50",
+     "author": "YouTube Music",
+     "browseId": "VLPLmix00000000001",
+     "thumbnails": []
+    },
+    {
+     "category": "Episodes",
+     "resultType": "episode",
+     "title": "a kind this tool does not use (dropped)"
+    },
+    "not a dict (dropped)"
+   ]
+  },
+  "search_nothing": {
+   "method": "search",
+   "args": [
+    "zzqxv nothing"
+   ],
+   "kwargs": {
+    "filter": "songs"
+   },
+   "note": "No results",
+   "result": []
+  },
+  "suggestions": {
+   "method": "get_search_suggestions",
+   "args": [
+    "daft p"
+   ],
+   "kwargs": {},
+   "note": "Suggestions, with non-text items (dropped) and an over-long one (cut)",
+   "result": [
+    "daft punk",
+    "daft punk get lucky",
+    42,
+    null,
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ]
+  },
+  "song": {
+   "method": "get_song",
+   "args": [
+    "AAAAAAAAAAA"
+   ],
+   "kwargs": {},
+   "note": "A song's details",
+   "result": {
+    "playabilityStatus": {
+     "status": "OK"
+    },
+    "videoDetails": {
+     "videoId": "AAAAAAAAAAA",
+     "title": "Around the World",
+     "lengthSeconds": "429",
+     "channelId": "UCdaftpunk0000000000001",
+     "author": "Daft Punk",
+     "viewCount": "1000"
+    },
+    "microformat": {
+     "microformatDataRenderer": {
+      "urlCanonical": "https://music.youtube.com/watch?v=AAAAAAAAAAA"
+     }
+    }
+   }
+  },
+  "album_browse_id": {
+   "method": "get_album_browse_id",
+   "args": [
+    "OLAK5uy_full00000001"
+   ],
+   "kwargs": {},
+   "note": "An album playlist ID converted to the album's browse ID",
+   "result": "MPREb_full000001"
+  },
+  "album_full": {
+   "method": "get_album",
+   "args": [
+    "MPREb_full000001"
+   ],
+   "kwargs": {},
+   "note": "A complete album: every row has a video ID",
+   "result": {
+    "title": "Homework",
+    "type": "Album",
+    "thumbnails": [],
+    "isExplicit": false,
+    "description": "",
+    "artists": [
+     {
+      "name": "Daft Punk",
+      "id": "UCdaftpunk0000000000001"
+     }
+    ],
+    "year": "1997",
+    "trackCount": 3,
+    "duration": "12 minutes",
+    "audioPlaylistId": "OLAK5uy_full00000001",
+    "tracks": [
+     {
+      "videoId": "AAAAAAAAAAA",
+      "title": "Around the World",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Homework",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 1,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "AAAAAAAAAAD",
+      "title": "Da Funk",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Homework",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 2,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "AAAAAAAAAAE",
+      "title": "Revolution 909",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Homework",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 3,
+      "duration": "3:30",
+      "duration_seconds": 210
+     }
+    ],
+    "other_versions": [],
+    "duration_seconds": 720
+   }
+  },
+  "album_gaps": {
+   "method": "get_album",
+   "args": [
+    "MPREb_gaps000001"
+   ],
+   "kwargs": {},
+   "note": "An album with gaps: a Premium-only row (isAvailable false), rows hidden signed out, a track number as text",
+   "result": {
+    "title": "Discovery",
+    "type": "Album",
+    "thumbnails": [],
+    "isExplicit": false,
+    "description": "",
+    "artists": [
+     {
+      "name": "Daft Punk",
+      "id": "UCdaftpunk0000000000001"
+     }
+    ],
+    "year": "2001",
+    "trackCount": "6",
+    "duration": "1 hour",
+    "audioPlaylistId": "OLAK5uy_gaps00000001",
+    "tracks": [
+     {
+      "videoId": "GGGGGGGGGG1",
+      "title": "One More Time",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 1,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": null,
+      "title": "Aerodynamic",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": false,
+      "isExplicit": false,
+      "videoType": null,
+      "views": null,
+      "trackNumber": 2,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": null,
+      "title": "Digital Love",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": null,
+      "views": null,
+      "trackNumber": 3,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "GGGGGGGGGG4",
+      "title": "Harder, Better, Faster, Stronger",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 4,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": null,
+      "title": "Crescendolls",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": null,
+      "views": null,
+      "trackNumber": 5,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": null,
+      "title": "Nightvision",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": null,
+      "views": null,
+      "trackNumber": "6",
+      "duration": "3:30",
+      "duration_seconds": 210
+     }
+    ],
+    "other_versions": [
+     {
+      "title": "Discovery (Explicit)",
+      "browseId": "MPREb_expl000001",
+      "isExplicit": true,
+      "type": "Album"
+     },
+     {
+      "title": "not usable",
+      "browseId": "bad id!"
+     },
+     "not a dict"
+    ],
+    "duration_seconds": 3600
+   }
+  },
+  "album_gaps_playlist": {
+   "method": "get_playlist",
+   "args": [
+    "OLAK5uy_gaps00000001"
+   ],
+   "kwargs": {},
+   "note": "The album's playlist: fills Aerodynamic and Digital Love; Crescendolls appears twice (ambiguous: never guessed); Nightvision has no usable ID",
+   "result": {
+    "id": "OLAK5uy_gaps00000001",
+    "privacy": "PUBLIC",
+    "title": "Discovery",
+    "trackCount": 6,
+    "tracks": [
+     {
+      "videoId": "GGGGGGGGGG1",
+      "title": "One More Time",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "PPPPPPPPPP2",
+      "title": "Aerodynamic",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "PPPPPPPPPP3",
+      "title": "Digital Love",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "GGGGGGGGGG4",
+      "title": "Harder, Better, Faster, Stronger",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "PPPPPPPP5aa",
+      "title": "Crescendolls",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "PPPPPPPP5bb",
+      "title": "Crescendolls",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "bad id!",
+      "title": "Nightvision",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     }
+    ]
+   }
+  },
+  "album_version": {
+   "method": "get_album",
+   "args": [
+    "MPREb_expl000001"
+   ],
+   "kwargs": {},
+   "note": "Another version of the album, used by --album-fill versions",
+   "result": {
+    "title": "Discovery (Explicit)",
+    "type": "Album",
+    "artists": [
+     {
+      "name": "Daft Punk",
+      "id": "UCdaftpunk0000000000001"
+     }
+    ],
+    "trackCount": 6,
+    "audioPlaylistId": "OLAK5uy_expl00000001",
+    "tracks": [
+     {
+      "videoId": "EEEEEEEEEE5",
+      "title": "Crescendolls",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 5,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "EEEEEEEEEE6",
+      "title": "Nightvision",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 6,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "EEEEEEEEEE7",
+      "title": "Digital Love",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 3,
+      "duration": "3:30",
+      "duration_seconds": 210
+     }
+    ],
+    "other_versions": []
+   }
+  },
+  "album_no_playlist": {
+   "method": "get_album",
+   "args": [
+    "MPREb_nopl000001"
+   ],
+   "kwargs": {},
+   "note": "An album with a gap and no audioPlaylistId; artists as plain text",
+   "result": {
+    "title": "Alive",
+    "artists": "Daft Punk",
+    "trackCount": 2,
+    "tracks": [
+     {
+      "videoId": "NNNNNNNNNN1",
+      "title": "Rollin' & Scratchin'",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": 1,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": null,
+      "title": "Da Funk",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": null,
+      "views": null,
+      "trackNumber": 2,
+      "duration": "3:30",
+      "duration_seconds": 210
+     }
+    ]
+   }
+  },
+  "find_track_search": {
+   "method": "search",
+   "args": [
+    "Daft Punk Digital Love"
+   ],
+   "kwargs": {
+    "filter": "songs"
+   },
+   "note": "Searching one missing album track: the same-album hit by the same artist must win",
+   "result": [
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Digital Love (Live)",
+     "album": {
+      "name": "Alive 2007",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "SSSSSSSSSS1",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Digital Love",
+     "album": {
+      "name": "Discovery",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "SSSSSSSSSS2",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCdaftpunk0000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Digital Love",
+     "album": {
+      "name": "Covers",
+      "id": "MPREb_homework01"
+     },
+     "inLibrary": false,
+     "feedbackTokens": {
+      "add": null,
+      "remove": null
+     },
+     "videoId": "SSSSSSSSSS3",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "duration": "7:09",
+     "year": null,
+     "artists": [
+      {
+       "name": "Someone Else",
+       "id": "UCother00000000000000001"
+      }
+     ],
+     "duration_seconds": 429,
+     "isExplicit": false,
+     "thumbnails": [
+      {
+       "url": "https://lh3.googleusercontent.com/x",
+       "width": 60,
+       "height": 60
+      }
+     ]
+    }
+   ]
+  },
+  "artist": {
+   "method": "get_artist",
+   "args": [
+    "UCdaftpunk0000000000001"
+   ],
+   "kwargs": {},
+   "note": "An artist page",
+   "result": {
+    "name": "Daft Punk",
+    "description": "French duo",
+    "views": "1B",
+    "channelId": "UCdaftpunk0000000000001",
+    "songs": {
+     "browseId": "VLx",
+     "results": [
+      {
+       "category": "Songs",
+       "resultType": "song",
+       "title": "Around the World",
+       "album": {
+        "name": "Homework",
+        "id": "MPREb_homework01"
+       },
+       "inLibrary": false,
+       "feedbackTokens": {
+        "add": null,
+        "remove": null
+       },
+       "videoId": "AAAAAAAAAAA",
+       "videoType": "MUSIC_VIDEO_TYPE_ATV",
+       "duration": "7:09",
+       "year": null,
+       "artists": [
+        {
+         "name": "Daft Punk",
+         "id": "UCdaftpunk0000000000001"
+        }
+       ],
+       "duration_seconds": 429,
+       "isExplicit": false,
+       "thumbnails": [
+        {
+         "url": "https://lh3.googleusercontent.com/x",
+         "width": 60,
+         "height": 60
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "playlist": {
+   "method": "get_playlist",
+   "args": [
+    "PLmix00000000001"
+   ],
+   "kwargs": {},
+   "note": "A playlist with an unavailable row, a bad ID, a non-dict row, and odd artist/album shapes",
+   "result": {
+    "id": "PLmix00000000001",
+    "privacy": "PUBLIC",
+    "title": "Mix",
+    "author": {
+     "name": "Someone",
+     "id": "UCx0000000000000000001"
+    },
+    "trackCount": 5,
+    "tracks": [
+     {
+      "videoId": "LLLLLLLLLL1",
+      "title": "Track One",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": {
+       "name": "Album A",
+       "id": "MPREb_aaaa"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "LLLLLLLLLL2",
+      "title": "Track Two",
+      "artists": [],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": null,
+      "title": "Unavailable",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": false,
+      "isExplicit": false,
+      "videoType": null,
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     {
+      "videoId": "bad id!",
+      "title": "Bad ID",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     },
+     "not a dict",
+     {
+      "videoId": "LLLLLLLLLL3",
+      "title": "<b>Bold</b><img src=x onerror=alert(1)> & Co \u202e\u001b[31m",
+      "artists": [
+       "just text"
+      ],
+      "album": "<b>Bold</b><img src=x onerror=alert(1)> & Co \u202e\u001b[31m",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": null,
+      "thumbnails": null,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "trackNumber": null,
+      "duration": "3:30",
+      "duration_seconds": 210
+     }
+    ]
+   }
+  },
+  "watch": {
+   "method": "get_watch_playlist",
+   "args": [],
+   "kwargs": {
+    "videoId": "AAAAAAAAAAA"
+   },
+   "note": "The 'up next' list of a song, with its lyrics ID",
+   "result": {
+    "tracks": [
+     {
+      "videoId": "RRRRRRRRRR1",
+      "title": "Da Funk",
+      "length": "5:28",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ],
+      "album": {
+       "name": "Homework",
+       "id": "MPREb_homework01"
+      }
+     },
+     {
+      "videoId": "RRRRRRRRRR2",
+      "title": "Revolution 909",
+      "length": "5:26",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCdaftpunk0000000000001"
+       }
+      ]
+     },
+     "not a dict"
+    ],
+    "playlistId": "RDAMVMAAAAAAAAAAA",
+    "lyrics": "MPLYt_lyrics00001",
+    "related": "MPTRt_related0001"
+   }
+  },
+  "watch_no_lyrics": {
+   "method": "get_watch_playlist",
+   "args": [],
+   "kwargs": {
+    "videoId": "AAAAAAAAAAD"
+   },
+   "note": "A song without lyrics",
+   "result": {
+    "tracks": [],
+    "lyrics": null
+   }
+  },
+  "watch_lyrics_dict": {
+   "method": "get_watch_playlist",
+   "args": [],
+   "kwargs": {
+    "videoId": "AAAAAAAAAAE"
+   },
+   "note": "Lyrics ID given as a dict (older ytmusicapi)",
+   "result": {
+    "tracks": [],
+    "lyrics": {
+     "browseId": "MPLYt_lyrics00001"
+    }
+   }
+  },
+  "lyrics": {
+   "method": "get_lyrics",
+   "args": [
+    "MPLYt_lyrics00001"
+   ],
+   "kwargs": {},
+   "note": "Lyrics, with an over-long line (cut) and an escape code (removed)",
+   "result": {
+    "lyrics": "Around the world, around the world\nAround the world, around the world\nAround the world, around the world\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\u001b[2Jcleared?",
+    "source": "Source: LyricFind",
+    "hasTimestamps": false
+   }
+  },
+  "charts": {
+   "method": "get_charts",
+   "args": [],
+   "kwargs": {
+    "country": "US"
+   },
+   "note": "Charts for a country",
+   "result": {
+    "countries": {
+     "selected": {
+      "text": "United States"
+     },
+     "options": [
+      "US",
+      "ZZ"
+     ]
+    },
+    "videos": [
+     {
+      "title": "Top 100",
+      "playlistId": "PLchart000000001"
+     }
+    ],
+    "artists": [
+     {
+      "title": "Daft Punk",
+      "browseId": "UCdaftpunk0000000000001",
+      "rank": "1",
+      "trend": "up"
+     }
+    ]
+   }
+  },
+  "ytdlp_flat_playlist": {
+   "method": "yt_dlp.extract_info",
+   "args": [
+    "https://music.youtube.com/playlist?list=OLAK5uy_gaps00000001"
+   ],
+   "kwargs": {
+    "download": false
+   },
+   "note": "yt-dlp's flat listing of an album playlist (the third way to read it)",
+   "result": {
+    "entries": [
+     {
+      "id": "GGGGGGGGGG1",
+      "title": "One More Time",
+      "uploader": "Daft Punk - Topic"
+     },
+     {
+      "id": "YYYYYYYYYY2",
+      "title": "Aerodynamic",
+      "channel": "Daft Punk"
+     },
+     {
+      "id": "bad id!",
+      "title": "dropped"
+     },
+     "not a dict"
+    ]
+   }
+  },
+  "ytdlp_info": {
+   "method": "yt_dlp.extract_info",
+   "args": [
+    "https://music.youtube.com/watch?v=AAAAAAAAAAA"
+   ],
+   "kwargs": {
+    "download": true
+   },
+   "note": "What yt-dlp says about a song it downloads (the file itself is made by the test)",
+   "result": {
+    "id": "AAAAAAAAAAA",
+    "title": "Around the World",
+    "ext": "webm",
+    "uploader": "Daft Punk - Topic",
+    "duration": 429,
+    "webpage_url": "https://music.youtube.com/watch?v=AAAAAAAAAAA"
+   }
+  },
+  "acoustid_match": {
+   "method": "acoustid.lookup",
+   "args": [],
+   "kwargs": {
+    "meta": "recordings releasegroups"
+   },
+   "note": "AcoustID: a confident match",
+   "result": {
+    "status": "ok",
+    "results": [
+     {
+      "id": "abcd",
+      "score": 0.93,
+      "recordings": [
+       {
+        "id": "rec1",
+        "title": "Around the World",
+        "artists": [
+         {
+          "id": "a1",
+          "name": "Daft Punk"
+         }
+        ],
+        "releasegroups": [
+         {
+          "id": "rg1",
+          "title": "Homework",
+          "type": "Album"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "acoustid_other": {
+   "method": "acoustid.lookup",
+   "args": [],
+   "kwargs": {
+    "meta": "recordings releasegroups"
+   },
+   "note": "AcoustID: confident, but names other tags than YouTube Music",
+   "result": {
+    "status": "ok",
+    "results": [
+     {
+      "id": "efgh",
+      "score": 0.88,
+      "recordings": [
+       {
+        "id": "rec2",
+        "title": "Around The World (Edit)",
+        "artists": [
+         {
+          "id": "a1",
+          "name": "Daft Punk"
+         }
+        ],
+        "releasegroups": [
+         {
+          "id": "rg2",
+          "title": "Musique Vol. 1"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "acoustid_low": {
+   "method": "acoustid.lookup",
+   "args": [],
+   "kwargs": {
+    "meta": "recordings releasegroups"
+   },
+   "note": "AcoustID: a match too weak to use",
+   "result": {
+    "status": "ok",
+    "results": [
+     {
+      "id": "ijkl",
+      "score": 0.31,
+      "recordings": [
+       {
+        "title": "Something"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "acoustid_error": {
+   "method": "acoustid.lookup",
+   "args": [],
+   "kwargs": {
+    "meta": "recordings releasegroups"
+   },
+   "note": "AcoustID: an error answer",
+   "result": {
+    "status": "error",
+    "error": {
+     "code": 4,
+     "message": "invalid API key"
+    }
+   }
+  }
+ }
+}
