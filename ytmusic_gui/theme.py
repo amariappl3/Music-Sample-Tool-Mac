@@ -91,6 +91,7 @@ QPushButton[primary="true"] {{
 }}
 QPushButton[primary="true"]:disabled {{ background: {border}; color: {disabled_text}; border-color: {border}; }}
 QToolButton#logButton[problems="true"] {{ color: {warning}; font-weight: 600; }}
+QLabel#noteState[error="true"] {{ color: {warning}; }}
 QLabel#pageTitle {{ font-size: 15pt; font-weight: 600; }}
 QLabel#nowPlaying {{ font-weight: 600; }}
 """

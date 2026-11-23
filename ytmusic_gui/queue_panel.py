@@ -209,6 +209,11 @@ class QueuePanel(QWidget):
                                 else f", playing entry {state.playing_index + 1}"))
         self._update_buttons()
 
+    def selected_entry(self) -> Optional[services.QueueEntry]:
+        """The queue entry selected, or None. Called by: MainWindow (the Notes box)."""
+        row = self.entries.currentRow()
+        return self._entries[row] if 0 <= row < len(self._entries) else None
+
     def _selected_entry(self) -> Optional[str]:
         """The video ID of the selected entry, or None."""
         item = self.entries.currentItem()

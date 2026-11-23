@@ -259,7 +259,7 @@ def fake_request(payload, *, start):
     SENT.append((payload, start))
     if payload["op"] == "status":
         return STATUS
-    if payload["op"] == "add":
+    if payload["op"] == "add2":                     # 14.3.2: "add" plus the quality
         return {"ok": True, "job": 5, "tracks": len(payload["tasks"]), "placed": [1, 0], "held": 0}
     if payload["op"] == "answer":
         return {"ok": True, "saved": payload["apply_all"]}
@@ -291,8 +291,9 @@ yt = type("YT", (), {"library_root": _home})()
 lines = services.start_download(yt, "song words", "song", audio_format="opus")  # type: ignore[arg-type]
 added = SENT[-1][0]
 check("start_download queues the tracks with the background downloader (starting it)",
-      added["op"] == "add" and SENT[-1][1] is True and added["mode"] == "park"
-      and TrackTask(**added["tasks"][0]).audio_format == "opus", repr(added)[:200])
+      added["op"] == "add2" and SENT[-1][1] is True and added["mode"] == "park"
+      and TrackTask(**added["tasks"][0]).audio_format == "opus"
+      and added["tasks"][0]["audio_quality"] == "auto", repr(added)[:200])
 check("... anonymous: no login is attached", added["tasks"][0]["cookie_source"] is None)
 check("... and says where the tracks went", lines[0].startswith("Queued job 5: 1 track(s)"), repr(lines))
 for bad in (("", "song", "m4a"), ("x", "artist", "m4a"), ("x", "song", "aiff")):
@@ -817,6 +818,236 @@ except services.YTMusicWrapperError as exc:
 finally:
     services.saved_download_format = real_saved
 cookie_files.store_download_format("m4a")
+
+print("18. download quality: per format, checked everywhere (14.3.2)")
+from dataclasses import asdict  # noqa: E402
+from ytmusic_cli import background, download  # noqa: E402
+from ytmusic_cli.constants import AUDIO_QUALITIES, quality_problem  # noqa: E402
+check("every format has 'auto' first; best has nothing else",
+      all(q[0] == "auto" for q in AUDIO_QUALITIES.values()) and AUDIO_QUALITIES["best"] == ("auto",)
+      and set(AUDIO_QUALITIES) == set(AUDIO_FORMATS))
+check("pairings: mp3 320k yes, flac 320k no, m4a 16bit no, best auto only",
+      quality_problem("mp3", "320k") is None and quality_problem("flac", "320k")
+      and quality_problem("m4a", "16bit") and quality_problem("best", "auto") is None
+      and "no quality setting" in quality_problem("best", "128k"))
+check("with nothing saved, every format is 'auto'",
+      all(cookie_files.saved_download_quality(f) == "auto" for f in AUDIO_FORMATS))
+cookie_files.store_download_quality("mp3", " 320K ")
+cookie_files.store_download_quality("flac", "24bit")
+check("a quality is saved per format (case and spaces forgiven)",
+      cookie_files.saved_download_quality("mp3") == "320k" and cookie_files.saved_download_quality("flac") == "24bit"
+      and cookie_files.saved_download_quality("m4a") == "auto")
+for fmt, bad in (("flac", "320k"), ("mp3", "16bit"), ("best", "128k"), ("mp3", "999k"), ("mp3", "../x"),
+                 ("aiff", "auto"), ("mp3", "\x1b[31m")):
+    try:
+        cookie_files.store_download_quality(fmt, bad)
+        check(f"refused: {fmt} at {bad!r}", False)
+    except services.YTMusicWrapperError:
+        check(f"refused: {fmt} at {bad!r}", cookie_files.saved_download_quality("mp3") == "320k")
+cookie_files.store_download_quality("flac", "auto")
+check("saving 'auto' removes that format's entry",
+      cookie_files._load_cookie_config().get("download_quality") == {"mp3": "320k"})
+cfg = cookie_files._load_cookie_config()
+cfg["download_quality"] = {"mp3": "16bit", "wav": ["x"], "evil": "320k"}
+cookie_files._save_cookie_config(cfg)
+recorder = Recorder()
+set_ui(recorder)
+check("a damaged saved quality is ignored with a warning, never used",
+      cookie_files.saved_download_quality("mp3") == "auto" and cookie_files.saved_download_quality("wav") == "auto"
+      and any(error for _text, error in recorder.said), str(recorder.said))
+set_ui(TerminalUI())
+cfg["download_quality"] = "not a dict"
+cookie_files._save_cookie_config(cfg)
+check("... even when it is not a dict", cookie_files.saved_download_quality("mp3") == "auto")
+cookie_files.store_download_quality("mp3", "auto")
+check("... and saving over it leaves a clean file", "download_quality" not in cookie_files._load_cookie_config())
+extract: dict = {}
+check("a bitrate becomes yt-dlp's preferredquality (kbps), no ffmpeg options",
+      download._quality_args("mp3", "192k", extract) == [] and extract == {"preferredquality": "192"})
+extract = {}
+check("a bit depth becomes fixed ffmpeg options (flac 16bit: s16; wav 24bit: pcm_s24le)",
+      download._quality_args("flac", "16bit", extract) == ["-sample_fmt", "s16"] and extract == {}
+      and download._quality_args("wav", "24bit", {}) == ["-c:a", "pcm_s24le"])
+check("'auto' changes nothing", download._quality_args("m4a", "auto", extract) == [] and extract == {})
+try:
+    download._quality_args("m4a", "24bit", {})
+    check("a bad pairing is refused again just before yt-dlp runs", False)
+except services.YTMusicWrapperError:
+    check("a bad pairing is refused again just before yt-dlp runs", True)
+task = download.TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
+                          title="t", audio_format="flac", audio_quality="24bit")
+check("the background downloader takes a quality that fits its format",
+      background._task_from_dict(asdict(task)).audio_quality == "24bit")
+old = asdict(task)
+old.pop("audio_quality")
+check("... and a track sent without one (an older client) gets 'auto'",
+      background._task_from_dict(old).audio_quality == "auto")
+check("... a quality sent as null counts as 'auto' (an optional field left out)",
+      background._task_from_dict(dict(asdict(task), audio_quality=None)).audio_quality == "auto")
+for bad in ("320k", 24, ["24bit"], "x" * 500):
+    sent = dict(asdict(task), audio_quality=bad)
+    try:
+        background._task_from_dict(sent)
+        check(f"... a quality that does not fit is refused: {str(bad)[:12]!r}", False)
+    except services.YTMusicWrapperError:
+        check(f"... a quality that does not fit is refused: {str(bad)[:12]!r}", True)
+parsed = parser.parse_args(["download", "x", "--format", "mp3", "--quality", "128k"])
+check("`download --quality 128k` is parsed (one download only)",
+      parsed.quality == "128k" and parsed.default_quality is None)
+try:
+    with contextlib.redirect_stderr(io.StringIO()):
+        parser.parse_args(["download", "x", "--quality", "999k"])
+    check("--quality refuses a value no format has", False)
+except SystemExit:
+    check("--quality refuses a value no format has", True)
+cookie_files.store_download_format("flac")
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    code = commands_download._cmd_download(parser.parse_args(["download", "--default-quality", "16bit"]), False)
+check("`download --default-quality 16bit` saves it for the default format (flac), downloads nothing",
+      code == 0 and cookie_files.saved_download_quality("flac") == "16bit", out.getvalue())
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        commands_download._cmd_download(parser.parse_args(["download", "--default-format", "m4a",
+                                                           "--default-quality", "16bit"]), False)
+    check("--default-quality that does not fit the format is refused", False)
+except services.YTMusicWrapperError as exc:
+    check("--default-quality that does not fit the format is refused", "m4a" in str(exc), str(exc))
+try:
+    services.start_download(yt, "x", "song", audio_format="mp3", audio_quality="24bit")
+    check("services.start_download refuses a quality that does not fit", False)
+except services.YTMusicWrapperError as exc:
+    check("services.start_download refuses a quality that does not fit", "mp3" in str(exc), str(exc))
+real_request = commands_download._dl_request
+commands_download._dl_request = lambda payload, start: {"ok": False, "error": "unknown request"}
+try:
+    commands_download._send_download([task], "song", 1, yes=True)
+    check("an older downloader still running is named, with what to do", False)
+except services.YTMusicWrapperError as exc:
+    check("an older downloader still running is named, with what to do",
+          "older version" in str(exc) and "--stop" in str(exc), str(exc))
+except TypeError as exc:
+    check("an older downloader still running is named, with what to do", False, f"signature: {exc}")
+finally:
+    commands_download._dl_request = real_request
+cookie_files.store_download_quality("flac", "auto")
+cookie_files.store_download_format("m4a")
+
+print("19. notes: keys from links, limits, a damaged or hostile file (14.3.2)")
+from ytmusic_cli import notes  # noqa: E402
+
+
+def _raises(action):
+    """The exception `action()` raised, or None."""
+    try:
+        action()
+    except Exception as exc:  # noqa: BLE001  (the test looks at which one)
+        return exc
+    return None
+
+
+for text, key in (("https://music.youtube.com/watch?v=AAAAAAAAAAA", "song:AAAAAAAAAAA"),
+                  ("https://youtu.be/AAAAAAAAAAA", "song:AAAAAAAAAAA"),
+                  ("https://music.youtube.com/watch?v=AAAAAAAAAAA&list=PLabcdefgh", "playlist:PLabcdefgh"),
+                  ("https://music.youtube.com/browse/VLPLabcdefgh", "playlist:PLabcdefgh"),
+                  ("https://music.youtube.com/browse/MPREb_abcdefg", "album:MPREb_abcdefg"),
+                  ("https://music.youtube.com/channel/UCabcdefghij", "artist:UCabcdefghij")):
+    check(f"note key of {text[24:]}: {key}", notes.note_key(text) == (key, False), str(notes.note_key(text)))
+check("an album's playlist form asks for a lookup (one note for both forms)",
+      notes.note_key("https://music.youtube.com/playlist?list=OLAK5uy_abcdefghijklmnopqrstuvwxyz0123456")[1] is True)
+for bad in ("https://evil.com/watch?v=AAAAAAAAAAA", "", "javascript:alert(1)", "a" * 5000):
+    try:
+        notes.note_key(bad)
+        check(f"not a YouTube link: refused ({bad[:20]!r})", False)
+    except services.YTMusicWrapperError:
+        check(f"not a YouTube link: refused ({bad[:20]!r})", True)
+check("row keys: a video is a song; odd kinds and IDs have none",
+      services.note_key_for("video", "AAAAAAAAAAA") == "song:AAAAAAAAAAA"
+      and services.note_key_for("episode", "AAAAAAAAAAA") is None
+      and services.note_key_for("song", "../../etc") is None
+      and services.note_key_for("album", "MPREb_a/b") is None
+      and services.note_key_for("album", "OLAK5uy_abc") is None)
+folder = _home / "notes-test"
+store = notes.NotesStore(folder)
+check("no file yet: no notes, nothing written by reading", store.all() == [] and not folder.exists())
+store.set("song:AAAAAAAAAAA", "  one\r\ntwo\x1b]52;c;evil\x07  ", "Title\x1b[31m")
+got = store.get("song:AAAAAAAAAAA")
+check("saved: control characters (escape codes) removed, new lines kept, title cleaned",
+      got is not None and got.text == "one\ntwo]52;c;evil" and got.title == "Title[31m", repr(got))
+check("the file and its lock are private (0600)", (store.path.stat().st_mode & 0o777) == 0o600
+      and ((folder / ".notes.lock").stat().st_mode & 0o777) == 0o600)
+try:
+    store.set("song:AAAAAAAAAAA", "x" * (notes._MAX_NOTE_CHARS + 1))
+    check("a note over the limit is refused, the old one kept", False)
+except services.YTMusicWrapperError:
+    check("a note over the limit is refused, the old one kept", store.get("song:AAAAAAAAAAA").text.startswith("one"))
+for bad_key in ("song:../x", "file:AAAAAAAAAAA", "song:", "AAAAAAAAAAA"):
+    try:
+        store.set(bad_key, "x")
+        check(f"a bad key is refused: {bad_key!r}", False)
+    except services.YTMusicWrapperError:
+        check(f"a bad key is refused: {bad_key!r}", True)
+first = store.get("song:AAAAAAAAAAA")
+try:
+    store.set("song:AAAAAAAAAAA", "stale", expected=first.updated - 1)
+    check("a save based on an older version raises NoteChanged and writes nothing", False)
+except notes.NoteChanged:
+    check("a save based on an older version raises NoteChanged and writes nothing",
+          store.get("song:AAAAAAAAAAA").text == first.text)
+check("a save based on the version shown works", store.set("song:AAAAAAAAAAA", "new", expected=first.updated)
+      is not None and store.get("song:AAAAAAAAAAA").text == "new")
+check("expected=0.0 means 'there was none': refused when one exists",
+      isinstance(_raises(lambda: store.set("song:AAAAAAAAAAA", "z", expected=0.0)), notes.NoteChanged))
+check("empty text deletes", store.set("song:AAAAAAAAAAA", "  ") is None and store.get("song:AAAAAAAAAAA") is None)
+import json as _json  # noqa: E402
+store.path.write_text(_json.dumps({"format": 1, "notes": {
+    "song:BBBBBBBBBBB": {"text": "kept", "title": "t", "updated": 5},
+    "song:../../x": {"text": "bad key"}, "song:CCCCCCCCCCC": {"text": 7},
+    "album:MPREb_abcdefg": {"text": "y" * (notes._MAX_NOTE_CHARS + 1)}}}), encoding="utf-8")
+check("entries with a bad key or bad fields are left out", [n.key for n in store.all()] == ["song:BBBBBBBBBBB"])
+store.path.write_text("{oops", encoding="utf-8")
+check("a damaged file: reading says so and names it; saving refuses and leaves it as it is",
+      "damaged" in str(_raises(lambda: store.get("song:BBBBBBBBBBB")))
+      and isinstance(_raises(lambda: store.set("song:BBBBBBBBBBB", "x")), services.YTMusicWrapperError)
+      and store.path.read_text(encoding="utf-8") == "{oops")
+store.path.unlink()
+target = _home / "elsewhere.json"
+target.write_text('{"notes": {}}', encoding="utf-8")
+store.path.symlink_to(target)
+check("a notes file that is a link is refused (never followed, never written through)",
+      isinstance(_raises(lambda: store.set("song:BBBBBBBBBBB", "x")), services.YTMusicWrapperError)
+      and target.read_text(encoding="utf-8") == '{"notes": {}}')
+store.path.unlink()
+store.set("song:BBBBBBBBBBB", "a")
+reader = notes.NotesStore(folder)
+reader.get("song:BBBBBBBBBBB")
+notes.NotesStore(folder).set("song:BBBBBBBBBBB", "changed by another writer")
+check("the read cache sees another writer's change", reader.get("song:BBBBBBBBBBB").text == "changed by another writer")
+start = time.perf_counter()
+for i in range(400):
+    store.set(f"song:{i:011d}", f"note {i}")
+saved_secs = time.perf_counter() - start
+start = time.perf_counter()
+for i in range(2000):
+    reader.get(f"song:{i % 400:011d}")
+read_secs = time.perf_counter() - start
+check(f"fast: 400 saves {saved_secs:.2f}s; 2,000 reads (one click each) {read_secs * 1000:.0f} ms",
+      saved_secs < 8 and read_secs < 1.0)
+out = io.StringIO()
+real_dir = notes._config_dir
+notes._config_dir = lambda: folder
+try:
+    with contextlib.redirect_stdout(out):
+        cli.main(["note", "https://youtu.be/DDDDDDDDDDD", "from", "the", "terminal"])
+        cli.main(["note", "DDDDDDDDDDD"])
+        cli.main(["note", "--list"])
+        cli.main(["note", "DDDDDDDDDDD", "--clear"])
+    said = out.getvalue()
+    check("`note TARGET TEXT`, `note TARGET`, `note --list`, `note TARGET --clear`",
+          "Saved the note for song:DDDDDDDDDDD" in said and "  from the terminal" in said
+          and "deleted" in said and store.get("song:DDDDDDDDDDD") is None, said[-400:])
+finally:
+    notes._config_dir = real_dir
 
 print("10. no terminal reads outside ui.py")
 offenders = []

@@ -35,6 +35,9 @@ MODULE MAP (14.3.1)   (the window, ytmusic_gui, has its own map in its __init__.
     signin.py         5c-2       browser sign-in, the browser check,
                                  which login a command uses
     cookies_command.py 14b       the `cookies` command
+    notes.py          -          your notes on songs, albums, playlists and
+                                 artists (notes.json; 14.3.2)
+    commands_notes.py -          the `note` command (14.3.2)
     tagging.py        7          AcoustID check, the tag and "already
                                  downloaded" questions, re-tagging
     login_errors.py   8          which errors a login can fix, the loud

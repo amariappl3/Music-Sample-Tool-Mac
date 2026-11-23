@@ -1,0 +1,275 @@
+"""ytmusic_cli/notes.py: your notes on songs, albums, playlists and artists (14.3.2).
+
+A note belongs to one item on YouTube Music, named by its kind and ID:
+
+    song:Jb6gcoR266U        album:MPREb_dMHztPsrDgN
+    playlist:PLx...          artist:UCRr1xG_2WIDs18a6cIiCxeA
+
+so the same song has the same note wherever it shows up (a search, a
+playlist, the queue, a link you paste). The key is worked out from the
+link or ID alone (note_key), offline: no connection is needed to read or
+write a note. One exception needs YouTube Music: an album link in its
+playlist form (OLAK5uy_...) is turned into the album's own ID first, so
+both forms share one note.
+
+Where: notes.json in your settings folder (~/.config/ytmusic-cli, 0600,
+written atomically under a lock, so the window and a terminal can both
+write it). Plain text only; it is not encrypted, so do not keep secrets in
+it. Limits, so a mistake or a hostile file cannot grow without end:
+_MAX_NOTE_CHARS per note, _MAX_NOTES notes, _MAX_NOTES_BYTES for the file.
+A damaged file is never overwritten: notes refuse to save until it is
+fixed or moved away (the message says which file).
+
+    note_key(text)            the key of a link or ID (offline)
+    NotesStore.get(key)       one note, or None
+    NotesStore.set(key, ...)  save or (empty text) delete one note
+    NotesStore.all()          every note, newest first
+"""
+
+import contextlib
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional
+
+from .constants import _CONTROL_RE, _MAX_INPUT, YTMusicWrapperError
+from .cookie_files import _atomic_write_private, _config_dir
+from .hardening import _clamp_text, _is_valid_id, _read_small_file, _strip_control, extract_id
+from .storage import _file_lock
+
+_NOTES_NAME = "notes.json"
+_MAX_NOTE_CHARS = 10_000          # about four printed pages
+_MAX_NOTES = 5_000
+_MAX_NOTES_BYTES = 8 * 1024 * 1024
+NOTE_KINDS = ("song", "album", "playlist", "artist")
+# Control characters a note may keep: new lines and tabs. Everything else in
+# _CONTROL_RE (escape codes, NUL ...) is removed before saving.
+_KEEP_IN_NOTES = {"\n", "\t"}
+
+
+class NoteChanged(YTMusicWrapperError):
+    """The note was saved somewhere else after it was shown (NotesStore.set's `expected`)."""
+
+
+@dataclass(frozen=True)
+class Note:
+    """One saved note.
+
+        key       "kind:ID" (note_key)
+        title     what the item was called when the note was last saved ("" if unknown)
+        text      the note itself
+        updated   when it was last saved (seconds since 1970)
+    """
+    key: str
+    title: str
+    text: str
+    updated: float
+
+    @property
+    def kind(self) -> str:
+        """song, album, playlist or artist."""
+        return self.key.split(":", 1)[0]
+
+    @property
+    def item_id(self) -> str:
+        """The YouTube Music ID part of the key."""
+        return self.key.split(":", 1)[1]
+
+
+def _valid_key(key: str) -> bool:
+    """True if `key` is "kind:ID" with a known kind and an ID of that kind's shape.
+
+    Called by: make_key(), NotesStore._read() (every key read back from the file).
+    """
+    kind, _, item_id = key.partition(":")
+    if kind not in NOTE_KINDS or not item_id or len(item_id) > 64:
+        return False
+    if kind == "song":
+        return _is_valid_id(item_id)
+    if kind == "album":
+        return item_id.startswith("MPREb_") and item_id.replace("_", "").replace("-", "").isalnum()
+    if kind == "artist":
+        return item_id.startswith("UC") and item_id.replace("_", "").replace("-", "").isalnum()
+    return item_id.replace("_", "").replace("-", "").isalnum()
+
+
+def make_key(kind: str, item_id: str) -> str:
+    """The note key for a kind and an ID already known (a result row); raises if they do not fit.
+
+    A playlist's "VL" browse prefix is dropped, so a playlist has one key
+    however its ID was written. A video is noted as a song (the same ID).
+    Called by: note_key(), the window (a selected row), services.
+    """
+    kind = "song" if kind == "video" else kind
+    item_id = _strip_control(str(item_id or "")).strip()
+    if kind == "playlist" and item_id.startswith("VL"):
+        item_id = item_id[2:]
+    key = f"{kind}:{item_id}"
+    if not _valid_key(key):
+        raise YTMusicWrapperError(f"Notes are for songs, albums, playlists and artists; {kind!r} "
+                                  f"{_clamp_text(item_id, 40)!r} is not one.")
+    return key
+
+
+def link_kind(text: str) -> tuple[str, str]:
+    """(kind, ID) of a link or ID: "album", "artist", "playlist" or "song" (offline).
+
+    A link with a list= part is a playlist (or an album's playlist form,
+    OLAK5uy_..., reported as "album"); otherwise the ID's shape decides.
+    Raises YTMusicWrapperError for anything that is not a YouTube link or
+    ID (extract_id's checks).
+    Called by: note_key(), services._link_kind (Open a link in the window).
+    """
+    text = _clamp_text(str(text or ""), _MAX_INPUT).strip()
+    has_list = "list=" in text
+    item_id = extract_id(text, prefer="list")
+    if item_id.startswith(("MPREb_", "OLAK5uy_")):
+        return "album", item_id
+    if item_id.startswith("UC") and not has_list:
+        return "artist", item_id
+    if has_list or item_id.startswith(("VL", "PL", "RD", "OL", "FL")) or len(item_id) > 11:
+        return "playlist", item_id
+    return "song", item_id
+
+
+def note_key(text: str) -> tuple[str, bool]:
+    """(key, needs_lookup) for a pasted link or ID, worked out offline.
+
+    needs_lookup is True for an album in its playlist form (OLAK5uy_...):
+    the caller turns it into the album's own ID (services.note_key_online)
+    so both forms share one note. Raises YTMusicWrapperError for anything
+    that is not a YouTube link or ID (extract_id's checks).
+    Called by: the `note` command, services.note_key_online().
+    """
+    kind, item_id = link_kind(text)
+    if item_id.startswith("OLAK5uy_"):
+        return make_key("playlist", item_id), True
+    return make_key(kind, item_id), False
+
+
+def clean_note_text(text: str) -> str:
+    """A note as it is saved: control characters removed (new lines and tabs kept), cut to the limit.
+
+    Called by: NotesStore.set().
+    """
+    text = "".join(c for c in str(text or "") if c in _KEEP_IN_NOTES or not _CONTROL_RE.match(c))
+    text = text.replace("\r\n", "\n").strip()
+    if len(text) > _MAX_NOTE_CHARS:
+        raise YTMusicWrapperError(f"A note can be at most {_MAX_NOTE_CHARS:,} characters "
+                                  f"(this one has {len(text):,}).")
+    return text
+
+
+class NotesStore:
+    """notes.json: read on every call (the window and a terminal may both write it), written atomically.
+
+    `folder` is for the tests; normally the settings folder (_config_dir()).
+    """
+
+    def __init__(self, folder: Optional[Path] = None) -> None:
+        self._folder = folder
+        # The last file read: (device, inode, size, modified time) -> its notes. Selecting a
+        # row reads the notes; this skips parsing the file again when it has not changed.
+        self._cache: Optional[tuple[tuple[int, int, int, int], dict[str, dict[str, Any]]]] = None
+
+    @property
+    def path(self) -> Path:
+        """Where the notes are kept."""
+        return (self._folder or _config_dir()) / _NOTES_NAME
+
+    def _read(self) -> dict[str, dict[str, Any]]:
+        """Every valid note in the file, by key. {} when there is no file yet.
+
+        A file that is a link, not yours, too big or not valid JSON raises
+        YTMusicWrapperError: it is never read past, and never overwritten.
+        Entries with a bad key or bad fields are left out (not shown, and
+        dropped at the next save; the file stays valid JSON either way).
+        """
+        path = self.path
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            return {}
+        except OSError as exc:
+            raise YTMusicWrapperError(f"Your notes file cannot be read ({path}: {exc.strerror}).") from None
+        stamp = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        if self._cache is not None and self._cache[0] == stamp:
+            return {key: dict(entry) for key, entry in self._cache[1].items()}
+        data = _read_small_file(path, _MAX_NOTES_BYTES, require_owner=True)
+        if data is None:
+            raise YTMusicWrapperError(f"Your notes file cannot be read safely ({path}): it is a link, "
+                                      f"not yours, or over {_MAX_NOTES_BYTES // (1024 * 1024)} MB. "
+                                      "Move it away to start a new one.")
+        try:
+            raw = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise YTMusicWrapperError(f"Your notes file is damaged ({path}: {exc}). Notes are not saved "
+                                      "until it is fixed or moved away.") from None
+        notes = raw.get("notes") if isinstance(raw, dict) else None
+        if not isinstance(notes, dict):
+            raise YTMusicWrapperError(f"Your notes file is damaged ({path}: no notes in it). "
+                                      "Move it away to start a new one.")
+        kept: dict[str, dict[str, Any]] = {}
+        for key, entry in list(notes.items())[:_MAX_NOTES]:
+            if (isinstance(key, str) and _valid_key(key) and isinstance(entry, dict)
+                    and isinstance(entry.get("text"), str) and len(entry["text"]) <= _MAX_NOTE_CHARS):
+                updated = entry.get("updated")
+                kept[key] = {"title": _clamp_text(str(entry.get("title") or ""), 300),
+                             "text": entry["text"],
+                             "updated": float(updated) if isinstance(updated, (int, float)) else 0.0}
+        self._cache = (stamp, kept)
+        return {key: dict(entry) for key, entry in kept.items()}
+
+    def get(self, key: str) -> Optional[Note]:
+        """The note for `key`, or None. Raises only for an unreadable notes file."""
+        entry = self._read().get(key)
+        return Note(key, entry["title"], entry["text"], entry["updated"]) if entry else None
+
+    def all(self) -> list[Note]:
+        """Every note, newest first."""
+        notes = [Note(k, e["title"], e["text"], e["updated"]) for k, e in self._read().items()]
+        return sorted(notes, key=lambda n: n.updated, reverse=True)
+
+    def set(self, key: str, text: str, title: str = "", *,
+            expected: Optional[float] = None) -> Optional[Note]:
+        """Save `text` as the note for `key` (empty text deletes it); returns the saved note or None.
+
+        Read, changed and written under one lock, so two writers never lose
+        each other's notes. `expected` (the window): the `updated` time of
+        the note as it was shown (0.0: there was none). If the note changed
+        since (a terminal or another window saved it), NoteChanged is raised
+        and nothing is written, so one never silently replaces the other.
+        Raises YTMusicWrapperError for a bad key, a note over the limit, too
+        many notes, or a notes file that cannot be read.
+        """
+        if not _valid_key(key):
+            raise YTMusicWrapperError("That is not something a note can be kept for.")
+        text = clean_note_text(text)
+        title = _clamp_text(_strip_control(str(title or "")), 300)
+        path = self.path
+        with _file_lock(path.with_name(".notes.lock")):
+            notes = self._read()
+            if expected is not None and notes.get(key, {}).get("updated", 0.0) != expected:
+                raise NoteChanged("This note was changed somewhere else (a terminal or another window) "
+                                  "since it was shown; your text was not saved. Copy it, then select the "
+                                  "item again to see the other version.")
+            if not text:
+                if notes.pop(key, None) is None:
+                    return None
+                saved = None
+            else:
+                old = notes.get(key)
+                if old is None and len(notes) >= _MAX_NOTES:
+                    raise YTMusicWrapperError(f"You have {_MAX_NOTES:,} notes, the most kept. "
+                                              "Delete some first.")
+                notes[key] = {"title": title or (old or {}).get("title", ""), "text": text,
+                              "updated": round(time.time(), 3)}
+                saved = Note(key, notes[key]["title"], text, notes[key]["updated"])
+            body = (json.dumps({"format": 1, "notes": notes}, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
+            if len(body) > _MAX_NOTES_BYTES:
+                raise YTMusicWrapperError("Your notes would be too big to keep in one file. Delete some first.")
+            _atomic_write_private(path, body)
+        with contextlib.suppress(OSError):
+            path.chmod(0o600)
+        return saved

@@ -180,12 +180,15 @@ class ResultsView(QWidget):
                                                Download, or Download all
         open_requested(target, title)          Open / double-click on an album,
                                                playlist or artist: list what it holds
+        focus_changed()                        the selected row or the list shown changed
+                                               (the Notes box follows it, 14.3.2)
     """
 
     play_requested = Signal(object)
     add_requested = Signal(str, str, str)
     download_requested = Signal(str, str, str)
     open_requested = Signal(str, str)
+    focus_changed = Signal()
 
     def __init__(self, empty_hint: str, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -238,7 +241,7 @@ class ResultsView(QWidget):
         self.add_all_button.clicked.connect(lambda: self._whole(self.add_requested))
         self.download_all_button.clicked.connect(lambda: self._whole(self.download_requested))
         self.results.itemDoubleClicked.connect(self._double_clicked)
-        self.results.currentItemChanged.connect(lambda *_: self.update_buttons())
+        self.results.currentItemChanged.connect(self._row_changed)
         self.update_buttons()
 
     # ---- showing rows ---------------------------------------------------
@@ -293,6 +296,7 @@ class ResultsView(QWidget):
         self.heading.setText(heading)
         self.listing = listing
         self.update_buttons()
+        self.focus_changed.emit()
 
     def _fill(self, rows: list[tuple[services.SearchResult, tuple[str, ...]]], hint: str = "") -> None:
         """Put `rows` in the list (the first one selected). Called by: show_rows(), back()."""
@@ -318,6 +322,7 @@ class ResultsView(QWidget):
         self._fill([(result, marks(result, downloaded or set())) for result in shown], hint)
         self.heading.setText(heading)
         self.update_buttons()
+        self.focus_changed.emit()
 
     def show_listing(self, listing: services.Listing, downloaded: Optional[set[str]] = None) -> None:
         """Show what a link, Open, a lookup or the charts gave (services.Listing)."""
@@ -327,6 +332,11 @@ class ResultsView(QWidget):
             heading += f"  ({listing.unavailable} not playable on YouTube Music, not shown)"
         self.show_rows(heading, listing.results, downloaded,
                        hint="Nothing playable here." if not listing.results else "", listing=listing)
+
+    def _row_changed(self, *_items: object) -> None:
+        """Another row was selected: update the buttons and tell the Notes box."""
+        self.update_buttons()
+        self.focus_changed.emit()
 
     def update_buttons(self) -> None:
         """Each button only for the rows it can act on; Add all / Download all only for a whole album or playlist."""

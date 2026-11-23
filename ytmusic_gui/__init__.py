@@ -54,7 +54,10 @@ MODULE MAP (in the order they build on each other)
     browse_panel.py  the Browse page (14.1.0): lookups and charts as rows (14.3.1)
     help_panel.py    the Help page (14.1.0)
     settings.py      the window's settings (window.json) and the Settings dialog (14.1.0)
-    sidebar.py       the page list and the window's one login (14.2.0)
+    notes_box.py     NotesBox: your note on the item selected, saved as you
+                     type (14.3.2)
+    sidebar.py       the page list, the window's one login (14.2.0) and the
+                     Notes box at the bottom (14.3.2)
     main_window.py   MainWindow: puts the sidebar, pages, menus and shortcuts
                      together; start-up and closing
     app.py           main(): QApplication, installs QtUI, shows the window

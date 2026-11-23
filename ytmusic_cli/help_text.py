@@ -286,7 +286,8 @@ WINDOW
 
 DOWNLOAD
     {prog} download TARGET [--kind song|album|playlist] [--index N]
-               [--format m4a|mp3|opus|flac|wav|best] [--parallel N] [--video]
+               [--format m4a|mp3|opus|flac|wav|best] [--quality Q]
+               [--parallel N] [--video]
                [--limit N] [--skip-existing | --no-skip-existing] [--yes]
                [--wait] [-q | --quiet] [--cookies SOURCE]
                [--use-last | --refresh | --from-cache]
@@ -294,8 +295,15 @@ DOWNLOAD
     {prog} download --status     the background downloader, its waiting
                                  questions and the latest reports
     {prog} download --stop       end the background downloader
-    {prog} download --default-format FORMAT
-                                 the format every later download uses
+    {prog} download --default-format FORMAT [--default-quality Q]
+                                 the format (and its quality) every later
+                                 download uses
+
+NOTES (your own notes on songs, albums, playlists and artists)
+    {prog} note TARGET                show the note on a link or ID
+    {prog} note TARGET TEXT ...       save TEXT as its note
+    {prog} note TARGET --clear        delete it
+    {prog} note --list                every note, newest first
 
 COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
     {prog} cookies [status]                  folder, profiles, defaults
@@ -320,6 +328,14 @@ WHAT THE OPTIONS MEAN
                       compressed.
     --default-format F  (download) save F as the default for later downloads;
                       alone it only saves it.
+    --quality Q       (download) for this download only: mp3 128k, 192k,
+                      256k or 320k; flac and wav 16bit or 24bit; auto (every
+                      format; m4a, opus and best have only auto: YouTube's
+                      own stream, untouched). Without it: the quality saved
+                      for that format (auto if none). A higher setting is
+                      bigger, never better than YouTube's audio.
+    --default-quality Q (download) save Q for the format in use (--format,
+                      or your default); alone it only saves it.
     --limit N         how many results to fetch, or playlist tracks to take.
     --use-last        reuse the results of your last `search`.
     --from-cache      same, and --index must refer to that saved list.
@@ -485,12 +501,26 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
 
     {prog} download TARGET [--kind song|album|playlist] [--format m4a]
     {prog} download --default-format mp3   the format for every later download
+    {prog} download TARGET --format mp3 --quality 320k   this download only
+    {prog} download --default-format flac --default-quality 16bit
     {prog} download --status          threads, waiting questions, reports
     {prog} download --stop            end the background downloader
     {prog} download TARGET --wait     download here instead and wait
 
     TARGET is a search phrase, an ID, or a URL. Files are saved as
     <library>/<Artist>/<Album>/<title> [<id>].<ext>.
+
+FORMAT AND QUALITY (14.3.2)
+    --format picks the file type; --quality how it is encoded:
+        mp3          auto (about 128 kbps), 128k, 192k, 256k, 320k
+        flac, wav    auto (flac 24-bit, wav 16-bit), 16bit, 24bit
+        m4a, opus    auto only: YouTube's stream is kept as it is when it
+                     is already AAC or Opus, so a bitrate would not apply
+        best         auto only: whatever YouTube sends
+    Each format keeps its own saved quality (--default-quality, or Make
+    default on the window's Downloads page). The sample rate stays as
+    YouTube sends it (48 kHz). YouTube's audio is about 128-160 kbps,
+    compressed: a higher setting gives a bigger file, never more detail.
 
 BACKGROUND DOWNLOADS
     `download` hands its tracks to a small background downloader (it is

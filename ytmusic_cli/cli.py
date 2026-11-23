@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _MAX_INDEX, _MAX_LIMIT,
-    _MAX_PARALLEL, _MAX_START, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
+    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
     YTMusicWrapperError,
 )
 from .hardening import (
@@ -154,6 +154,18 @@ def _audio_format_arg(value: str) -> str:
             f"invalid --format: '{value}'. Choose from: {', '.join(AUDIO_FORMATS)}"
         )
     return key
+
+
+def _audio_quality_arg(value: str) -> str:
+    """Check --quality / --default-quality: one of the qualities any format takes.
+
+    Whether it suits the chosen format is checked by _cmd_download()
+    (quality_problem), which can name the format's own choices.
+    """
+    value = _strip_control(value).strip().lower()
+    if value not in ALL_AUDIO_QUALITIES:
+        raise argparse.ArgumentTypeError(f"choose from: {', '.join(ALL_AUDIO_QUALITIES)}")
+    return value
 
 
 def _browser_arg(value: str) -> str:
@@ -479,6 +491,12 @@ def _build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--format", type=_audio_format_arg, default=None,
                     help="Audio format for this download only: " + ", ".join(AUDIO_FORMATS)
                          + " (default: your saved default, else m4a)")
+    dl.add_argument("--quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
+                    help="Quality for this download only: a bitrate for m4a/mp3/opus (96k ... 320k) "
+                         "or a bit depth for flac/wav (16bit, 24bit); auto: the encoder's choice "
+                         "(default: your saved quality for the format, else auto)")
+    dl.add_argument("--default-quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
+                    help="Save QUALITY as the default for the format in use (each format keeps its own)")
     dl.add_argument("--default-format", type=_audio_format_arg, default=None, metavar="FORMAT",
                     help="Save FORMAT as the default for every later download "
                          "(alone, it only saves; with a TARGET it also downloads)")
@@ -582,6 +600,17 @@ def _build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("charts", help="Top charts")
     c.add_argument("--country", default="US")
     _add_output_opts(c)
+
+    nt = sub.add_parser("note", help="Your note on a song, album, playlist or artist (14.3.2)",
+                        description="Show, save or delete your note on a song, album, playlist or "
+                                    "artist, named by a link or ID. The window's Notes box shows the same "
+                                    "notes. Kept in ~/.config/ytmusic-cli/notes.json (plain text, not "
+                                    "encrypted).")
+    nt.add_argument("target", nargs="?", help="A link or ID (song, album, playlist or artist)")
+    nt.add_argument("text", nargs="*", help="The note to save (replaces the old one); none: show it")
+    nt.add_argument("--clear", action="store_true", help="Delete the note")
+    nt.add_argument("--list", action="store_true", help="Every note, newest first")
+    _add_output_opts(nt)
 
     gw = sub.add_parser("gui", help="Open the window (needs PySide6; see `help overview`)",
                         description="Open the YouTube Music window: search, play, the player "
@@ -768,6 +797,10 @@ def _run_command(args: argparse.Namespace, use_json: bool, auth_path: Optional[s
     use_tracker = not getattr(args, "no_tracker", False)
     if args.command == "gui":
         return _open_window(outdir_arg, auth_path, use_tracker)
+    if args.command == "note":
+        # Local (notes.json): no login is prepared. auth_path is the checked --auth.
+        from .commands_notes import _cmd_note
+        return _cmd_note(args, use_json, auth_path)
     # Logins, anonymous first: `download` opens --cookies or a "use once"
     # sign-in here; play and queue play|sync only note your choices, and
     # open a login later, only for a new mpv that streams. Your saved

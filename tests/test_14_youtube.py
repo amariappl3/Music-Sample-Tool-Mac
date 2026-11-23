@@ -658,6 +658,38 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
                 done_ok, done_msg = tagging._retag_existing(path, "New", "Alb", "Tit", 1, 2)
                 check(f"... and re-tagging a {fmt} file works", done_ok and tags_of(path).get("artist") == "New",
                       done_msg)
+        # 14.3.2: --quality, checked in the files themselves (what ffprobe reads from the audio stream).
+        def stream_of(path: Path) -> dict:
+            """The first audio stream's codec, sample format, bits and bitrate (ffprobe)."""
+            done = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries",
+                                   "stream=codec_name,sample_fmt,bits_per_raw_sample,bits_per_sample,bit_rate",
+                                   "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
+            return (json.loads(done.stdout or "{}").get("streams") or [{}])[0]
+
+        for fmt, quality, wanted in (("mp3", "128k", {"bit_rate": "128000"}), ("mp3", "320k", {"bit_rate": "320000"}),
+                                     ("flac", "16bit", {"sample_fmt": "s16"}),
+                                     ("flac", "24bit", {"sample_fmt": "s32", "bits_per_raw_sample": "24"}),
+                                     ("wav", "16bit", {"codec_name": "pcm_s16le"}),
+                                     ("wav", "24bit", {"codec_name": "pcm_s24le"})):
+            staging = _home / f"stage-{fmt}-{quality}"
+            staging.mkdir()
+            ok, path, msg, _info = download._download_once(tone.as_uri(), staging, fmt, audio_quality=quality,
+                                                           title="Tit")
+            stream = stream_of(path) if ok else {}
+            good = ok and all(stream.get(k) == v for k, v in wanted.items())
+            check(f"--format {fmt} --quality {quality}: the file really is {quality}", good, f"{msg} {stream}")
+        # Why m4a and opus offer only "auto": a stream already in the target codec is copied, and
+        # yt-dlp then ignores a bitrate. If this ever changes, the choices can come back.
+        from ytmusic_cli.constants import AUDIO_QUALITIES as _AQ
+        same = _home / "stage-copy"
+        same.mkdir()
+        ok, path, msg, _info = download._download_once(tone.as_uri(), same, "m4a", title="Tit")
+        check("m4a and opus offer only 'auto': an AAC stream is copied as it is (no bitrate could apply)",
+              _AQ["m4a"] == ("auto",) and _AQ["opus"] == ("auto",) and ok
+              and stream_of(path).get("codec_name") == "aac", msg)
+        small, big = (_home / "stage-mp3-128k").iterdir(), (_home / "stage-mp3-320k").iterdir()
+        check("... and 320k mp3 is bigger than 128k mp3",
+              next(small).stat().st_size < next(big).stat().st_size)
     finally:
         download._download_once.__globals__.update(saved_globals)
         download._postprocessor_classes.cache_clear()     # built from the real yt-dlp: rebuilt for the stand-ins

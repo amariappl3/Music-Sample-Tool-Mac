@@ -220,6 +220,11 @@ services.charts_listing = lambda client, country="US": (
     CALLS.append(("chart rows", country)), services.Listing("charts", f"Charts: {country}", "2 entries", "", "",
                                                             [SONG, ARTIST]))[1]
 services.download_format_default = lambda: STATE["format"]
+STATE["quality"] = {"mp3": "320k"}
+services.download_quality_default = lambda fmt: STATE["quality"].get(fmt, "auto")
+services.set_download_quality_default = lambda fmt, q: (CALLS.append(("default quality", fmt, q)),
+                                                        STATE["quality"].update({fmt: q}),
+                                                        f"{fmt} downloads now use quality {q}.")[2]
 services.set_download_format_default = lambda fmt: (CALLS.append(("default format", fmt)),
                                                     STATE.update(format=fmt), f"Downloads now use {fmt}.")[2]
 services.login_use = lambda value, use_for="both": (CALLS.append(("use", value, use_for)),
@@ -423,6 +428,30 @@ d.default_button.click()
 check("Make default saves it (download --default-format) and the box shows the new default",
       wait_until(lambda: ("default format", "flac") in CALLS)
       and wait_until(lambda: d.audio_format.itemText(0) == "Default (flac)" and d.audio_format.currentIndex() == 0))
+# 14.3.2: the quality box follows the format in use.
+check("the quality box offers the format in use's choices (flac: a bit depth)",
+      [d.audio_quality.itemData(i) for i in range(1, d.audio_quality.count())] == ["auto", "16bit", "24bit"]
+      and d.audio_quality.itemText(0) == "Default (auto)")
+d.audio_format.setCurrentIndex(d.audio_format.findData("mp3"))
+check("... mp3: bitrates, and mp3's own saved default", d.audio_quality.itemText(0) == "Default (320k)"
+      and d.audio_quality.findData("128k") > 0 and d.audio_quality.findData("16bit") < 0)
+d.audio_format.setCurrentIndex(d.audio_format.findData("best"))
+check("... best has no quality: the box is off", not d.audio_quality.isEnabled())
+d.audio_format.setCurrentIndex(d.audio_format.findData("mp3"))
+d.audio_quality.setCurrentIndex(d.audio_quality.findData("192k"))
+d.target.setText("https://music.youtube.com/watch?v=QQQQQQQQQQQ")
+d.kind.setCurrentIndex(0)
+d.download_button.click()
+check("a picked format and quality go to that download only; both boxes go back to the defaults",
+      wait_until(lambda: ("download", "https://music.youtube.com/watch?v=QQQQQQQQQQQ", "song", "mp3") in CALLS)
+      and wait_until(lambda: OPTS.get("download", {}).get("audio_quality") == "192k")
+      and d.audio_format.currentIndex() == 0 and d.audio_quality.currentIndex() == 0, str(OPTS.get("download")))
+d.audio_quality.setCurrentIndex(d.audio_quality.findData("24bit"))
+d.default_button.click()
+check("Make default with only a quality picked saves it for the default format (flac)",
+      wait_until(lambda: ("default quality", "flac", "24bit") in CALLS)
+      and wait_until(lambda: d.audio_quality.itemText(0) == "Default (24bit)"))
+d.target.clear()
 win.search.results.setCurrentRow(2)                     # an artist
 check("Download is off for an artist", not win.search.download_button.isEnabled())
 def answer_retag_for_all(dialog):
@@ -570,7 +599,8 @@ d.target.setText("some song")
 d.kind.setCurrentIndex(0)
 d.download_button.click()
 check("download: --index, --limit, --album-fill, --video, --no-skip-existing, --yes, --cookies",
-      wait_until(lambda: OPTS.get("download") == {"index": 2, "limit": 30, "album_fill": "playlist",
+      wait_until(lambda: OPTS.get("download") == {"audio_quality": None, "index": 2, "limit": 30,
+                                                  "album_fill": "playlist",
                                                   "video": True, "skip_existing": False,
                                                   "never_ask": True, "login": "firefox"}),
       str(OPTS.get("download")))
@@ -1084,7 +1114,101 @@ said = heard.getvalue()
 check("... they show with YTMUSIC_TRACE=1, and Qt's errors always print",
       "[trace] Qt: traced note" in said and "Qt error: a real problem" in said, said)
 
-print("16. closing")
+print("16. notes in the sidebar (14.3.2)")
+from ytmusic_cli.notes import NotesStore, _MAX_NOTE_CHARS  # noqa: E402
+nb, s = win.notes, win.search
+other = NotesStore()                                   # "a terminal": a second writer of the same file
+
+
+def note_text(key):
+    """The text saved for `key` (read as a terminal would), or None."""
+    found = NotesStore().get(key)
+    return found.text if found else None
+
+
+win.sidebar.select(0)
+s.words.setText("daft punk")
+s.search_button.click()
+wait_until(lambda: s.results.count() == 3)
+s.results.setCurrentRow(0)
+check("one click on a result shows its note box (song:ID); the title is plain text",
+      nb.current_key() == "song:AAAAAAAAAAA" and nb.text.isEnabled() and HTML_TITLE in nb.subject.text()
+      and nb.subject.textFormat() == Qt.TextFormat.PlainText, str(nb.current_key()))
+nb.text.setPlainText("great bass line\n\x1b[31mred\x07 and\ttab")
+check("typing waits a moment before saving", nb.is_saving_pending() and other.get("song:AAAAAAAAAAA") is None)
+check("... then it is saved: control characters gone, new lines and tabs kept",
+      wait_until(lambda: note_text("song:AAAAAAAAAAA") == "great bass line\n[31mred and\ttab")
+      and nb.state.text() == "Saved.", nb.state.text())
+saved = other.get("song:AAAAAAAAAAA")
+check("... with the item's title, in a private file", saved is not None and saved.title == HTML_TITLE
+      and (other.path.stat().st_mode & 0o777) == 0o600)
+s.results.setCurrentRow(1)
+check("another row: the album's own (empty) note", nb.current_key() == "album:MPREb_abcdefg"
+      and nb.text.toPlainText() == "")
+s.results.setCurrentRow(2)
+check("... an artist's", nb.current_key() == "artist:UCabcdefghij")
+nb.text.setPlainText("seen live 2019")
+s.results.setCurrentRow(0)
+check("picking another row saves what was typed right away (no waiting)",
+      note_text("artist:UCabcdefghij") == "seen live 2019"
+      and nb.text.toPlainText().startswith("great bass line"))
+other.set("song:AAAAAAAAAAA", "written in a terminal")
+nb.text.setPlainText("written in the window")
+check("a note saved elsewhere since it was shown is never replaced: said under the box and in the log",
+      wait_until(lambda: "changed somewhere else" in nb.state.text())
+      and "changed somewhere else" in win.log.toPlainText()
+      and other.get("song:AAAAAAAAAAA").text == "written in a terminal"
+      and nb.text.toPlainText() == "written in the window", nb.state.text())
+s.results.setCurrentRow(1)
+s.results.setCurrentRow(0)
+check("... selecting it again shows the other version", nb.text.toPlainText() == "written in a terminal")
+nb.text.setPlainText("x" * (_MAX_NOTE_CHARS + 1))
+check("a note over the limit is not saved, and says why",
+      "Too long" in nb.state.text() and not nb.is_saving_pending()
+      and other.get("song:AAAAAAAAAAA").text == "written in a terminal")
+nb.text.setPlainText("")
+check("empty text deletes the note", wait_until(lambda: other.get("song:AAAAAAAAAAA") is None))
+s.words.setText("https://music.youtube.com/playlist?list=PLabcdefgh")
+s.search_button.click()
+check("a list opened from a link: the box offers 'the list shown' too",
+      wait_until(lambda: s.results.count() == 2) and wait_until(lambda: nb.target.count() == 2)
+      and not nb.target.isHidden())
+nb.target.setCurrentIndex(nb.target.findData("listing"))
+check("... which is the playlist's note (playlist:ID)", nb.current_key() == "playlist:PLabcdefgh")
+nb.text.setPlainText("road trip")
+nb.save()
+check("... saved for the playlist", note_text("playlist:PLabcdefgh") == "road trip")
+s.results.setCurrentRow(1)
+check("a single click on a track goes back to the row's note", nb.target.currentData() == "row"
+      and nb.current_key() is not None and nb.current_key().startswith("song:"), str(nb.current_key()))
+win.queue.entries.setCurrentRow(-1)
+win.queue.entries.setCurrentRow(1)
+picked = win.queue.selected_entry()
+check("a queue entry has its song's note", picked is not None and nb.current_key() == f"song:{picked.video_id}"
+      and nb.target.count() == 1 and nb.target.isHidden(), f"{nb.current_key()} {picked}")
+s.words.setText("daft punk")
+s.search_button.click()
+wait_until(lambda: s.results.count() == 3)
+s.results.setCurrentRow(1)
+win.sidebar.select(3)
+check("Browse keeps its own selection: the box follows the page shown",
+      nb.current_key() != "album:MPREb_abcdefg")
+win.sidebar.select(0)
+check("... and back on Listen, the Listen page's row", nb.current_key() == "album:MPREb_abcdefg")
+good = other.path.read_bytes()
+other.path.write_text("{not json", encoding="utf-8")
+s.results.setCurrentRow(2)
+check("a damaged notes file: the box is off and says which file (never overwritten)",
+      not nb.text.isEnabled() and "damaged" in nb.state.text() and str(other.path) in nb.state.text()
+      and other.path.read_text(encoding="utf-8") == "{not json", nb.state.text())
+other.path.write_bytes(good)
+other.path.chmod(0o600)
+s.results.setCurrentRow(0)
+s.results.setCurrentRow(2)
+check("... fixed: notes are back", nb.text.isEnabled() and nb.text.toPlainText() == "seen live 2019")
+nb.text.setPlainText("typed just before closing")
+
+print("17. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))
 t.start()
@@ -1097,6 +1221,8 @@ check("closing stops the timers", not win.queue._timer.isActive() and not win.pl
       and not win.downloads._timer.isActive())
 check("after closing, questions are not asked any more", not services.get_ui().interactive())
 check("closing deletes the logins the window opened, right away", not opened_by_window.exists())
+check("closing saves a note typed in the last second",
+      note_text("artist:UCabcdefghij") == "typed just before closing")
 
 if SIMULATED:
     from PySide6.QtCore import USED

@@ -59,11 +59,13 @@ from .downloads_panel import DownloadsPanel
 from .help_panel import HelpPanel
 from .log_panel import LogPanel
 from .logins_panel import LoginsPanel
+from .notes_box import NotesBox
 from .player_bar import PlayerBar
 from .queue_panel import QueuePanel
+from .results_view import ResultsView
 from .common import plain_label
 from .search_panel import SearchPanel
-from .sidebar import DOWNLOADS, HELP, LISTEN, LOGINS, PAGES, Sidebar
+from .sidebar import BROWSE, DOWNLOADS, HELP, LISTEN, LOGINS, PAGES, Sidebar
 from .workers import JobRunner
 
 _STATUS_MS = 8000         # how long a message stays in the status bar
@@ -120,6 +122,8 @@ class MainWindow(QMainWindow):
         self.logins = LoginsPanel(self.logins_runner, self.report)
         self.browse = BrowsePanel(self.work, self.report)
         self.help = HelpPanel()
+        self.notes = NotesBox(self.report)
+        self.sidebar.add_notes(self.notes)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self.search)
@@ -187,6 +191,10 @@ class MainWindow(QMainWindow):
         # The window's login offers the logins the Logins page read.
         self.logins.choices_loaded.connect(self._set_login_choices)
         self.sidebar.page_chosen.connect(self._show_page)
+        # The Notes box follows the last row clicked: a result, a list's track or a queue entry (14.3.2).
+        self.search.view.focus_changed.connect(lambda: self._note_follow(self.search.view))
+        self.browse.view.focus_changed.connect(lambda: self._note_follow(self.browse.view))
+        self.queue.entries.currentItemChanged.connect(lambda *_: self._note_follow_queue())
         self.log_button.clicked.connect(lambda: self.log_action.toggle())
 
     @staticmethod
@@ -294,6 +302,27 @@ class MainWindow(QMainWindow):
         if 0 <= index < self.pages.count():
             self.pages.setCurrentIndex(index)
             self.page_actions.actions()[index].setChecked(True)
+            # Listen and Browse each keep their own selection: the Notes box follows the page shown.
+            if index == LISTEN:
+                self._note_follow(self.search.view)
+            elif index == BROWSE:
+                self._note_follow(self.browse.view)
+
+    def _note_follow(self, view: ResultsView) -> None:
+        """Point the Notes box at `view`'s selected row and the list it shows."""
+        chosen = view.selected()
+        self.notes.show_listing(view.listing)
+        if chosen is None:
+            self.notes.show_row("", "", "")
+        else:
+            self.notes.show_row(chosen.type, chosen.id, chosen.title)
+
+    def _note_follow_queue(self) -> None:
+        """Point the Notes box at the queue entry selected (a song)."""
+        entry = self.queue.selected_entry()
+        if entry is not None:
+            self.notes.show_listing(None)
+            self.notes.show_row("song", entry.video_id, entry.label())
 
     def _use_theme(self, *, save: bool = True) -> None:
         """Use the mode and accent ticked in View > Theme; with `save`, remember them (window.json).
@@ -500,6 +529,7 @@ class MainWindow(QMainWindow):
         The player keeps playing (keep-alive); the window says so in the log
         if it is running.
         """
+        self.notes.save()                          # a note typed in the last second is kept
         self.player_bar.stop_polling()
         self.queue.stop_polling()
         self.downloads.stop_polling()

@@ -18,7 +18,7 @@ import re
 import stat
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 
 # fcntl gives us file locks. It exists on Linux and macOS only, so its
@@ -302,6 +302,44 @@ DOWNLOAD_KINDS = ("song", "album", "playlist")
 # compressed: they are bigger, not better. "best" keeps what YouTube sends.
 AUDIO_FORMATS = ("m4a", "mp3", "opus", "flac", "wav", "best")
 DEFAULT_AUDIO_FORMAT = "m4a"
+# The quality each format can be saved at (14.3.2; --quality). "auto" leaves it
+# to ffmpeg's encoder (what downloads did before). Bitrates are what the encoder
+# aims for; flac and wav choose the bit depth (16-bit is CD's). The sample rate
+# is kept as YouTube sends it (48 kHz, sometimes 44.1). Nothing here can add
+# detail that YouTube's audio (about 128-160 kbps, compressed) does not have.
+# m4a and opus have only "auto" for now: when YouTube's stream is already AAC
+# (m4a) or Opus, yt-dlp copies it as it is and would ignore a bitrate, so a
+# choice there would sometimes do nothing, silently. Checked with real files
+# in tests/test_14_youtube.py.
+AUDIO_QUALITIES: dict[str, tuple[str, ...]] = {
+    "m4a": ("auto",),
+    "mp3": ("auto", "128k", "192k", "256k", "320k"),
+    "opus": ("auto",),
+    "flac": ("auto", "16bit", "24bit"),
+    "wav": ("auto", "16bit", "24bit"),
+    "best": ("auto",),
+}
+DEFAULT_AUDIO_QUALITY = "auto"
+# Every quality any format takes (for --quality's own check; the pairing with
+# the format is checked by quality_problem()).
+ALL_AUDIO_QUALITIES = tuple(dict.fromkeys(q for qs in AUDIO_QUALITIES.values() for q in qs))
+
+
+def quality_problem(audio_format: str, quality: str) -> Optional[str]:
+    """Why `quality` does not go with `audio_format` (a sentence), or None when it does.
+
+    Called by: _cmd_download(), services.start_download(), _task_from_dict(),
+    cookie_files.store_download_quality().
+    """
+    allowed = AUDIO_QUALITIES.get(audio_format)
+    if allowed is None:
+        return f"Choose a format from: {', '.join(AUDIO_FORMATS)}."
+    if quality not in allowed:
+        return (f"{audio_format} can be saved at: {', '.join(allowed)} (not {quality!r})."
+                if len(allowed) > 1 else f"{audio_format} has no quality setting (only 'auto').")
+    return None
+
+
 _BROWSERS = (
     "brave", "chrome", "chromium", "edge", "firefox",
     "opera", "safari", "vivaldi", "whale",

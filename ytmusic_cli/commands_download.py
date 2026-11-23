@@ -13,8 +13,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
 from .constants import (
-    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_PROMPT_INVALID, PROG,
-    YTMusicWrapperError,
+    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_PROMPT_INVALID, AUDIO_QUALITIES, PROG,
+    YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _validate_prompt_input, extract_id, song_url,
@@ -22,7 +22,10 @@ from .hardening import (
 from .secret_files import _acoustid_api_key
 from .downloader_state import _notice_active, _notice_set
 from .keyring_logins import _hand_over_unlocked
-from .cookie_files import _describe_cookie_text, saved_download_format, store_download_format
+from .cookie_files import (
+    _describe_cookie_text, saved_download_format, saved_download_quality, store_download_format,
+    store_download_quality,
+)
 from .signin import _open_login, _saved_login
 from .download import _build_tasks, download_tracks, TrackTask
 from .login_errors import _COOKIE_FALLBACK_BROWSER
@@ -157,16 +160,31 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     kind = args.kind
     # The format (14.3.1): --default-format saves one for later downloads;
     # --format is for this download only; neither: the saved default (else m4a).
+    # The quality (14.3.2) works the same way, per format: --default-quality saves
+    # it for the format in use, --quality is for this download only.
+    only_saving = not (target or use_last or from_cache)
+    saved: dict[str, str] = {}
     new_default = getattr(args, "default_format", None)
     if new_default:
+        saved["default_format"] = new_default
         message = store_download_format(new_default)
-        if use_json and not (target or use_last or from_cache):
-            _print_json({"default_format": new_default})
-        else:
+        if not use_json:
             print(message)
-        if not (target or use_last or from_cache):
-            return 0
     args.format = getattr(args, "format", None) or saved_download_format()
+    new_quality = getattr(args, "default_quality", None)
+    if new_quality:
+        saved["default_quality"] = new_quality
+        message = store_download_quality(args.format, new_quality)
+        if not use_json:
+            print(message)
+    if saved and only_saving:
+        if use_json:
+            _print_json(saved)
+        return 0
+    args.quality = getattr(args, "quality", None) or saved_download_quality(args.format)
+    problem = quality_problem(args.format, args.quality)
+    if problem:
+        raise YTMusicWrapperError(problem)
     if kind == "song" and not target and not use_last and not from_cache:
         raise YTMusicWrapperError(
             "download needs a TARGET, --use-last, or --from-cache."
@@ -198,7 +216,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
             album_map=album_map, track_number_map=track_number_map,
             track_total=album_track_total, skip_existing=args.skip_existing,
             keep_video=args.video, cookie_source=cookie_source,
-            verify_sidecar=bool(_acoustid_api_key()),
+            verify_sidecar=bool(_acoustid_api_key()), audio_quality=args.quality,
         )
         return _queue_download(
             tasks, kind, album_track_total if kind == "album" else None,
@@ -206,7 +224,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
 
     print(
         f"Downloading {len(tracks)} track(s) into {yt.library_root} "
-        f"(format={args.format}, parallel={args.parallel}) ...",
+        f"(format={args.format}, quality={args.quality}, parallel={args.parallel}) ...",
         file=sys.stderr,
     )
     # Step 2 (--wait): download here. Each option comes straight from the command line.
@@ -220,12 +238,13 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         library=yt.library, verify_sidecar=bool(_acoustid_api_key()),
         show_progress=not getattr(args, "quiet", False),
         assume_yes=bool(getattr(args, "yes", False)),
+        audio_quality=args.quality,
     )
     ok = sum(1 for _u, success, _m in outcomes if success)
     failed = [(u, m) for u, success, m in outcomes if not success]
     if use_json:
         _print_json({
-            "outdir": str(yt.library_root), "format": args.format,
+            "outdir": str(yt.library_root), "format": args.format, "quality": args.quality,
             "requested": len(tracks), "succeeded": ok,
             "failed": [{"url": _clamp_text(u, 500),
                         "error": _clamp_text(m, 500)} for u, m in failed],
@@ -249,13 +268,20 @@ def _send_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *
     Called by: _queue_download(), services.start_download().
     """
     reply = _dl_request({
-        "op": "add", "kind": kind, "mode": "yes" if yes else "park",
+        "op": "add2", "kind": kind, "mode": "yes" if yes else "park",
         "expected": expected, "tasks": [asdict(task) for task in tasks],
     }, start=True)
     if reply is None:
         raise YTMusicWrapperError(
             "The background downloader could not be started. Run the same "
             "command with --wait to download in this window."
+        )
+    if not reply.get("ok") and reply.get("error") == "unknown request":
+        # A downloader started before an update (it runs until idle) knows only "add".
+        raise YTMusicWrapperError(
+            f"The background downloader still running was started by an older version of the tool, "
+            f"so it cannot take this download. Stop it ({PROG} download --stop, or Stop downloader "
+            f"on the Downloads page) when its tracks are done, then download again: a new one starts by itself."
         )
     if not reply.get("ok"):
         raise YTMusicWrapperError(
@@ -571,12 +597,14 @@ def _cmd_download_status(use_json: bool) -> int:
     if use_json:
         _print_json({"running": reply is not None,
                      "status": ({k: v for k, v in reply.items() if k != "ok"} if reply else None),
-                     "reports": reports, "default_format": saved_download_format()})
+                     "reports": reports, "default_format": saved_download_format(),
+                     "default_quality": {fmt: saved_download_quality(fmt) for fmt in AUDIO_QUALITIES}})
         return 0
     for line in _status_lines(reply):
         print(line)
-    print(f"Default format for new downloads: {saved_download_format()} "
-          f"(change it: {PROG} download --default-format FORMAT)")
+    fmt = saved_download_format()
+    print(f"Default format for new downloads: {fmt}, quality {saved_download_quality(fmt)} "
+          f"(change them: {PROG} download --default-format FORMAT --default-quality QUALITY)")
     waiting = _waiting_questions(reply)
     if reports:
         print()

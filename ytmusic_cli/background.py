@@ -25,7 +25,7 @@ from .constants import (
     _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
     _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
     _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
-    FALLBACK_ARTIST, YTMusicWrapperError,
+    FALLBACK_ARTIST, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
     _clamp_text, _env_flag, _is_valid_id, _new_staging_dir, _peer_credentials_ok,
@@ -122,6 +122,7 @@ _TASK_FIELD_TYPES: dict[str, type] = {
 }
 _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
+    "audio_quality": str,        # 14.3.2; an older client sends none: "auto"
 }
 
 
@@ -157,6 +158,9 @@ def _task_from_dict(data: Any) -> TrackTask:
         raise YTMusicWrapperError("a track's link does not match its video ID")
     if values["audio_format"] not in AUDIO_FORMATS:
         raise YTMusicWrapperError("a track has an unknown audio format")
+    values["audio_quality"] = values["audio_quality"] or "auto"
+    if quality_problem(values["audio_format"], values["audio_quality"]):
+        raise YTMusicWrapperError("a track has an audio quality its format cannot take")
     for key in ("title", "artist", "album"):
         values[key] = _clamp_text(values[key])
     source = values["cookie_source"]
@@ -939,7 +943,10 @@ class DownloaderSession:
             if not isinstance(request, dict):
                 raise ValueError("request is not an object")
             op = request.get("op")
-            if op == "add":
+            # "add2" (14.3.2): the same as "add", tracks may carry audio_quality. Clients
+            # send "add2" so a downloader started by an OLDER version answers "unknown
+            # request" instead of quietly ignoring the quality.
+            if op in ("add", "add2"):
                 reply = self.add_job(request)
             elif op == "status":
                 reply = self.status()

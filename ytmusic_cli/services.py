@@ -48,7 +48,7 @@ from typing import Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, AUDIO_FORMATS,
-    DOWNLOAD_KINDS, YTMusicWrapperError,
+    AUDIO_QUALITIES, DOWNLOAD_KINDS, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _strip_control, _validate_mpv_ytdl_options, _ytdlp_isolated,
@@ -71,7 +71,8 @@ from .commands_queue import (
 )
 from .cookie_files import (
     _contexts_for, _cookie_folder, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
-    _store_cookie_default, saved_download_format, store_download_format,
+    _store_cookie_default, saved_download_format, saved_download_quality, store_download_format,
+    store_download_quality,
 )
 from .keyring_logins import _keep_saved_login_enabled, _sweep_dead_owners
 from .signin import _resolve_login, _user_browsers_allowed
@@ -83,6 +84,7 @@ from .help_text import _help_text, HELP_TOPICS
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
+from .notes import Note, NoteChanged, NotesStore, link_kind, make_key, note_key
 from .secret_files import _acoustid_api_key
 from .commands_download import (
     _collect_download, _describe_question, _login_offered, _queued_lines, _recent_job_lines,
@@ -103,7 +105,9 @@ __all__ = [
     "answer_download_question", "stop_downloader",
     "last_search", "LOOKUPS", "lookup", "suggest", "charts", "help_topics", "help_text",
     "Listing", "is_link", "open_link", "lookup_listing", "charts_listing", "LISTING_LOOKUPS",
-    "download_format_default", "set_download_format_default",
+    "download_format_default", "set_download_format_default", "download_quality_default",
+    "set_download_quality_default", "AUDIO_QUALITIES", "quality_problem",
+    "Note", "NoteChanged", "note_key_for", "note_key_for_listing", "note_get", "note_set", "notes_file",
     "login_import", "login_folder", "login_remove_profile",
     "LoginSettings", "login_settings", "login_overview", "login_choices", "login_use", "login_signin", "login_logout",
     "login_keep", "login_keep_test", "login_user_browsers", "login_set_auth_file",
@@ -316,8 +320,25 @@ def set_download_format_default(audio_format: str) -> str:
     return store_download_format(audio_format)
 
 
+def download_quality_default(audio_format: str) -> str:
+    """The quality `audio_format` downloads use unless one is chosen for a single download (14.3.2).
+
+    Called by: the window's Downloads page.
+    """
+    return saved_download_quality(audio_format)
+
+
+def set_download_quality_default(audio_format: str, quality: str) -> str:
+    """`download --format F --default-quality Q`: save Q for F's later downloads; returns what to say.
+
+    Called by: the window's Downloads page ("Make default").
+    """
+    return store_download_quality(audio_format, quality)
+
+
 def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
-                   audio_format: Optional[str] = None, index: int = 1, limit: int = 100,
+                   audio_format: Optional[str] = None, audio_quality: Optional[str] = None,
+                   index: int = 1, limit: int = 100,
                    album_fill: Optional[str] = None, video: bool = False,
                    skip_existing: bool = True, never_ask: bool = False,
                    login: Optional[str] = None) -> list[str]:
@@ -326,6 +347,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         target         a link or ID, or (for a song) search words
         kind           "song", "album" or "playlist"                --kind
         audio_format   one of AUDIO_FORMATS; None: the saved default   --format
+        audio_quality  one of AUDIO_QUALITIES[format]; None: saved     --quality
         index          which search result (song search)             --index
         limit          most tracks of a playlist                     --limit
         album_fill     how to fill album gaps (None: ask)            --album-fill
@@ -350,6 +372,10 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
     audio_format = audio_format or saved_download_format()
     if audio_format not in AUDIO_FORMATS:
         raise YTMusicWrapperError(f"Choose a format from: {', '.join(AUDIO_FORMATS)}.")
+    audio_quality = audio_quality or saved_download_quality(audio_format)
+    problem = quality_problem(audio_format, audio_quality)
+    if problem:
+        raise YTMusicWrapperError(problem)
     if album_fill is not None and album_fill not in _ALBUM_FILL_MODES:
         raise YTMusicWrapperError(f"Choose an album fill from: {', '.join(_ALBUM_FILL_MODES)}.")
     chosen = _checked_login(login)
@@ -362,7 +388,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         album_map=plan.album_map, track_number_map=plan.track_number_map,
         track_total=plan.track_total, skip_existing=skip_existing, keep_video=video,
         cookie_source=_resolve_login("download", chosen),
-        verify_sidecar=bool(_acoustid_api_key()))
+        verify_sidecar=bool(_acoustid_api_key()), audio_quality=audio_quality)
     reply = _send_download(tasks, kind, plan.track_total if kind == "album" else None,
                            yes=never_ask)
     return _queued_lines(reply)
@@ -640,23 +666,8 @@ def is_link(text: str) -> bool:
     return _looks_like_id_or_url(text)
 
 
-def _link_kind(text: str) -> tuple[str, str]:
-    """(kind, ID) of a link or ID: "album", "artist", "playlist" or "song".
-
-    A link with a list= part is a playlist (or an album's playlist form);
-    otherwise the ID's shape decides. Raises YTMusicWrapperError for
-    anything that is not a YouTube link or ID (extract_id's checks).
-    Called by: open_link().
-    """
-    has_list = "list=" in text
-    item_id = extract_id(text, prefer="list")
-    if item_id.startswith(("MPREb_", "OLAK5uy_")):
-        return "album", item_id
-    if item_id.startswith("UC") and not has_list:
-        return "artist", item_id
-    if has_list or item_id.startswith(("VL", "PL", "RD", "OL", "FL")) or len(item_id) > 11:
-        return "playlist", item_id
-    return "song", item_id
+# (kind, ID) of a link: one classifier for Open and for notes (notes.link_kind, 14.3.2).
+_link_kind = link_kind
 
 
 def _track_rows(yt: YouTubeMusic, rows: Any, *, album: str = "", artists: Optional[list[str]] = None,
@@ -831,3 +842,59 @@ def help_text(topic: Optional[str] = None) -> str:
     if topic is not None and topic not in HELP_TOPICS:
         raise YTMusicWrapperError(f"No help topic named {topic!r}.")
     return _help_text(topic)
+
+
+# ---- notes (14.3.2) ----------------------------------------------------------
+# One store for the whole window: it keeps the last read in memory, so selecting
+# rows does not parse notes.json again unless it changed (see notes.NotesStore).
+_NOTES = NotesStore()
+_NOTABLE = {"song": "song", "video": "song", "album": "album", "playlist": "playlist", "artist": "artist"}
+
+
+def note_key_for(kind: str, item_id: str) -> Optional[str]:
+    """The note key of a row (a search result, a listing's track, a queue entry), or None.
+
+    None for a row that cannot have a note (an episode, a podcast, a
+    damaged ID): the window then shows the Notes box switched off. An
+    album row in its playlist form (OLAK5uy_) has no key here: opening it
+    gives the album's own ID, which does.
+    Called by: the window's Notes box.
+    """
+    kind = _NOTABLE.get(kind, "")
+    if not kind or str(item_id or "").startswith("OLAK5uy_"):
+        return None
+    try:
+        return make_key(kind, item_id)
+    except YTMusicWrapperError:
+        return None
+
+
+def note_key_for_listing(listing: "Listing") -> Optional[str]:
+    """The note key of a whole listing (the album, playlist, artist or song shown), or None.
+
+    None for related tracks and charts (not one item), or a listing
+    without a link. Worked out offline from its link (notes.note_key).
+    Called by: the window's Notes box ("the list shown").
+    """
+    if listing.kind not in ("album", "playlist", "artist", "song") or not listing.target:
+        return None
+    try:
+        key, needs_lookup = note_key(listing.target)
+    except YTMusicWrapperError:
+        return None
+    return None if needs_lookup else key
+
+
+def note_get(key: str) -> Optional[Note]:
+    """The note for `key`, or None. Raises YTMusicWrapperError for an unreadable notes file."""
+    return _NOTES.get(key)
+
+
+def note_set(key: str, text: str, title: str = "", *, expected: Optional[float] = None) -> Optional[Note]:
+    """Save (or, with empty text, delete) the note for `key`; see NotesStore.set (NoteChanged)."""
+    return _NOTES.set(key, text, title, expected=expected)
+
+
+def notes_file() -> Path:
+    """Where the notes are kept (shown in the Notes box's tooltip)."""
+    return _NOTES.path

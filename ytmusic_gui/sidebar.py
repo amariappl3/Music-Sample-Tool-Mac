@@ -12,6 +12,9 @@
     [Anonymous first (default) v]
     Used by Play, Play queue and Download.
 
+    Notes  [the row selected v]    your note on the item selected (14.3.2;
+    ...                            notes_box.py), added by MainWindow
+
 The login box replaces the three per-action login lists of 14.1.x (Play,
 Play queue and Download each had one, under "More options"). It is the
 GUI's --cookies: chosen once, used by every action that can take a login.
@@ -73,15 +76,24 @@ class Sidebar(QWidget):
         layout.addWidget(title)
         layout.addWidget(plain_label(f"version {services.__version__}"))
         layout.addSpacing(6)
-        layout.addWidget(self.pages, 1)
+        layout.addWidget(self.pages)
         layout.addWidget(plain_label("Login for this window"))
         layout.addWidget(self.login)
         note = plain_label("Used by Play, Play queue and Download.")
         note.setWordWrap(True)
         layout.addWidget(note)
+        self._layout = layout
+        # The page list is only as tall as its rows, so the Notes box below gets the rest.
+        rows = self.pages.sizeHintForRow(0) * self.pages.count() + 2 * self.pages.frameWidth() + 4
+        self.pages.setFixedHeight(max(rows, 120))
 
         self.pages.currentRowChanged.connect(self.page_chosen.emit)
         self.pages.setCurrentRow(LISTEN)
+
+    def add_notes(self, box: QWidget) -> None:
+        """Put the Notes box at the bottom, taking the height left. Called by: MainWindow."""
+        self._layout.addSpacing(10)
+        self._layout.addWidget(box, 1)
 
     def _paint_icons(self) -> None:
         """(Re)draw the page icons in the palette's colours (the selected page's in the accent's text colour)."""
