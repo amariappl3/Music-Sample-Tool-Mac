@@ -9,7 +9,9 @@ replaced by small fakes that record what they were given. That proves the
 logic and the safety rules, not that macOS itself behaves as expected.
 On a real Mac, section 9 also runs LIVE checks against macOS (the private
 temp folder, FileVault, Apple's signature check on a system app, a
-Keychain round trip with a throw-away entry, and psutil).
+Keychain round trip with a throw-away entry, psutil, and who macOS says is
+on the other end of a socket: stage 1 of the Mac peer check, see
+ytmusic_cli/macos.py, "WHO IS ON THE OTHER END OF A SOCKET").
 
 What it checks:
   1. on Linux, every Mac function answers "not here" without failing
@@ -24,9 +26,16 @@ What it checks:
   8. the orphan reaper without /proc (psutil), and a clear warning without psutil
   9. live checks on a real Mac (skipped elsewhere)
  10. the lock tool leaves Mac-only libraries out of the Linux lock
+ 11. the Mac peer check (shadow stage): macOS's answer is read strictly, and
+     another account is warned about, never silently allowed
 Each check prints PASS, FAIL or SKIP; the exit code is the number of failures.
 """
+import contextlib
+import io
 import os
+import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -380,6 +389,33 @@ else:
         removed = macos.keychain_delete(name)
         check("Keychain round trip with a throw-away entry (stored, read, deleted)",
               back == SEALED and removed and macos.keychain_lookup(name) is None)
+    # Stage 1 of the peer check: does macOS's LOCAL_PEERCRED answer read as expected?
+    # If these fail, the layout in macos.py is wrong for this Mac: do NOT go on to stage 3.
+    left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with left, right:
+        check("macOS says who is on the other end of a socket pair: you (LOCAL_PEERCRED)",
+              macos.peer_uid(left) == os.getuid() and macos.peer_uid(right) == os.getuid(),
+              f"peer_uid gave {macos.peer_uid(left)!r}, you are {os.getuid()}")
+    sock_dir = Path(tempfile.mkdtemp(prefix="pc-", dir=str(real_temp or _home)))
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server.bind(str(sock_dir / "s.sock"))
+        server.listen(1)
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.connect(str(sock_dir / "s.sock"))
+        conn, _addr = server.accept()
+        with client, conn:
+            check("... and of a real socket file, from both ends (as mpv's and the downloader's)",
+                  macos.peer_uid(conn) == os.getuid() and macos.peer_uid(client) == os.getuid(),
+                  f"{macos.peer_uid(conn)!r} / {macos.peer_uid(client)!r}")
+            rec = Recorder()
+            set_ui(rec)
+            check("... the shadow check allows it without a warning",
+                  hardening._peer_credentials_ok(conn) and not rec.said, str(rec.said))
+            set_ui(TerminalUI())
+    finally:
+        server.close()
+        shutil.rmtree(sock_dir, ignore_errors=True)
 
 # ---------------------------------------------------------------------------
 print("10. the lock tool keeps Mac-only libraries out of the Linux lock")
@@ -393,6 +429,53 @@ if REAL_MAC:
 else:
     check("on Linux psutil and keyring (marked for a Mac) are not locked, in requirements.lock",
           not {"psutil", "keyring"} & names and lock_dependencies.LOCK.name == "requirements.lock", str(names))
+
+# ---------------------------------------------------------------------------
+print("11. the Mac peer check, shadow stage (simulated on Linux)")
+check("macOS's answer: version 0 gives its uid", macos.parse_xucred(struct.pack("=II", 0, 501) + bytes(68)) == 501)
+check("... another version, a short answer or no bytes: 'macOS did not say' (None), never a guess",
+      [macos.parse_xucred(x) for x in (struct.pack("=II", 1, 501), b"\0" * 7, b"", None, "text")] == [None] * 5)
+if not REAL_MAC:
+    left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    with left, right:
+        check("on Linux, peer_uid answers None (Linux uses SO_PEERCRED instead)", macos.peer_uid(left) is None)
+        check("... and the Linux check still accepts your own socket", hardening._peer_credentials_ok(left))
+
+
+class NoPeercred:
+    """The socket module as a Mac has it, for _peer_credentials_ok: no SO_PEERCRED."""
+    SOL_SOCKET = socket.SOL_SOCKET
+
+
+asked: list = []
+saved = (hardening.socket, hardening.IS_MAC, hardening.peer_uid, hardening._mac_peer_warned)
+hardening.socket, hardening.IS_MAC, hardening._mac_peer_warned = NoPeercred, True, False   # type: ignore[assignment]
+try:
+    for answer, name in ((os.getuid(), "you"), (None, "no answer"), (os.getuid() + 4242, "another account")):
+        hardening.peer_uid = lambda sock, a=answer: (asked.append(a), a)[1]   # type: ignore[assignment]
+        rec = Recorder()
+        set_ui(rec)
+        err = io.StringIO()
+        os.environ["YTMUSIC_TRACE"] = "1"
+        with contextlib.redirect_stderr(err):
+            allowed = hardening._peer_credentials_ok(object())   # type: ignore[arg-type]
+            again = hardening._peer_credentials_ok(object())     # type: ignore[arg-type]
+        os.environ.pop("YTMUSIC_TRACE")
+        warned = [s for s, _e in rec.said if "another account" in s]
+        if name == "you":
+            check("simulated Mac, you on the other end: allowed, macOS was asked, nothing said",
+                  allowed and again and asked and not rec.said and "shadow" not in err.getvalue())
+        elif name == "no answer":
+            check("... macOS gives no answer: allowed (shadow stage), with a trace line, no warning",
+                  allowed and not rec.said and "did not say" in err.getvalue(), err.getvalue())
+        else:
+            check("... another account: allowed for now, but WARNED (once per run, naming the uid)",
+                  allowed and again and len(warned) == 1 and str(os.getuid() + 4242) in warned[0]
+                  and rec.said[0][1], str(rec.said))
+            check("... the trace never carries a path or the uid", "/" not in err.getvalue()
+                  and str(os.getuid() + 4242) not in err.getvalue(), err.getvalue())
+finally:
+    hardening.socket, hardening.IS_MAC, hardening.peer_uid, hardening._mac_peer_warned = saved  # type: ignore[assignment]
 
 set_ui(TerminalUI())
 print("all passed" if not FAILURES else f"{FAILURES} failed")

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, urlparse
 
-from .macos import IS_MAC, user_temp_dir
+from .macos import IS_MAC, peer_uid, user_temp_dir
 from .constants import (
     _ALLOWED_HOSTS, _AUDIO_EXTS, _CONTROL_RE, _DEFAULT_YTDL_OPTIONS, _ID_PREFIXES,
     _INVISIBLE_RE, _KNOWN_CLIENTS, _MAX_INPUT, _MAX_JSON_BYTES, _MAX_METADATA, _MAX_PROMPT,
@@ -218,15 +218,20 @@ def _safe_socket_path(path: Path) -> bool:
 
 
 def _peer_credentials_ok(sock: socket.socket) -> bool:
-    """True if the process on the other end of the socket runs as us (Linux).
+    """True if the process on the other end of the socket runs as us.
 
-    On a Mac there is no SO_PEERCRED, so this says True without asking. The
-    planned Mac version (LOCAL_PEERCRED) is described, not yet implemented,
-    in ytmusic_cli/macos.py, "PLANNED, NOT IMPLEMENTED".
+    Linux: asks SO_PEERCRED; another account, or no answer, is refused.
+    Mac (14.2.2, "shadow" stage): asks LOCAL_PEERCRED (macos.peer_uid)
+    but still allows the connection; another account is warned about once
+    per run, no answer is a trace line (_mac_peer_shadow). The stages are
+    explained in ytmusic_cli/macos.py, "WHO IS ON THE OTHER END OF A SOCKET".
+    Elsewhere (no way to ask): True.
 
     Called by: MpvSession._connect(), _dl_connect(), DownloaderSession._handle().
     """
     if not hasattr(socket, "SO_PEERCRED"):
+        if IS_MAC:
+            _mac_peer_shadow(sock)      # stage 3 (enforce) will be: return peer_uid(sock) == os.getuid()
         return True
     try:
         creds = sock.getsockopt(
@@ -236,6 +241,31 @@ def _peer_credentials_ok(sock: socket.socket) -> bool:
         return False
     _pid, uid, _gid = struct.unpack("3i", creds)
     return uid == os.getuid()
+
+
+_mac_peer_warned = False        # the shadow warning is shown once per run
+
+
+def _mac_peer_shadow(sock: socket.socket) -> None:
+    """The Mac's "shadow" peer check: ask macOS who is on the other end, report, never refuse.
+
+    Another account: a warning (once per run; it would be refused at stage
+    3). macOS gave no answer: a trace line only, since that is what stage 1
+    (test_14_macos.py on a real Mac) is there to rule out.
+    Called by: _peer_credentials_ok().
+    """
+    global _mac_peer_warned
+    uid = peer_uid(sock)
+    if uid is None:
+        _trace("_peer_credentials_ok", "macOS did not say who is on the other end; allowed (shadow check)")
+    elif uid != os.getuid():
+        _trace("_peer_credentials_ok", "another account is on the other end; allowed (shadow check)")
+        if not _mac_peer_warned:
+            _mac_peer_warned = True
+            _ui().say(f"Warning: a program running as another account (uid {uid}) is on the other "
+                      "end of this tool's mpv or downloader socket. It was allowed this time (the "
+                      "Mac check only reports so far). If you did not expect this, stop the player "
+                      "(skip --quit) and the downloader (download --stop).", error=True)
 
 
 def _read_small_file(path: Path, limit: int, *, follow_symlinks: bool = False,

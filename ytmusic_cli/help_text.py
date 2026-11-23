@@ -945,7 +945,7 @@ SET UP (one time)
                                                the exact files you now have)
        Later installs, on this or another Mac:
            pip install --require-hashes -r requirements-macos.lock
-    3. Check it:  python tests/stress_14_1_3.py   (and tests/test_14_macos.py)
+    3. Check it:  python tests/stress_14_2_1.py   (and tests/test_14_macos.py)
 
 WHAT IS DIFFERENT ON A MAC
     Private folder   Linux keeps opened logins, mpv sockets and the window
@@ -973,6 +973,12 @@ WHAT IS DIFFERENT ON A MAC
                      Without psutil the tool says so, once a day.
     Notices          the downloader's questions appear as macOS
                      notifications.
+    Socket check     Linux refuses a program of another account on the
+                     other end of mpv's or the downloader's socket. On a Mac
+                     this check only REPORTS so far (a warning, once per
+                     run) until test_14_macos.py has confirmed on a real
+                     Mac that macOS's answer is read correctly; then it
+                     refuses too. The sockets are in your private folder.
 
 NOT ON A MAC
     Windows is not supported. On Windows, run the Linux version in WSL2.

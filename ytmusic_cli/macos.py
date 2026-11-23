@@ -34,21 +34,27 @@ SAFETY RULES KEPT HERE
       Keychain: a plain-text "keyring" some other library installed is
       refused (keychain_backend_ok).
 
-PLANNED, NOT IMPLEMENTED: WHO IS ON THE OTHER END OF A SOCKET (14.2.1 audit, fix 7)
-    The gap: hardening._peer_credentials_ok() asks Linux (SO_PEERCRED)
-    which account runs the program on the other end of the mpv and
-    downloader sockets. macOS has no SO_PEERCRED, so on a Mac the check
-    says "yes" without asking. What still protects it: the sockets are in
-    the private temp folder (0700, user_temp_dir), and the side that
-    connects checks the socket file is yours (S_ISSOCK, st_uid).
+WHO IS ON THE OTHER END OF A SOCKET (14.2.2; fix 7 of the 14.2.1 audit)
+    hardening._peer_credentials_ok() asks Linux (SO_PEERCRED) which account
+    runs the program on the other end of the mpv and downloader sockets, and
+    refuses any other account. macOS has no SO_PEERCRED; it has
+    LOCAL_PEERCRED, read here by peer_uid(). It is brought in in three
+    stages, because the Mac version has not yet run on a real Mac and a
+    wrong reading would cut it off from its own player:
 
-    Where the code would go: one function here, called from
-    hardening._peer_credentials_ok() when IS_MAC (that check would then
-    hold on both systems; no caller changes):
+      1. report  (done)  tests/test_14_macos.py, section 9, asks macOS on a
+                         real Mac and checks the answer is your own account.
+      2. shadow  (now)   on a Mac, _peer_credentials_ok() asks peer_uid()
+                         but still allows the connection: another account
+                         on the other end is WARNED about (once per run);
+                         no answer is a trace line (YTMUSIC_TRACE=1).
+      3. enforce (next)  once section 9 has passed on a real Mac: refuse
+                         when peer_uid() is not your account, as on Linux.
+                         The change is one line in _peer_credentials_ok().
 
-        def peer_uid(sock) -> Optional[int]
-            The account (uid) of the program on the other end of a local
-            socket, from macOS; None when macOS does not say.
+    Until stage 3, what protects a Mac: the sockets are in the private temp
+    folder (0700, user_temp_dir), and the side that connects checks that
+    the socket file is yours (S_ISSOCK, st_uid).
 
     What macOS provides (<sys/un.h>, <sys/ucred.h>):
         SOL_LOCAL = 0, LOCAL_PEERCRED = 0x001     (Python names neither)
@@ -58,24 +64,15 @@ PLANNED, NOT IMPLEMENTED: WHO IS ON THE OTHER END OF A SOCKET (14.2.1 audit, fix
             short  cr_ngroups;     offset 8   (+2 bytes padding)
             gid_t  cr_groups[16];  offset 12  (not needed)
         };
-    The read would be:  data = sock.getsockopt(0, 0x001, 76)
-                        version, uid = struct.unpack_from("=II", data)
-    then: version == 0 and len(data) >= 8, else "macOS did not say" (None).
-
-    The open decision, for when it is tested on a real Mac: when macOS does
-    not answer, refuse the connection (safer; a mistake in the layout above
-    would stop the Mac version from reaching mpv until fixed) or allow it
-    with a trace line (today's behaviour, logged). Ways to try it before it
-    decides anything are listed in the 14.2.1 notes: a read-only report in
-    tests/test_14_macos.py's live section, an opt-in switch, or a "shadow"
-    check that only logs a mismatch.
 
 This module imports only from constants.py, so every other module may use it.
 """
 
 import functools
 import os
+import socket
 import stat
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -90,6 +87,12 @@ KEYCHAIN_SERVICE = "ytmusic-cli"
 # macOS socket paths are limited to 104 bytes (Linux: 108). A temp folder
 # longer than this leaves too little room for ".../ytmusic-cli/mpv/ytm-XXXXXXXX/mpv.sock".
 _MAX_TEMP_DIR_LEN = 60
+
+# LOCAL_PEERCRED (see "WHO IS ON THE OTHER END OF A SOCKET" above).
+SOL_LOCAL = 0
+LOCAL_PEERCRED = 0x001
+_XUCRED_SIZE = 76           # sizeof(struct xucred)
+_XUCRED_VERSION = 0         # the only layout macOS has used
 
 # Apple's tools, at their fixed paths (they are part of macOS).
 _CODESIGN = "/usr/bin/codesign"
@@ -364,3 +367,33 @@ def desktop_notice(title: str, text: str) -> bool:
     done = _run(arguments + [title[:200].lstrip("-") or "ytmusic-cli",
                              text[:500].lstrip("-") or "(no text)"], timeout=10)
     return done is not None and done.returncode == 0
+
+
+def parse_xucred(data: object) -> Optional[int]:
+    """The uid in a struct xucred as macOS returns it; None if it is not one.
+
+    Only the first 8 bytes are read: cr_version (must be 0, the one layout
+    macOS has) and cr_uid, both 32-bit in the machine's own byte order.
+    Anything shorter, or another version, gives None ("macOS did not say")
+    rather than a guess. Example: struct.pack("=II", 0, 501) -> 501.
+    Called by: peer_uid(); tests/test_14_macos.py.
+    """
+    if not isinstance(data, (bytes, bytearray)) or len(data) < 8:
+        return None
+    version, uid = struct.unpack_from("=II", data)
+    return uid if version == _XUCRED_VERSION else None
+
+
+def peer_uid(sock: socket.socket) -> Optional[int]:
+    """The account (uid) of the program on the other end of a local socket; None if macOS does not say.
+
+    Asks macOS with getsockopt(SOL_LOCAL, LOCAL_PEERCRED). On Linux those
+    numbers mean something else, which fails or gives no xucred, so this
+    answers None there; Linux uses SO_PEERCRED instead.
+    Called by: hardening._peer_credentials_ok() (on a Mac); test_14_macos.py.
+    """
+    try:
+        data = sock.getsockopt(SOL_LOCAL, LOCAL_PEERCRED, _XUCRED_SIZE)
+    except (OSError, ValueError, TypeError):
+        return None
+    return parse_xucred(data)
