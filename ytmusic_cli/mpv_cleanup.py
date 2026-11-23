@@ -161,8 +161,8 @@ def _remove_socket_dir(sock_path: Path) -> None:
     Only folders directly inside one of _mpv_parent_dirs(), named ytm-* and
     owned by us are removed.
 
-    Called by: 5 functions, e.g. MpvSession.shutdown(), _cmd_queue(),
-    _cmd_skip().
+    Called by: 6 functions, e.g. MpvSession.shutdown(), queue_start(),
+    player_quit().
     """
     parent = Path(sock_path).parent
     try:

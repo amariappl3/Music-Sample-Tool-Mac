@@ -16,7 +16,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .constants import (
     _ALBUM_BROWSE_PREFIX, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _LOOSE_TITLE_RATIO, _MAX_INPUT,
@@ -566,7 +566,7 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
         kind "song"       an ID/link, or search and take result --index
         kind "album"      resolve_album_report() + _complete_album()
         kind "playlist"   resolve_playlist(), up to --limit tracks
-    Called by: _cmd_queue(), add branch.
+    Called by: queue_add().
     """
     entries: list[QueueEntry] = []
     if kind == "song":
@@ -653,7 +653,7 @@ def _verify_after_start(session: MpvSession, targets: list[str], *,
     """Check that playback started; collect diagnostics if it did not.
 
     Returns (playing, mpv_errors, mpv_state, yt_dlp_reason).
-    Called by: _cmd_queue(), play branch.
+    Called by: queue_start().
     """
     playing = session.verify_or_retry_playing(targets, start_index=start_index)
     if playing:
@@ -1004,176 +1004,232 @@ def _end_private_mpv(session: MpvSession) -> None:
 
 
 def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
-    """The `queue` command. args.queue_cmd picks the branch below.
+    """The `queue` command: picks the subcommand's function and runs it.
 
         add      resolve the target, append to the stored queue, and to a
-                 running mpv                                (queue_add)
-        list     print the queue (--watch keeps printing)    (queue_state)
+                 running mpv                         (_queue_cmd_add -> queue_add)
+        list     print the queue (--watch keeps printing)
+                                                     (_queue_cmd_list -> queue_state)
         remove   delete entry N, also from mpv when the two are in step
-                                                             (queue_remove)
+                                                     (_queue_cmd_remove -> queue_remove)
         clear    empty the queue, keeping the playing track unless --all
-                                                             (queue_clear)
+                                                     (_queue_cmd_clear -> queue_clear)
         play     (also "sync") copy the stored queue into mpv and start it
-                                                             (queue_start)
-    The functions in brackets do the work and return data; this function
-    prints it. The window calls the same functions.
+                                                     (_queue_cmd_play -> start_queue_with_login)
+    The functions after the arrow do the work and return data; the
+    _queue_cmd_* functions print it. The window calls the same workers.
+    Each _queue_cmd_* takes (args, root, use_json) and returns the exit code.
 
     Called by: main().
     """
     outdir = getattr(args, "outdir", _DEFAULT_LIBRARY)
     root = library_root_from_arg(outdir)
     sub = "list" if args.queue_cmd == "show" else args.queue_cmd
+    run = _QUEUE_COMMANDS.get(sub)
+    if run is None:
+        raise YTMusicWrapperError(f"Unknown queue subcommand: {sub}")
+    return run(args, root, use_json)
 
-    # ---- queue add ----------------------------------------------------
-    if sub == "add":
-        use_last = bool(getattr(args, "use_last", False))
-        from_cache = bool(getattr(args, "from_cache", False))
-        if not _clamp_text(args.target or "", _MAX_INPUT).strip() and not use_last and not from_cache:
-            raise YTMusicWrapperError(
-                "queue add needs a TARGET, --use-last, or --from-cache."
-            )
-        yt = YouTubeMusic(
-            auth=getattr(args, "auth", None),
-            use_tracker=not getattr(args, "no_tracker", False),
-            library_root=outdir,
+
+def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
+    """`queue add`: resolve the target (or reuse the last search), add it, print what was added.
+
+    Called by: _cmd_queue().
+    """
+    use_last = bool(getattr(args, "use_last", False))
+    from_cache = bool(getattr(args, "from_cache", False))
+    if not _clamp_text(args.target or "", _MAX_INPUT).strip() and not use_last and not from_cache:
+        raise YTMusicWrapperError(
+            "queue add needs a TARGET, --use-last, or --from-cache."
         )
-        added = queue_add(
-            yt, root, args.target or "", args.kind, args.index, args.limit,
-            use_last=use_last, refresh=bool(getattr(args, "refresh", False)),
-            from_cache=from_cache, album_fill=getattr(args, "album_fill", None),
+    yt = YouTubeMusic(
+        auth=getattr(args, "auth", None),
+        use_tracker=not getattr(args, "no_tracker", False),
+        library_root=getattr(args, "outdir", _DEFAULT_LIBRARY),
+    )
+    added = queue_add(
+        yt, root, args.target or "", args.kind, args.index, args.limit,
+        use_last=use_last, refresh=bool(getattr(args, "refresh", False)),
+        from_cache=from_cache, album_fill=getattr(args, "album_fill", None),
+    )
+    if use_json:
+        _print_json({
+            "added": len(added.entries), "total": added.total,
+            "appended_to_mpv": added.appended_live,
+            "entries": [asdict(e) for e in added.entries],
+        })
+    else:
+        print(f"Added {len(added.entries)} track(s). Queue now has {added.total}.")
+        if added.appended_live:
+            print(f"  (also appended {added.appended_live} to the running mpv session)")
+        for e in added.entries:
+            print(f"  + {e.label()}  [{e.source or 'remote'}]")
+    return 0
+
+
+def _queue_cmd_list(args: argparse.Namespace, root: Path, use_json: bool) -> int:
+    """`queue list` (alias `show`): print the queue once, or keep printing with --watch.
+
+    Called by: _cmd_queue().
+    """
+    if getattr(args, "watch", False):
+        return _watch_queue(args)
+    state = queue_state(root)
+    if use_json:
+        _print_json({
+            "playing": None if state.playing_index is None else state.playing_index + 1,
+            "entries": [asdict(e) for e in state.entries],
+        })
+        return 0
+    _print_queue_list(state.entries, state.playing_index)
+    return 0
+
+
+def _queue_cmd_remove(args: argparse.Namespace, root: Path, use_json: bool) -> int:
+    """`queue remove N`: delete entry N (also from mpv when the two are in step).
+
+    Called by: _cmd_queue().
+    """
+    gone = queue_remove(root, args.index)
+    if use_json:
+        _print_json({"removed": asdict(gone.removed), "total": gone.total,
+                     "removed_from_mpv": gone.synced})
+    else:
+        print(f"Removed {gone.removed.label()}. Queue now has {gone.total}.")
+        if gone.synced:
+            print("  (also removed from the running mpv session)")
+    return 0
+
+
+def _queue_cmd_clear(args: argparse.Namespace, root: Path, use_json: bool) -> int:
+    """`queue clear [--all]`: empty the queue (the playing track stays unless --all).
+
+    Called by: _cmd_queue().
+    """
+    clear_all = bool(getattr(args, "clear_all", False))
+    cleared = queue_clear(root, clear_all)
+    if use_json:
+        _print_json({
+            "cleared": cleared.removed_count,
+            "kept": asdict(cleared.kept) if cleared.kept else None,
+            "all": clear_all,
+            "mpv": cleared.mpv_action,
+        })
+        return 0
+    _print_clear_result(cleared, clear_all)
+    return 0
+
+
+def _print_clear_result(cleared: QueueClearResult, clear_all: bool) -> None:
+    """Say what `queue clear` did to the queue and to mpv (the text form of queue_clear's result).
+
+    cleared.mpv_action is one of "stopped", "reset", "kept", "error" or
+    another value meaning mpv needed nothing; see queue_clear().
+    Called by: _queue_cmd_clear().
+    """
+    mpv_action = cleared.mpv_action
+    if cleared.kept:
+        print(f"Cleared {cleared.removed_count} entr(y/ies); kept "
+              f"{cleared.kept.label()} (currently playing).")
+        print("  (mpv's playlist cleared too; the current track keeps playing)")
+        print(f"  Note: that track is still entry 1, so `{PROG} queue play` "
+              f"starts with it.\n"
+              f"  To remove it as well and stop playback:  {PROG} queue clear --all")
+        return
+    print(f"Cleared {cleared.removed_count} entr(y/ies)." + (" Queue is empty." if clear_all else ""))
+    if mpv_action == "stopped":
+        print("  (mpv stopped and its playlist emptied; it stays open, idle)")
+    elif mpv_action == "reset":
+        print("  (nothing was playing, so mpv's leftover playlist was reset too)")
+    elif mpv_action == "kept":
+        print("  (mpv keeps playing its current track, which is not in the "
+              f"queue;\n   `{PROG} queue clear --all` stops it)")
+    elif mpv_action == "error":
+        print("  Warning: mpv did not answer, so its playlist was left alone.\n"
+              f"  Run `{PROG} skip --quit` to close it, or `{PROG} queue play` "
+              "to resync.", file=sys.stderr)
+
+
+def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int:
+    """`queue play` (alias `sync`): copy the stored queue into mpv and start it.
+
+    Anonymous first: a login only for a new mpv that streams, and your
+    saved login only after a sign-in error (start_queue_with_login).
+    With --no-keep-alive (block) it waits here until the queue ends, then
+    closes the private mpv it started.
+    Called by: _cmd_queue().
+    """
+    if not PersistentQueue(root).entries():
+        print(
+            "Queue is empty.\n"
+            f"  Add tracks:  {PROG} queue add TARGET [--kind album]\n"
+            f"  Or play once: {PROG} play QUERY",
+            file=sys.stderr,
         )
+        return 1
+    # block is True for --no-keep-alive: wait here until the queue ends.
+    block = not getattr(args, "keep_alive", True)
+    started = start_queue_with_login(
+        root, start=getattr(args, "start", 1), video=getattr(args, "video", False),
+        no_clear=getattr(args, "no_clear", False), block=block,
+        explicit=getattr(args, "mpv_explicit", None),
+        may_offer=bool(getattr(args, "may_offer", False)),
+        cookies_given=bool(getattr(args, "mpv_cookies", None)),
+    )
+    if started.login_retry and not use_json:
+        print("The player was started again with your saved login"
+              + ("." if block else f"; it keeps that login until it closes "
+                                   f"(`{PROG} skip --quit`)."), file=sys.stderr)
+    session = started.session
+    try:
         if use_json:
             _print_json({
-                "added": len(added.entries), "total": added.total,
-                "appended_to_mpv": added.appended_live,
-                "entries": [asdict(e) for e in added.entries],
+                "queued": started.count,
+                "start": started.start_index + 1,
+                "playing": started.playing,
+                "stderr_tail": started.stderr_tail or None,
+                "mpv_state": started.mpv_state or None,
+                "yt_dlp_error": started.probe_msg or None,
             })
         else:
-            print(f"Added {len(added.entries)} track(s). Queue now has {added.total}.")
-            if added.appended_live:
-                print(f"  (also appended {added.appended_live} to the running mpv session)")
-            for e in added.entries:
-                print(f"  + {e.label()}  [{e.source or 'remote'}]")
-        return 0
+            _print_play_result(started, block)
+        if session is not None:
+            try:
+                if started.playing:
+                    _block_until_idle(session)
+            finally:
+                _end_private_mpv(session)
+    finally:
+        if session is not None:
+            session.close()
+    return 0
 
-    # ---- queue list / show --------------------------------------------
-    if sub == "list":
-        if getattr(args, "watch", False):
-            return _watch_queue(args)
-        state = queue_state(root)
-        if use_json:
-            _print_json({
-                "playing": None if state.playing_index is None else state.playing_index + 1,
-                "entries": [asdict(e) for e in state.entries],
-            })
-            return 0
-        _print_queue_list(state.entries, state.playing_index)
-        return 0
 
-    # ---- queue remove N -----------------------------------------------
-    if sub == "remove":
-        gone = queue_remove(root, args.index)
-        if use_json:
-            _print_json({"removed": asdict(gone.removed), "total": gone.total,
-                         "removed_from_mpv": gone.synced})
+def _print_play_result(started: QueueStartResult, block: bool) -> None:
+    """Say whether `queue play` got mpv playing, and what to do if not.
+
+    Called by: _queue_cmd_play().
+    """
+    if started.playing:
+        print(f"Playing {started.count} track(s) from the queue, "
+              f"starting at entry {started.start_index + 1}.")
+        if block:
+            print("Blocking until the queue finishes (Ctrl-C to stop).")
         else:
-            print(f"Removed {gone.removed.label()}. Queue now has {gone.total}.")
-            if gone.synced:
-                print("  (also removed from the running mpv session)")
-        return 0
+            print(f"Use `{PROG} skip` / `{PROG} pause` to control it.")
+    else:
+        print(f"Queued {started.count} track(s), but mpv is not playing.",
+              file=sys.stderr)
+        _playback_failed_hint(PROG, started.stderr_tail, started.mpv_state,
+                              started.probe_msg)
 
-    # ---- queue clear [--all] ------------------------------------------
-    if sub == "clear":
-        clear_all = bool(getattr(args, "clear_all", False))
-        cleared = queue_clear(root, clear_all)
-        mpv_action = cleared.mpv_action
-        if use_json:
-            _print_json({
-                "cleared": cleared.removed_count,
-                "kept": asdict(cleared.kept) if cleared.kept else None,
-                "all": clear_all,
-                "mpv": mpv_action,
-            })
-            return 0
-        if cleared.kept:
-            print(f"Cleared {cleared.removed_count} entr(y/ies); kept "
-                  f"{cleared.kept.label()} (currently playing).")
-            print("  (mpv's playlist cleared too; the current track keeps playing)")
-            print(f"  Note: that track is still entry 1, so `{PROG} queue play` "
-                  f"starts with it.\n"
-                  f"  To remove it as well and stop playback:  {PROG} queue clear --all")
-        else:
-            print(f"Cleared {cleared.removed_count} entr(y/ies)." + (" Queue is empty." if clear_all else ""))
-            if mpv_action == "stopped":
-                print("  (mpv stopped and its playlist emptied; it stays open, idle)")
-            elif mpv_action == "reset":
-                print("  (nothing was playing, so mpv's leftover playlist was reset too)")
-            elif mpv_action == "kept":
-                print("  (mpv keeps playing its current track, which is not in the "
-                      f"queue;\n   `{PROG} queue clear --all` stops it)")
-            elif mpv_action == "error":
-                print("  Warning: mpv did not answer, so its playlist was left alone.\n"
-                      f"  Run `{PROG} skip --quit` to close it, or `{PROG} queue play` "
-                      "to resync.", file=sys.stderr)
-        return 0
 
-    # ---- queue play / sync --------------------------------------------
-    if sub in ("play", "sync"):
-        if not PersistentQueue(root).entries():
-            print(
-                "Queue is empty.\n"
-                f"  Add tracks:  {PROG} queue add TARGET [--kind album]\n"
-                f"  Or play once: {PROG} play QUERY",
-                file=sys.stderr,
-            )
-            return 1
-        # block is True for --no-keep-alive: wait here until the queue ends.
-        block = not getattr(args, "keep_alive", True)
-        # Anonymous first: a login only for a new mpv that streams, and
-        # your saved login only after a sign-in error (start_queue_with_login).
-        started = start_queue_with_login(
-            root, start=getattr(args, "start", 1), video=getattr(args, "video", False),
-            no_clear=getattr(args, "no_clear", False), block=block,
-            explicit=getattr(args, "mpv_explicit", None),
-            may_offer=bool(getattr(args, "may_offer", False)),
-            cookies_given=bool(getattr(args, "mpv_cookies", None)),
-        )
-        if started.login_retry and not use_json:
-            print("The player was started again with your saved login"
-                  + ("." if block else f"; it keeps that login until it closes "
-                                       f"(`{PROG} skip --quit`)."), file=sys.stderr)
-        session = started.session
-        try:
-            if use_json:
-                _print_json({
-                    "queued": started.count,
-                    "start": started.start_index + 1,
-                    "playing": started.playing,
-                    "stderr_tail": started.stderr_tail or None,
-                    "mpv_state": started.mpv_state or None,
-                    "yt_dlp_error": started.probe_msg or None,
-                })
-            elif started.playing:
-                print(f"Playing {started.count} track(s) from the queue, "
-                      f"starting at entry {started.start_index + 1}.")
-                if block:
-                    print("Blocking until the queue finishes (Ctrl-C to stop).")
-                else:
-                    print(f"Use `{PROG} skip` / `{PROG} pause` to control it.")
-            else:
-                print(f"Queued {started.count} track(s), but mpv is not playing.",
-                      file=sys.stderr)
-                _playback_failed_hint(PROG, started.stderr_tail, started.mpv_state,
-                                      started.probe_msg)
-            if session is not None:
-                try:
-                    if started.playing:
-                        _block_until_idle(session)
-                finally:
-                    _end_private_mpv(session)
-        finally:
-            if session is not None:
-                session.close()
-        return 0
-
-    raise YTMusicWrapperError(f"Unknown queue subcommand: {sub}")
+# The queue subcommands and their functions ("show" becomes "list" first).
+_QUEUE_COMMANDS: dict[str, Callable[[argparse.Namespace, Path, bool], int]] = {
+    "add": _queue_cmd_add,
+    "list": _queue_cmd_list,
+    "remove": _queue_cmd_remove,
+    "clear": _queue_cmd_clear,
+    "play": _queue_cmd_play,
+    "sync": _queue_cmd_play,
+}

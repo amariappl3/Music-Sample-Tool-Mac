@@ -51,7 +51,8 @@ class TerminalUI:
     def interactive(self) -> bool:
         """True when a person can answer questions: here, stdin is a terminal.
 
-        Called by: _ask_password(), _cmd_queue(), services.queue_add().
+        Called by: _ask_password(), queue_add(), _album_report(), services.start_download(),
+        _login_after_sign_in_error().
         """
         return sys.stdin.isatty()
 

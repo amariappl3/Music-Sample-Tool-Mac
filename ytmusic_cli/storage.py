@@ -308,7 +308,7 @@ def library_root_from_arg(value: Optional[str]) -> Path:
     folder belongs to someone else or is writable by everyone.
 
     Called by: YouTubeMusic.__init__(), _cmd_queue(), _watch_queue(),
-    main().
+    main(), services.library_root().
     """
     if value is not None and not _strip_control(str(value)).strip():
         # 13.0.0: a blank --outdir ("" or only spaces) used to mean the current
@@ -496,7 +496,7 @@ class LibraryIndex:
     def __init__(self, root: Path) -> None:
         """Set up paths; the file is read on first use, not here.
 
-        Called by: 6 functions, e.g. YouTubeMusic.__init__(), _cmd_queue(), download_tracks().
+        Called by: 7 functions, e.g. YouTubeMusic.__init__(), queue_start(), download_tracks().
         """
         self.root = root
         self.index_path = root / _INDEX_NAME
@@ -635,7 +635,7 @@ class LibraryIndex:
         file is checked on disk. Only when no text matches (a link, another
         spelling of the path) is every file resolved, as before. At 5,000
         downloads that took ~110 ms per call; it ran on every queue refresh.
-        Called by: _cmd_queue(), _playing_queue_index().
+        Called by: queue_clear(), _playing_queue_index().
         """
         try:
             resolved = path.resolve(strict=True)
@@ -834,7 +834,8 @@ class PersistentQueue:
     def __init__(self, root: Path) -> None:
         """Set up paths; the file is read by each method when needed.
 
-        Called by: main(), YouTubeMusic.__init__(), _cmd_queue(), _watch_queue().
+        Called by: main(), YouTubeMusic.__init__(), the queue_* functions and
+        _watch_queue() (commands_queue.py), services.startup().
         """
         self.root = root
         self.path = root / _QUEUE_NAME
@@ -913,7 +914,8 @@ class PersistentQueue:
     def entries(self) -> list[QueueEntry]:
         """Return the queue as a list (a copy; changing it changes nothing).
 
-        Called by: _cmd_queue(), _watch_queue().
+        Called by: queue_state(), queue_start(), _queue_cmd_play(), _watch_queue()
+        and 3 more in commands_queue.py.
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -922,7 +924,7 @@ class PersistentQueue:
     def session_id(self) -> Optional[str]:
         """The ID of the mpv session the queue was last synced to, if any.
 
-        Called by: _cmd_queue().
+        Called by: queue_start().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -931,7 +933,7 @@ class PersistentQueue:
     def add(self, new_entries: list[QueueEntry]) -> int:
         """Append entries and save. Returns the new queue length.
 
-        Called by: _cmd_queue().
+        Called by: queue_add().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -942,7 +944,7 @@ class PersistentQueue:
     def remove(self, index_1based: int) -> QueueEntry:
         """Remove entry N (1-based) and return it. Raises if N is out of range.
 
-        Called by: _cmd_queue().
+        Called by: queue_remove().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -958,7 +960,7 @@ class PersistentQueue:
                     session_id: Optional[str] = None) -> None:
         """Replace the whole queue with `new_entries` and save.
 
-        Called by: _cmd_queue().
+        Called by: queue_clear(), queue_start().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -970,7 +972,7 @@ class PersistentQueue:
     def clear(self) -> int:
         """Empty the queue. Returns how many entries were removed.
 
-        Called by: _cmd_queue().
+        Called by: queue_clear().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -982,7 +984,7 @@ class PersistentQueue:
     def set_session_id(self, session_id: Optional[str]) -> None:
         """Record which mpv session the queue is synced to.
 
-        Called by: _cmd_queue().
+        Called by: queue_start().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()

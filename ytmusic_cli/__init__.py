@@ -134,13 +134,15 @@ WHERE EACH COMMAND IS HANDLED
                                             with --no-keep-alive: play_with_mpv()
     skip                 _cmd_skip()        MpvSession.reconnect() / skip() / quit()
     pause                _cmd_pause()       MpvSession.pause_on() / pause_off()
-    queue add            _cmd_queue()       _resolve_queue_target(),
-                                            PersistentQueue.add()
-    queue list | show    _cmd_queue()       _print_queue_list();
+    queue add            _cmd_queue()       _queue_cmd_add() -> queue_add():
+                                            _resolve_queue_target(), PersistentQueue.add()
+    queue list | show    _cmd_queue()       _queue_cmd_list() -> _print_queue_list();
                                             with --watch: _watch_queue()
-    queue remove         _cmd_queue()       PersistentQueue.remove()
-    queue clear          _cmd_queue()       PersistentQueue.clear() / replace_all()
-    queue play | sync    _cmd_queue()       _refresh_targets(),
+    queue remove         _cmd_queue()       _queue_cmd_remove() -> PersistentQueue.remove()
+    queue clear          _cmd_queue()       _queue_cmd_clear() -> PersistentQueue.clear()
+                                            / replace_all(); _print_clear_result()
+    queue play | sync    _cmd_queue()       _queue_cmd_play() -> start_queue_with_login():
+                                            _refresh_targets(),
                                             MpvSession.replace_playlist(),
                                             _verify_after_start()
     download             _cmd_download()    YouTubeMusic.resolve_album_report(),
@@ -219,7 +221,7 @@ WHERE EACH OPTION IS USED
     --skip-current             play                      main(), play branch
     --pause-at-start           play                      main(), play branch
     --keep-alive (default)     _add_keepalive_opts       main(): play_with_mpv();
-    --no-keep-alive                                      _cmd_queue(): foreground mpv
+    --no-keep-alive                                      _queue_cmd_play(): foreground mpv
                                                          + _block_until_idle()
     --cookies SOURCE           _add_mpv_cookie_opt       main() copies it into
     --cookies-from-browser     (play, queue play)        MPV_YTDL_COOKIES, read by
@@ -235,9 +237,9 @@ WHERE EACH OPTION IS USED
     NAME --all --yes           cookies logout            _cookies_logout()
     --album-fill MODE          _add_album_fill_opt       _album_fill_mode() ->
                                                          _complete_album()
-    --start N  --no-clear      _add_queue_play_opts      _cmd_queue(), play branch
+    --start N  --no-clear      _add_queue_play_opts      _queue_cmd_play() -> queue_start()
     --watch                    queue list                _watch_queue()
-    --all                      queue clear               _cmd_queue(), clear branch
+    --all                      queue clear               _queue_cmd_clear() -> queue_clear()
     --format                   download                  _build_tasks() -> _download_track()
     --parallel                 download                  download_tracks() (--wait only)
     --skip-existing (default)  download                  _download_track()
@@ -409,14 +411,14 @@ MESSAGE INDEX (what printed a line you saw)
     Warning: ... cookies.json is unreadable
                                     _load_cookie_config()
     Warning: YTMUSIC_ALBUM_FILL=... _album_fill_mode()
-    Warning: mpv did not answer     _cmd_queue(), clear branch
+    Warning: mpv did not answer     _print_clear_result() (queue clear)
     Note: --cookies applies when mpv starts
                                     main(), play branch
     Note: the previous mpv session was gone
-                                    main() (play), _cmd_queue() (queue play)
+                                    play_kept_alive() (play), queue_start() (queue play)
     Note: no fresh cached search    YouTubeMusic.search_or_reuse()
     Note: --no-clear ..., Note: that track is still entry 1
-                                    _cmd_queue()
+                                    queue_start(), _print_clear_result()
     [playback] attempt N/3 ...      MpvSession.append_and_verify(),
                                     MpvSession.verify_or_retry_playing()
     mpv state: / yt-dlp says: / mpv accepted the queue but is not playing

@@ -596,8 +596,8 @@ def _cmd_pause(args: argparse.Namespace, use_json: bool) -> int:
 def _print_json(data: Any) -> None:
     """Print data as JSON, escaping invisible characters.
 
-    Called by: 6 functions, e.g. _cmd_download(), _cmd_pause(),
-    _cmd_queue().
+    Called by: 13 functions, e.g. _cmd_download(), _cmd_pause(),
+    _queue_cmd_list().
     """
     print(_json_text(data))
 

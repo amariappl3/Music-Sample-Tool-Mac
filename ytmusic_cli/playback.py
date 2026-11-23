@@ -1028,7 +1028,8 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                           probe: str = "") -> None:
     """Print the "mpv is not playing" explanation and what to try next.
 
-    Called by: _cmd_queue(), main(), play_with_mpv().
+    Called by: _print_play_result() (queue play), main() (play),
+    ForegroundStartFailed.report().
     """
     yt_dlp = _yt_dlp()
     if state:
