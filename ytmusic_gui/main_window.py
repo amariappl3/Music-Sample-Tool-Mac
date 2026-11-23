@@ -122,7 +122,7 @@ class MainWindow(QMainWindow):
         self.logins = LoginsPanel(self.logins_runner, self.report)
         self.browse = BrowsePanel(self.work, self.report)
         self.help = HelpPanel()
-        self.notes = NotesBox(self.report)
+        self.notes = NotesBox(self.report, lambda: self._settings.notes_editor, self._save_notes_editor)
         self.sidebar.add_notes(self.notes)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -308,6 +308,14 @@ class MainWindow(QMainWindow):
             elif index == BROWSE:
                 self._note_follow(self.browse.view)
 
+    def _save_notes_editor(self, choice: str) -> None:
+        """Keep the text editor chosen for notes (window.json). Called by: the Notes box."""
+        self._settings.notes_editor = choice
+        try:
+            window_settings.save(self._settings)
+        except (OSError, YTMusicWrapperError) as exc:
+            self.report(f"The text editor choice could not be saved: {exc}", True)
+
     def _note_follow(self, view: ResultsView) -> None:
         """Point the Notes box at `view`'s selected row and the list it shows."""
         chosen = view.selected()
@@ -439,7 +447,7 @@ class MainWindow(QMainWindow):
         """The Settings dialog; OK saves (0600) and reconnects with the new settings."""
         current = window_settings.WindowSettings(self._outdir, self._use_tracker, self._auth,
                                                  self._settings.show_log, self._settings.theme_mode,
-                                                 self._settings.theme_accent)
+                                                 self._settings.theme_accent, self._settings.notes_editor)
         dialog = window_settings.SettingsDialog(current, self)
         if not dialog.exec():
             return
@@ -529,7 +537,7 @@ class MainWindow(QMainWindow):
         The player keeps playing (keep-alive); the window says so in the log
         if it is running.
         """
-        self.notes.save()                          # a note typed in the last second is kept
+        self.notes.close_editing()                 # a note typed in the last second is kept
         self.player_bar.stop_polling()
         self.queue.stop_polling()
         self.downloads.stop_polling()

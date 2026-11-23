@@ -42,6 +42,8 @@ MODULE MAP (14.4.0)   (the window, ytmusic_gui, has its own map in its __init__.
     notes.py          -          your notes on songs, albums, playlists and
                                  artists (notes.json; 14.3.2)
     commands_notes.py -          the `note` command (14.3.2)
+    note_editors.py   -          opening a note in a text editor you choose
+                                 (a fixed list of system programs; 14.3.3)
     tagging.py        7          AcoustID check, the tag and "already
                                  downloaded" questions, re-tagging
     login_errors.py   8          which errors a login can fix, the loud
