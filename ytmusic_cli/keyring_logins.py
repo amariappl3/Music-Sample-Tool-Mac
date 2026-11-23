@@ -140,6 +140,22 @@ def _write_owner_list() -> None:
     Called by: _track_unlocked(), _delete_unlocked_copies(), _delete_unlocked_copy(),
     _hand_over_unlocked().
     """
+    if not _UNLOCKED_COPIES:
+        # Nothing open: only remove an old list. Never create the folders just to look
+        # (at exit they may be gone already; making them again left empty folders behind).
+        # The folder is $XDG_RUNTIME_DIR/ytmusic-cli/unlocked, or on a Mac the same under $TMPDIR.
+        runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+        bases = [Path(runtime)] if runtime.startswith("/") else []
+        mac_temp = user_temp_dir() if IS_MAC else None
+        if mac_temp is not None:
+            bases.append(mac_temp)
+        for base in bases:
+            owner = base / _STATE_DIR_NAME / _UNLOCKED_DIR_NAME / f".owner-{os.getpid()}.list"
+            try:
+                owner.unlink(missing_ok=True)
+            except OSError as exc:
+                _trace("_write_owner_list", f"could not remove the list of opened logins: {type(exc).__name__}")
+        return
     try:
         folder = _unlocked_dir()
     except YTMusicWrapperError:

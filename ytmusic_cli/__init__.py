@@ -708,6 +708,9 @@ CHANGES IN 14.3.2 (over 14.3.1) — download quality; notes on songs, albums, pl
            form (OLAK5uy_...) asks YouTube Music for the album's own ID.
     - CHG  services._link_kind is now notes.link_kind (one classifier for Open
            and notes).
+    - FIX  At exit, a command that had opened a login no longer makes its
+           logins folder again just to remove its list from it (an empty
+           folder was left behind, e.g. by every `launcher selfcheck` in /tmp).
     - CHG  14.3.1.py is now 14.3.2.py; tests/stress_14_3_1.py and
            tests/test_14_3_1.py are now tests/stress_14_3_2.py and
            tests/test_14_3_2.py.

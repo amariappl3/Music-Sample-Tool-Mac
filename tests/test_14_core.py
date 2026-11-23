@@ -1049,6 +1049,28 @@ try:
 finally:
     notes._config_dir = real_dir
 
+print("20. leaving no empty folders behind at exit (14.3.2)")
+from ytmusic_cli import keyring_logins  # noqa: E402
+gone = _home / "gone-runtime"
+saved_rt, saved_copies = os.environ.get("XDG_RUNTIME_DIR"), list(keyring_logins._UNLOCKED_COPIES)
+os.environ["XDG_RUNTIME_DIR"] = str(gone)
+keyring_logins._UNLOCKED_COPIES.clear()
+try:
+    keyring_logins._write_owner_list()
+    check("with nothing open, the list of opened logins makes no folders", not gone.exists())
+    folder = gone / "ytmusic-cli" / "unlocked"
+    folder.mkdir(parents=True)
+    stale = folder / f".owner-{os.getpid()}.list"
+    stale.write_text("use-0123456789abcdef.txt\n")
+    keyring_logins._write_owner_list()
+    check("... and an old list of this process is still removed", not stale.exists() and folder.is_dir())
+finally:
+    keyring_logins._UNLOCKED_COPIES[:] = saved_copies
+    if saved_rt is None:
+        os.environ.pop("XDG_RUNTIME_DIR", None)
+    else:
+        os.environ["XDG_RUNTIME_DIR"] = saved_rt
+
 print("10. no terminal reads outside ui.py")
 offenders = []
 for path in sorted((PROJECT / "ytmusic_cli").glob("*.py")):
