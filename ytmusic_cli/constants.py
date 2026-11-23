@@ -297,7 +297,11 @@ SEARCH_KINDS = (
 )
 QUEUE_KINDS = ("song", "album", "playlist")
 DOWNLOAD_KINDS = ("song", "album", "playlist")
-AUDIO_FORMATS = ("m4a", "opus", "mp3", "best")
+# The audio formats `download --format` can save (14.3.1 adds flac and wav).
+# flac and wav are lossless containers, but YouTube's audio is already
+# compressed: they are bigger, not better. "best" keeps what YouTube sends.
+AUDIO_FORMATS = ("m4a", "mp3", "opus", "flac", "wav", "best")
+DEFAULT_AUDIO_FORMAT = "m4a"
 _BROWSERS = (
     "brave", "chrome", "chromium", "edge", "firefox",
     "opera", "safari", "vivaldi", "whale",
@@ -311,7 +315,7 @@ _QUEUE_NAME = ".yt-queue.json"
 _LAST_SEARCH_NAME = ".yt-last-search.json"
 FALLBACK_ARTIST = "Unknown Artist"
 FALLBACK_ALBUM = "Unknown Album"
-_AUDIO_EXTS = (".m4a", ".opus", ".mp3", ".webm", ".mkv", ".mp4")
+_AUDIO_EXTS = (".m4a", ".opus", ".mp3", ".flac", ".wav", ".webm", ".mkv", ".mp4")
 _ALBUM_BROWSE_PREFIX = "MPREb_"
 _STATE_DIR_NAME = "ytmusic-cli"
 # The lock that lets only one copy of the tool start the kept-alive mpv at a

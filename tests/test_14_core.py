@@ -295,7 +295,7 @@ check("start_download queues the tracks with the background downloader (starting
       and TrackTask(**added["tasks"][0]).audio_format == "opus", repr(added)[:200])
 check("... anonymous: no login is attached", added["tasks"][0]["cookie_source"] is None)
 check("... and says where the tracks went", lines[0].startswith("Queued job 5: 1 track(s)"), repr(lines))
-for bad in (("", "song", "m4a"), ("x", "artist", "m4a"), ("x", "song", "wav")):
+for bad in (("", "song", "m4a"), ("x", "artist", "m4a"), ("x", "song", "aiff")):
     try:
         services.start_download(yt, bad[0], bad[1], audio_format=bad[2])  # type: ignore[arg-type]
         check(f"start_download refuses {bad}", False)
@@ -760,6 +760,63 @@ answer = json.loads(out.getvalue())
 check("`queue shuffle --undo --json` answers in JSON", answer["undone"] is True and answer["total"] == 4)
 parsed = cli._build_parser().parse_args(["queue", "shuffle", "--undo"])
 check("the command line knows `queue shuffle --undo`", parsed.queue_cmd == "shuffle" and parsed.undo is True)
+
+print("17. the download format: saved default, one download, the command line (14.3.1)")
+from ytmusic_cli.constants import AUDIO_FORMATS, DEFAULT_AUDIO_FORMAT  # noqa: E402
+check("flac and wav can be downloaded too", {"flac", "wav"} <= set(AUDIO_FORMATS)
+      and DEFAULT_AUDIO_FORMAT == "m4a")
+check("with nothing saved, downloads use m4a", cookie_files.saved_download_format() == "m4a")
+said = cookie_files.store_download_format("FLAC ")
+check("a format can be saved (case and spaces forgiven), and what changed is said",
+      cookie_files.saved_download_format() == "flac" and "flac" in said)
+for bad in ("aiff", "", "../m4a", "m4a; rm", "\x1b[31mwav"):
+    try:
+        cookie_files.store_download_format(bad)
+        check(f"an unknown format is refused: {bad!r}", False)
+    except services.YTMusicWrapperError:
+        check(f"an unknown format is refused: {bad!r}", cookie_files.saved_download_format() == "flac")
+cookie_files.store_download_format("m4a")
+check("saving m4a (the built-in default) leaves nothing in the settings file",
+      "download_format" not in cookie_files._load_cookie_config())
+cfg = cookie_files._load_cookie_config()
+cfg["download_format"] = "<script>"
+cookie_files._save_cookie_config(cfg)
+recorder = Recorder()
+set_ui(recorder)
+check("a damaged saved format is ignored with a warning, never used",
+      cookie_files.saved_download_format() == "m4a"
+      and any("not one of" in text and error for text, error in recorder.said), str(recorder.said))
+set_ui(TerminalUI())
+cookie_files.store_download_format("mp3")
+parser = cli._build_parser()
+parsed = parser.parse_args(["download", "--default-format", "opus"])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    code = commands_download._cmd_download(parsed, False)
+check("`download --default-format opus` alone saves it, says so and downloads nothing",
+      code == 0 and cookie_files.saved_download_format() == "opus" and "opus" in out.getvalue(), out.getvalue())
+parsed = parser.parse_args(["download", "x", "--format", "wav"])
+check("`download --format wav` is for that download only (the saved default is unchanged)",
+      parsed.format == "wav" and parsed.default_format is None and cookie_files.saved_download_format() == "opus")
+check("without --format, the parser leaves the choice to the saved default",
+      parser.parse_args(["download", "x"]).format is None)
+try:
+    with contextlib.redirect_stderr(io.StringIO()):
+        parser.parse_args(["download", "x", "--format", "aiff"])
+    check("--format refuses an unknown format", False)
+except SystemExit:
+    check("--format refuses an unknown format", True)
+real_saved = services.saved_download_format
+services.saved_download_format = lambda: "not-a-format"       # proves which value is used
+try:
+    services.start_download(yt, "x", "song", audio_format=None)
+    check("services.start_download with no format uses the saved default (and still checks it)", False)
+except services.YTMusicWrapperError as exc:
+    check("services.start_download with no format uses the saved default (and still checks it)",
+          "Choose a format" in str(exc), str(exc))
+finally:
+    services.saved_download_format = real_saved
+cookie_files.store_download_format("m4a")
 
 print("10. no terminal reads outside ui.py")
 offenders = []

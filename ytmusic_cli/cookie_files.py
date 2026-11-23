@@ -18,11 +18,11 @@ from typing import Any, Optional
 from .constants import (
     _BROWSERS, _CONTROL_RE, _COOKIE_CONFIG_MAX_BYTES, _COOKIE_CONFIG_NAME, _COOKIE_CONTEXTS,
     _COOKIE_DEFAULT_FOLDER, _COOKIE_DOMAINS, _COOKIE_MAX_BYTES, _MAX_INPUT,
-    _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, PROG,
+    _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, AUDIO_FORMATS, DEFAULT_AUDIO_FORMAT, PROG,
     YTMusicWrapperError,
 )
 from .hardening import (
-    _ensure_private_dir, _private_state_dir, _read_small_file, _strip_control, _trace,
+    _clamp_text, _ensure_private_dir, _private_state_dir, _read_small_file, _strip_control, _trace,
 )
 from .secret_files import _validate_private_file, sanitize_and_validate_auth_path
 from .ui import get_ui
@@ -221,6 +221,44 @@ def _cookie_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
     """
     defaults = cfg.get("defaults")
     return defaults if isinstance(defaults, dict) else {}
+
+
+def saved_download_format() -> str:
+    """The audio format downloads use when none is given (14.3.1): the saved one, else m4a.
+
+    Kept in the settings file (cookies.json, "download_format"). A value this
+    version does not know (a damaged or hand-edited file) is ignored with a
+    warning, never used. Called by: _cmd_download(), services.download_format_default().
+    """
+    try:
+        value = _load_cookie_config().get("download_format")
+    except YTMusicWrapperError as exc:
+        get_ui().say(f"Warning: saved download format ignored: {exc}", error=True)
+        return DEFAULT_AUDIO_FORMAT
+    if value is None:
+        return DEFAULT_AUDIO_FORMAT
+    if value not in AUDIO_FORMATS:
+        get_ui().say(f"Warning: the saved download format {_clamp_text(str(value), 20)!r} is not one of "
+                     f"{', '.join(AUDIO_FORMATS)}; using {DEFAULT_AUDIO_FORMAT}.", error=True)
+        return DEFAULT_AUDIO_FORMAT
+    return str(value)
+
+
+def store_download_format(value: str) -> str:
+    """Save `value` as the default download format; returns what to say (14.3.1).
+
+    Called by: _cmd_download() (--default-format), services.set_download_format_default().
+    """
+    value = _strip_control(str(value or "")).strip().lower()
+    if value not in AUDIO_FORMATS:
+        raise YTMusicWrapperError(f"Choose a format from: {', '.join(AUDIO_FORMATS)}.")
+    cfg = _load_cookie_config()
+    if value == DEFAULT_AUDIO_FORMAT:
+        cfg.pop("download_format", None)      # the built-in default: nothing to keep
+    else:
+        cfg["download_format"] = value
+    _save_cookie_config(cfg)
+    return f"Downloads now use {value} unless you choose another format for one download."
 
 
 def _saved_auth_file() -> Optional[str]:

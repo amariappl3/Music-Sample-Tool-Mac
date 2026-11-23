@@ -40,24 +40,30 @@ THE WINDOW (14.2.0)
     {prog} gui              the window. Needs PySide6:  pip install PySide6-Essentials
                             (or, pinned: pip install --require-hashes -r requirements.lock)
     Pages, in the sidebar on the left (Ctrl+1 ... Ctrl+5):
-      Listen                search; play, add to the queue or download a result;
-                            the queue (the track playing now in bold)
-      Downloads             download a song, album or playlist; watch the
+      Listen                search (or paste a YouTube link: its tracks are
+                            listed); play, add to the queue, download or open
+                            a result; the queue (the track playing now in bold)
+      Downloads             download a song, album or playlist (the format: the
+                            saved default, or one picked for the next download;
+                            "Make default"); watch the
                             background downloader; answer its questions (the
                             sidebar counts them)
       Logins                `cookies status`; the default login; sign in with a
                             browser; log out; `cookies keep`; browsers owned by
                             you; the auth file; cookie profiles (import, folder,
                             remove)
-      Browse                song, album, artist, playlist, lyrics, related,
-                            suggest, charts
+      Browse                song, album, artist, playlist, related and charts
+                            as rows you can play, queue, download or open;
+                            lyrics; suggestions (double-click one to search)
       Help                  every help topic, and what is terminal-only
     Login for this window   (sidebar) the login Play, Play queue and Download
                             use, like --cookies; anonymous first by default
     The player bar is at the bottom of every page: click or drag its bar to
     jump in the track. Search results show their kind, the title in bold,
     then artists, album, length and year, and the marks "In library" and
-    "Unavailable".
+    "Unavailable". Double-click a song to play it, or an album, playlist or
+    artist to open it (list what it holds; Back returns). For a whole album
+    or playlist on show: Add all, Download all.
     Menus: File (Settings: library folder, tracker, auth file; kept in
     window.json, 0600), View (pages, the message log, Theme: light, dark or
     like your system, and an accent colour, lavender by default), Playback,
@@ -280,7 +286,7 @@ WINDOW
 
 DOWNLOAD
     {prog} download TARGET [--kind song|album|playlist] [--index N]
-               [--format m4a|opus|mp3|best] [--parallel N] [--video]
+               [--format m4a|mp3|opus|flac|wav|best] [--parallel N] [--video]
                [--limit N] [--skip-existing | --no-skip-existing] [--yes]
                [--wait] [-q | --quiet] [--cookies SOURCE]
                [--use-last | --refresh | --from-cache]
@@ -288,6 +294,8 @@ DOWNLOAD
     {prog} download --status     the background downloader, its waiting
                                  questions and the latest reports
     {prog} download --stop       end the background downloader
+    {prog} download --default-format FORMAT
+                                 the format every later download uses
 
 COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
     {prog} cookies [status]                  folder, profiles, defaults
@@ -305,6 +313,13 @@ WHAT THE OPTIONS MEAN
                       albums, artists, playlists ... ; queue add and
                       download: song, album or playlist.
     --index N         use the Nth search result (1 = the first).
+    --format F        (download) the audio format for this download only:
+                      m4a, mp3, opus, flac, wav or best (what YouTube sends).
+                      Without it: your saved default (m4a if none). flac and
+                      wav are bigger, not better: YouTube's audio is already
+                      compressed.
+    --default-format F  (download) save F as the default for later downloads;
+                      alone it only saves it.
     --limit N         how many results to fetch, or playlist tracks to take.
     --use-last        reuse the results of your last `search`.
     --from-cache      same, and --index must refer to that saved list.
@@ -469,6 +484,7 @@ QUOTING
 download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
 
     {prog} download TARGET [--kind song|album|playlist] [--format m4a]
+    {prog} download --default-format mp3   the format for every later download
     {prog} download --status          threads, waiting questions, reports
     {prog} download --stop            end the background downloader
     {prog} download TARGET --wait     download here instead and wait

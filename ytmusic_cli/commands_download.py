@@ -22,7 +22,7 @@ from .hardening import (
 from .secret_files import _acoustid_api_key
 from .downloader_state import _notice_active, _notice_set
 from .keyring_logins import _hand_over_unlocked
-from .cookie_files import _describe_cookie_text
+from .cookie_files import _describe_cookie_text, saved_download_format, store_download_format
 from .signin import _open_login, _saved_login
 from .download import _build_tasks, download_tracks, TrackTask
 from .login_errors import _COOKIE_FALLBACK_BROWSER
@@ -155,6 +155,18 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     refresh = bool(getattr(args, "refresh", False))
     from_cache = bool(getattr(args, "from_cache", False))
     kind = args.kind
+    # The format (14.3.1): --default-format saves one for later downloads;
+    # --format is for this download only; neither: the saved default (else m4a).
+    new_default = getattr(args, "default_format", None)
+    if new_default:
+        message = store_download_format(new_default)
+        if use_json and not (target or use_last or from_cache):
+            _print_json({"default_format": new_default})
+        else:
+            print(message)
+        if not (target or use_last or from_cache):
+            return 0
+    args.format = getattr(args, "format", None) or saved_download_format()
     if kind == "song" and not target and not use_last and not from_cache:
         raise YTMusicWrapperError(
             "download needs a TARGET, --use-last, or --from-cache."
@@ -559,10 +571,12 @@ def _cmd_download_status(use_json: bool) -> int:
     if use_json:
         _print_json({"running": reply is not None,
                      "status": ({k: v for k, v in reply.items() if k != "ok"} if reply else None),
-                     "reports": reports})
+                     "reports": reports, "default_format": saved_download_format()})
         return 0
     for line in _status_lines(reply):
         print(line)
+    print(f"Default format for new downloads: {saved_download_format()} "
+          f"(change it: {PROG} download --default-format FORMAT)")
     waiting = _waiting_questions(reply)
     if reports:
         print()

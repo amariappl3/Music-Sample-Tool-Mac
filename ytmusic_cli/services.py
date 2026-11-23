@@ -50,7 +50,10 @@ from .constants import (
     __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, AUDIO_FORMATS,
     DOWNLOAD_KINDS, YTMusicWrapperError,
 )
-from .hardening import _clamp_text, _strip_control, _validate_mpv_ytdl_options, _ytdlp_isolated
+from .hardening import (
+    _clamp_text, _looks_like_id_or_url, _strip_control, _validate_mpv_ytdl_options, _ytdlp_isolated,
+    album_url, artist_url, extract_id, playlist_url, song_url,
+)
 from .download import _check_ytdlp_version
 from .models import QueueEntry, SearchResult
 from .secret_files import sanitize_and_validate_auth_path
@@ -68,7 +71,7 @@ from .commands_queue import (
 )
 from .cookie_files import (
     _contexts_for, _cookie_folder, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
-    _store_cookie_default,
+    _store_cookie_default, saved_download_format, store_download_format,
 )
 from .keyring_logins import _keep_saved_login_enabled, _sweep_dead_owners
 from .signin import _resolve_login, _user_browsers_allowed
@@ -99,6 +102,8 @@ __all__ = [
     "DownloadQuestion", "DownloadStatus", "start_download", "download_status",
     "answer_download_question", "stop_downloader",
     "last_search", "LOOKUPS", "lookup", "suggest", "charts", "help_topics", "help_text",
+    "Listing", "is_link", "open_link", "lookup_listing", "charts_listing", "LISTING_LOOKUPS",
+    "download_format_default", "set_download_format_default",
     "login_import", "login_folder", "login_remove_profile",
     "LoginSettings", "login_settings", "login_overview", "login_choices", "login_use", "login_signin", "login_logout",
     "login_keep", "login_keep_test", "login_user_browsers", "login_set_auth_file",
@@ -295,8 +300,24 @@ class DownloadStatus:
     questions: list[DownloadQuestion]
 
 
+def download_format_default() -> str:
+    """The format downloads use unless one is chosen for a single download (14.3.1; m4a if none saved).
+
+    Called by: the window's Downloads page.
+    """
+    return saved_download_format()
+
+
+def set_download_format_default(audio_format: str) -> str:
+    """`download --default-format FORMAT`: save it for every later download; returns what to say.
+
+    Called by: the window's Downloads page ("Make default").
+    """
+    return store_download_format(audio_format)
+
+
 def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
-                   audio_format: str = "m4a", index: int = 1, limit: int = 100,
+                   audio_format: Optional[str] = None, index: int = 1, limit: int = 100,
                    album_fill: Optional[str] = None, video: bool = False,
                    skip_existing: bool = True, never_ask: bool = False,
                    login: Optional[str] = None) -> list[str]:
@@ -304,7 +325,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
 
         target         a link or ID, or (for a song) search words
         kind           "song", "album" or "playlist"                --kind
-        audio_format   "m4a", "opus", "mp3" or "best"                 --format
+        audio_format   one of AUDIO_FORMATS; None: the saved default   --format
         index          which search result (song search)             --index
         limit          most tracks of a playlist                     --limit
         album_fill     how to fill album gaps (None: ask)            --album-fill
@@ -326,6 +347,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         raise YTMusicWrapperError("Type a link, an ID, or (for a song) what to search for.")
     if kind not in DOWNLOAD_KINDS:
         raise YTMusicWrapperError(f"Choose one of: {', '.join(DOWNLOAD_KINDS)}.")
+    audio_format = audio_format or saved_download_format()
     if audio_format not in AUDIO_FORMATS:
         raise YTMusicWrapperError(f"Choose a format from: {', '.join(AUDIO_FORMATS)}.")
     if album_fill is not None and album_fill not in _ALBUM_FILL_MODES:
@@ -571,6 +593,218 @@ def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None
         return _json_text(yt.get_related_tracks(target, limit=_checked_limit(25 if limit is None else limit)))
     getter = {"song": yt.get_song, "album": yt.get_album, "artist": yt.get_artist}[what]
     return _json_text(getter(target))
+
+
+# ---- lists you can act on: links, lookups and charts (14.3.1) --------------
+#
+# The window shows these as result rows (Play, Add to queue, Download, Open),
+# not as JSON text. Every row is built by YouTubeMusic._to_result, the same
+# checks a search result gets (valid IDs only, text clamped, links rebuilt).
+
+# The lookups that give a list of rows; "lyrics" stays text.
+LISTING_LOOKUPS = ("song", "album", "artist", "playlist", "related")
+# How YouTube Music's videoType maps to a row's kind: an "ATV" is the
+# official audio track (a song); music videos and uploads are videos.
+_VIDEO_TYPES = {"MUSIC_VIDEO_TYPE_OMV": "video", "MUSIC_VIDEO_TYPE_UGC": "video"}
+
+
+@dataclass
+class Listing:
+    """A list of rows to show: a playlist's or album's tracks, an artist's page, related tracks, charts.
+
+        kind         "playlist", "album", "song", "artist", "related" or "charts"
+        title        what it is called ("" if unknown)
+        subtitle     a short second line: owner, artists, year, how many tracks
+        target       a link to it: what "Add all" / "Download all" pass on ("" if none)
+        whole_kind   "album" or "playlist" when the whole thing can be queued or
+                     downloaded as one ("" otherwise)
+        results      the rows, in order
+        unavailable  tracks YouTube Music listed without a playable link (not shown)
+    """
+    kind: str
+    title: str
+    subtitle: str
+    target: str
+    whole_kind: str
+    results: list[SearchResult] = field(default_factory=list)
+    unavailable: int = 0
+
+
+def is_link(text: str) -> bool:
+    """True if `text` is a YouTube or YouTube Music link or ID, not words to search for.
+
+    The same test the terminal uses (`search`, `play`, `queue add`): only
+    youtube.com, music.youtube.com and youtu.be links, or an ID-shaped word.
+    Called by: the window's search box.
+    """
+    return _looks_like_id_or_url(text)
+
+
+def _link_kind(text: str) -> tuple[str, str]:
+    """(kind, ID) of a link or ID: "album", "artist", "playlist" or "song".
+
+    A link with a list= part is a playlist (or an album's playlist form);
+    otherwise the ID's shape decides. Raises YTMusicWrapperError for
+    anything that is not a YouTube link or ID (extract_id's checks).
+    Called by: open_link().
+    """
+    has_list = "list=" in text
+    item_id = extract_id(text, prefer="list")
+    if item_id.startswith(("MPREb_", "OLAK5uy_")):
+        return "album", item_id
+    if item_id.startswith("UC") and not has_list:
+        return "artist", item_id
+    if has_list or item_id.startswith(("VL", "PL", "RD", "OL", "FL")) or len(item_id) > 11:
+        return "playlist", item_id
+    return "song", item_id
+
+
+def _track_rows(yt: YouTubeMusic, rows: Any, *, album: str = "", artists: Optional[list[str]] = None,
+                rtype: Optional[str] = None) -> tuple[list[SearchResult], int]:
+    """Rows of tracks as SearchResults, and how many had no playable video ID.
+
+    `album` / `artists` fill in what album pages leave out of each track;
+    `rtype` forces the kind (else the videoType decides: song or video).
+    Called by: open_link(), lookup_listing(), charts_listing().
+    """
+    found: list[SearchResult] = []
+    missing = 0
+    for row in (row for row in (rows if isinstance(rows, list) else []) if isinstance(row, dict)):
+        row = dict(row)
+        row["resultType"] = rtype or _VIDEO_TYPES.get(str(row.get("videoType") or ""), "song")
+        if row["resultType"] in ("song", "video") and not row.get("videoId"):
+            missing += 1
+            continue
+        if album and not row.get("album"):
+            row["album"] = album
+        if artists and not row.get("artists"):
+            row["artists"] = [{"name": name} for name in artists]
+        result = yt._to_result(row)
+        if result is None:
+            missing += 1
+        else:
+            found.append(result)
+    return found, missing
+
+
+def _section(value: Any) -> list[Any]:
+    """The rows of an artist-page or charts section: a list, or a dict holding "results"/"items".
+
+    Called by: _artist_listing(), charts_listing().
+    """
+    if isinstance(value, dict):
+        value = value.get("results", value.get("items"))
+    return value if isinstance(value, list) else []
+
+
+def _names_of(raw: Any) -> list[str]:
+    """Artist names from ytmusicapi's [{"name": ...}] or a plain string. Called by: the listings."""
+    if isinstance(raw, str):
+        return [_clamp_text(raw)] if raw.strip() else []
+    return [_clamp_text(a["name"]) for a in raw or [] if isinstance(a, dict) and isinstance(a.get("name"), str)]
+
+
+def _artist_listing(yt: YouTubeMusic, artist_id: str) -> Listing:
+    """An artist's page as rows: songs, then albums, singles and videos. Called by: open_link(), lookup_listing()."""
+    data = yt.get_artist(artist_id)
+    name = _clamp_text(str(data.get("name") or ""))
+    rows: list[SearchResult] = []
+    for key, rtype in (("songs", "song"), ("albums", "album"), ("singles", "album"), ("videos", "video")):
+        found, _missing = _track_rows(yt, _section(data.get(key)), artists=[name] if name else None, rtype=rtype)
+        rows += found
+    return Listing("artist", name, "Artist", artist_url(artist_id), "", rows)
+
+
+def open_link(yt: YouTubeMusic, text: str, limit: int = 100) -> Listing:
+    """What a pasted link or ID holds, as rows: a playlist's or album's tracks, a song, an artist.
+
+    `limit` caps a playlist's tracks (--limit). Raises YTMusicWrapperError
+    for anything that is not a YouTube link or ID, or when YouTube Music
+    has no such item.
+    Called by: the window's search box (a link instead of words), and Open.
+    """
+    text = _clamp_text(text, _MAX_INPUT).strip()
+    kind, item_id = _link_kind(text)
+    if kind == "artist":
+        return _artist_listing(yt, item_id)
+    if kind == "song":
+        data = yt.get_song(item_id)
+        raw_details = data.get("videoDetails")
+        details = raw_details if isinstance(raw_details, dict) else {}
+        row = {"videoId": item_id, "title": details.get("title") or item_id,
+               "artist": details.get("author") or "", "resultType": "song"}
+        found = [r for r in [yt._to_result(row)] if r is not None]
+        return Listing("song", found[0].title if found else item_id, "Song", song_url(item_id), "", found)
+    if kind == "album":
+        data = yt.get_album(item_id)
+        title = _clamp_text(str(data.get("title") or ""))
+        artists = _names_of(data.get("artists"))
+        found, missing = _track_rows(yt, data.get("tracks"), album=title, artists=artists, rtype="song")
+        year = _clamp_text(str(data.get("year") or ""), 8)
+        subtitle = " · ".join(p for p in ("Album", ", ".join(artists), year, f"{len(found)} track(s)") if p)
+        return Listing("album", title, subtitle, str(data.get("url") or album_url(item_id)), "album",
+                       found, missing)
+    data = yt.get_playlist(item_id, limit=_checked_limit(limit))
+    title = _clamp_text(str(data.get("title") or ""))
+    owner = data.get("author")
+    owner_name = ", ".join(_names_of(owner if isinstance(owner, (list, str)) else [owner]))
+    found, missing = _track_rows(yt, data.get("tracks"))
+    subtitle = " · ".join(p for p in ("Playlist", owner_name, f"{len(found)} track(s) shown") if p)
+    return Listing("playlist", title, subtitle, str(data.get("url") or playlist_url(item_id)), "playlist",
+                   found, missing)
+
+
+def lookup_listing(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None) -> Listing:
+    """`song|album|artist|playlist|related ID_OR_URL` as rows (the Browse page; 14.3.1).
+
+    The same lookups as lookup(), but rows you can play, queue, download or
+    open, instead of JSON. Called by: the window's Browse page.
+    """
+    if what not in LISTING_LOOKUPS:
+        raise YTMusicWrapperError(f"Choose one of: {', '.join(LISTING_LOOKUPS)}.")
+    target = _clamp_text(target, _MAX_INPUT).strip()
+    if not target:
+        raise YTMusicWrapperError("Type an ID or a YouTube Music link.")
+    if what == "related":
+        found, missing = _track_rows(yt, yt.get_related_tracks(
+            target, limit=_checked_limit(25 if limit is None else limit)))
+        return Listing("related", "Related tracks", f"{len(found)} track(s)", "", "", found, missing)
+    if what == "artist":
+        return _artist_listing(yt, extract_id(target))
+    if what == "playlist":
+        return open_link(yt, target if "list=" in target else extract_id(target, prefer="list"),
+                         100 if limit is None else limit)
+    # song or album: what the link holds, checked to be the kind asked for.
+    listing = open_link(yt, target)
+    if listing.kind != what:
+        raise YTMusicWrapperError(f"That is a link to a {listing.kind}, not a {what}. "
+                                  f"Choose {listing.kind.capitalize()} and look it up again.")
+    return listing
+
+
+def charts_listing(yt: YouTubeMusic, country: str = "US") -> Listing:
+    """`charts [--country CODE]` as rows: the chart's songs, videos and artists (14.3.1).
+
+    Called by: the window's Browse page.
+    """
+    country = _strip_control(country).strip().upper() or "US"
+    data = yt.get_charts(country)
+    data = data if isinstance(data, dict) else {}
+    rows: list[SearchResult] = []
+    # Recorded answers (2026): "videos" and "genres" are chart playlists, and
+    # "artists" rows can carry an album's MPREb_ ID; each row gets the kind
+    # its ID really is, so Open and Add do the right thing.
+    for key, rtype in (("songs", "song"), ("trending", "video"), ("videos", "playlist"),
+                       ("genres", "playlist"), ("artists", "artist")):
+        section = _section(data.get(key))
+        if key == "artists":
+            section = [dict(row, resultType="album") if isinstance(row, dict)
+                       and str(row.get("browseId") or "").startswith("MPREb_") else row for row in section]
+        for row in section:
+            found, _missing = _track_rows(yt, [row], rtype=row.get("resultType", rtype)
+                                          if isinstance(row, dict) else rtype)
+            rows += found
+    return Listing("charts", f"Charts: {country}", f"{len(rows)} entries", "", "", rows)
 
 
 def suggest(yt: YouTubeMusic, words: str) -> list[str]:

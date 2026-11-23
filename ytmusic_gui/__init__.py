@@ -44,12 +44,14 @@ MODULE MAP (in the order they build on each other)
     log_panel.py     the message log at the bottom of the window
     player_bar.py    Previous / Play-Pause / Next / Stop, the title, the progress
                      bar you can jump in (14.2.0)
-    search_panel.py  the search box and its results (two-line rows with marks);
-                     Play, Add to queue, Download
-    queue_panel.py   the stored queue; Play queue, Remove, Clear
-    downloads_panel.py  the Downloads page (14.0.1)
+    results_view.py  ResultsView: result rows (two lines, with marks) and their
+                     buttons: Play, Add to queue, Download, Open, Back, Add all,
+                     Download all; shared by Listen and Browse (14.3.1)
+    search_panel.py  the search box (words, or a pasted link) and its results
+    queue_panel.py   the stored queue; Play queue, Remove, Clear, Shuffle
+    downloads_panel.py  the Downloads page (14.0.1); the format and its default (14.3.1)
     logins_panel.py  the Logins page (14.0.1)
-    browse_panel.py  the Browse page (14.1.0)
+    browse_panel.py  the Browse page (14.1.0): lookups and charts as rows (14.3.1)
     help_panel.py    the Help page (14.1.0)
     settings.py      the window's settings (window.json) and the Settings dialog (14.1.0)
     sidebar.py       the page list and the window's one login (14.2.0)

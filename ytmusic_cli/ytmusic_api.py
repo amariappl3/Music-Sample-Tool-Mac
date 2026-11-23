@@ -365,13 +365,17 @@ class YouTubeMusic:
                 yt_tracker.abort_endpoint_call(endpoint_key)
 
     @staticmethod
-    def _names(items: Optional[list[dict]]) -> list[str]:
+    def _names(items: Any) -> list[str]:
         """Pull the "name" out of a list of ytmusicapi artist dictionaries.
 
+        Anything that is not a list (a damaged answer: True, a number, a
+        dict) gives no names rather than a crash; a name must be text.
         Called by: YouTubeMusic._to_result().
         """
-        return [_clamp_text(i["name"]) for i in (items or [])
-                if isinstance(i, dict) and i.get("name")]
+        if not isinstance(items, list):
+            return []
+        return [_clamp_text(i["name"]) for i in items
+                if isinstance(i, dict) and isinstance(i.get("name"), str) and i["name"]]
 
     def _to_result(self, item: dict[str, Any]) -> Optional[SearchResult]:
         """Turn one raw ytmusicapi search row into a SearchResult, or None.

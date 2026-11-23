@@ -174,6 +174,13 @@ class MainWindow(QMainWindow):
         self.player_bar.changed.connect(self.queue.refresh)
         # The search panel's Download button hands the result to the Downloads page.
         self.search.download_requested.connect(self.downloads.download)
+        # The Browse page's rows act like the Listen page's (14.3.1): Play and Add
+        # use the Listen page's options; Download goes to the Downloads page.
+        self.browse.view.play_requested.connect(self.search.play_result)
+        self.browse.view.add_requested.connect(
+            lambda target, kind, title: self.search.add(target, kind, 1, title))
+        self.browse.view.download_requested.connect(self.downloads.download)
+        self.browse.search_requested.connect(self.search_for)
         self.downloads.waiting_changed.connect(self._show_waiting)
         # "Add" in the queue's options uses the search panel's album and playlist options.
         self.queue.add_requested.connect(self.search.add)
@@ -272,7 +279,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
         # Space only where nothing is typed and no button has focus (a focused
         # button must still be pressed by Space): the two lists (common.HintList).
-        for listing in (self.search.results, self.queue.entries):
+        for listing in (self.search.results, self.queue.entries, self.browse.view.results):
             listing.space_plays = True
             listing.space_pressed.connect(self.play_pause)
         for key in (Qt.Key.Key_MediaTogglePlayPause, Qt.Key.Key_MediaPlay, Qt.Key.Key_MediaPause):
@@ -307,6 +314,12 @@ class MainWindow(QMainWindow):
                 window_settings.save(self._settings)
             except (OSError, YTMusicWrapperError) as exc:
                 self.report(f"The theme could not be saved: {exc}", True)
+
+    def search_for(self, words: str) -> None:
+        """Search for `words` on the Listen page (a suggestion double-clicked on the Browse page)."""
+        self.sidebar.select(LISTEN)
+        self.search.words.setText(words)
+        self.search.search()
 
     def focus_search(self) -> None:
         """Ctrl+F: the Listen page, cursor in the search box, its words selected."""

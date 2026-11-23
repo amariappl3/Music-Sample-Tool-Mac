@@ -52,7 +52,7 @@ os.environ.update(HOME=str(_home), XDG_RUNTIME_DIR=str(_home / "run"), XDG_CONFI
                   XDG_STATE_HOME=str(_home / "state"), YTMUSIC_NO_COOKIE_FALLBACK="1")
 os.environ.pop("MPV_YTDL_COOKIES", None)
 
-from ytmusic_cli import download, tagging, ytmusic_api  # noqa: E402
+from ytmusic_cli import download, services, tagging, ytmusic_api  # noqa: E402
 from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
 from ytmusic_cli.storage import LibraryIndex  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, set_ui  # noqa: E402
@@ -427,6 +427,13 @@ TARGETS = [  # (recording, method replaced, call that reads it)
     ("lyrics", "get_lyrics", lambda: yt.get_lyrics("AAAAAAAAAAA")),
     ("charts", "get_charts", lambda: yt.get_charts("US")),
     ("find_track_search", "search", lambda: yt.find_album_track("Digital Love", "Daft Punk", "Discovery", set())),
+    # 14.3.1: the lists the window shows (a pasted link, Open, Browse, charts)
+    ("playlist", "get_playlist", lambda: services.open_link(yt, "https://music.youtube.com/playlist?list=PLmix00000000001")),
+    ("album_full", "get_album", lambda: services.open_link(yt, "MPREb_full000001")),
+    ("song", "get_song", lambda: services.open_link(yt, "https://youtu.be/AAAAAAAAAAA")),
+    ("artist", "get_artist", lambda: services.open_link(yt, "https://music.youtube.com/channel/UCdaftpunk0000000000001")),
+    ("watch", "get_watch_playlist", lambda: services.lookup_listing(yt, "related", "AAAAAAAAAAA")),
+    ("charts", "get_charts", lambda: services.charts_listing(yt, "US")),
 ]
 ROUNDS = 150
 crashes: dict[str, list[str]] = {}
@@ -612,6 +619,51 @@ if make_audio(tone):
 else:
     print("  SKIP  re-tagging a real file: ffmpeg is not installed here")
 
+# Every format, through the real yt-dlp and ffmpeg with the program's own
+# download settings (download._download_once). The "download" is a local
+# tone: yt-dlp is allowed file:// URLs for this check only.
+try:
+    import yt_dlp as real_ytdlp         # the real module (the tests above use stand-ins)
+except ImportError:
+    real_ytdlp = None
+if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
+    class _LocalFiles:
+        """yt_dlp, with file:// URLs allowed (only here): everything else is the real module."""
+        def __getattr__(self, name):
+            return getattr(real_ytdlp, name)
+
+        @staticmethod
+        def YoutubeDL(opts):  # noqa: N802 - yt-dlp's own name
+            return real_ytdlp.YoutubeDL({**opts, "enable_file_urls": True})
+
+    saved_globals = {name: download._download_once.__globals__[name] for name in ("_yt_dlp", "_check_ytdlp_version")}
+    download._download_once.__globals__["_yt_dlp"] = lambda: _LocalFiles()
+    download._postprocessor_classes.cache_clear()
+    download._download_once.__globals__["_check_ytdlp_version"] = lambda enforce=False: None
+    try:
+        for fmt, suffix in (("m4a", ".m4a"), ("mp3", ".mp3"), ("opus", ".opus"), ("flac", ".flac"),
+                            ("wav", ".wav")):
+            staging = _home / f"stage-{fmt}"
+            staging.mkdir()
+            ok, path, msg, _info = download._download_once(tone.as_uri(), staging, fmt, artist="Art Ä",
+                                                           album="Alb", title="Tit", track_number=2, track_total=9)
+            kept = sorted(p.name for p in staging.iterdir())
+            check(f"--format {fmt}: a real {suffix} file, alone in the staging folder (no left-overs)",
+                  ok and path.suffix == suffix and path.is_file() and kept == [path.name], f"{msg} {kept}")
+            if fmt != "opus":          # opus keeps its tags in the stream, not where ffprobe's format looks
+                tags = tags_of(path)
+                check(f"... its tags are written ({fmt})", tags.get("artist") == "Art Ä"
+                      and tags.get("title") == "Tit", str(tags))
+            if ok and fmt in ("flac", "wav"):
+                done_ok, done_msg = tagging._retag_existing(path, "New", "Alb", "Tit", 1, 2)
+                check(f"... and re-tagging a {fmt} file works", done_ok and tags_of(path).get("artist") == "New",
+                      done_msg)
+    finally:
+        download._download_once.__globals__.update(saved_globals)
+        download._postprocessor_classes.cache_clear()     # built from the real yt-dlp: rebuilt for the stand-ins
+else:
+    print("  SKIP  real format conversions: ffmpeg, ffprobe or yt-dlp is not installed here")
+
 # ---- 8. downloading ------------------------------------------------------------------------------
 print("8. downloading (a stand-in yt-dlp)")
 SCENARIO: dict = {}
@@ -758,6 +810,45 @@ check("--wait --parallel 3: one result per track, in order", [r[0] for r in resu
       and all(r[1] for r in results), str(results[:1]))
 check("... and its staging folder (.yt-staging-*) is removed afterwards", not list(LIB.glob(".yt-staging-*")))
 
+# ---- 10. lists for the window (14.3.1) ------------------------------------------------------------
+print("10. links, lookups and charts as lists (14.3.1)")
+for text, is_one in (("https://music.youtube.com/playlist?list=PLmix00000000001", True), ("MPREb_full000001", True),
+                     ("https://youtu.be/AAAAAAAAAAA", True), ("daft punk", False), ("one more time", False),
+                     ("https://evil.example/watch?v=AAAAAAAAAAA", False), ("javascript:alert(1)", False),
+                     ("https://music.youtube.com.evil.example/playlist?list=PLx", False)):
+    check(f"is_link({text!r}) is {is_one}", services.is_link(text) is is_one)
+pl = services.open_link(yt, "https://music.youtube.com/playlist?list=PLmix00000000001")
+check("a playlist link lists its tracks, can be added or downloaded whole, and counts the unplayable ones",
+      pl.kind == "playlist" and pl.whole_kind == "playlist" and "list=PLmix00000000001" in pl.target
+      and len(pl.results) >= 2 and pl.unavailable >= 1 and all(r.id and r.type in ("song", "video") for r in pl.results),
+      f"{pl.kind} {len(pl.results)} {pl.unavailable}")
+al = services.open_link(yt, "MPREb_full000001")
+check("an album lists its tracks as songs, with the album's name and artists filled in",
+      al.kind == "album" and al.whole_kind == "album" and al.title == "Homework"
+      and all(r.type == "song" and r.album == "Homework" and r.artists for r in al.results), str(al.subtitle))
+check("an album's playlist form (OLAK5uy_) opens the same album",
+      services.open_link(yt, "OLAK5uy_full00000001").target == al.target)
+song = services.open_link(yt, "https://youtu.be/AAAAAAAAAAA")
+check("a song link gives that one song (not whole: Add all is for albums and playlists)",
+      song.kind == "song" and [r.id for r in song.results] == ["AAAAAAAAAAA"] and not song.whole_kind)
+art = services.open_link(yt, "https://music.youtube.com/channel/UCdaftpunk0000000000001")
+check("an artist link gives the artist's page as rows", art.kind == "artist" and art.title == "Daft Punk"
+      and art.results and not art.whole_kind)
+for bad in ("https://evil.example/playlist?list=PLx", "", "../../etc/passwd"):
+    ok_err, why = clean_error(lambda b=bad: services.open_link(yt, b))
+    check(f"open_link refuses {bad!r} with a clean message", ok_err, why)
+ok_err, why = clean_error(lambda: services.lookup_listing(yt, "album", "https://youtu.be/AAAAAAAAAAA"))
+check("Look up 'album' on a song link says what the link really is", ok_err and "link to a song" in why, why)
+ok_err, why = clean_error(lambda: services.lookup_listing(yt, "lyrics", "AAAAAAAAAAA"))
+check("lyrics are not a list (they stay text)", ok_err, why)
+rel = services.lookup_listing(yt, "related", "AAAAAAAAAAA")
+check("related tracks are rows", rel.kind == "related" and rel.results and all(r.id for r in rel.results))
+ch = services.charts_listing(yt, "us")
+check("charts are rows; the country is written in capitals", ch.title == "Charts: US" and ch.results)
+hostile = next((r for r in pl.results if "<b>" in r.title), None)
+check("a title with HTML or terminal codes is kept as text, codes removed",
+      hostile is not None and "\x1b" not in hostile.title, repr(hostile.title if hostile else None))
+
 # ---- 9. real answers -------------------------------------------------------------------------------
 print("9. real YouTube Music answers (tests/fixtures/youtube_live.json)")
 LIVE_FILE = PROJECT / "tests" / "fixtures" / "youtube_live.json"
@@ -846,6 +937,19 @@ else:
     if live("charts") is not None:
         got, problem = through("get_charts", live("charts"), lambda: yt.get_charts("US"))
         check("real charts: read", not problem and isinstance(got, dict), problem)
+        got, problem = through("get_charts", live("charts"), lambda: services.charts_listing(yt, "US"))
+        check("real charts as rows (14.3.1): chart playlists open as playlists, album IDs as albums",
+              not problem and got.results and all(r.id for r in got.results)
+              and all(r.type != "artist" or r.id.startswith("UC") for r in got.results), problem)
+    if album_call.get("args"):
+        got, problem = through("get_album", live("album"), lambda: services.open_link(yt, album_call["args"][0]))
+        check("real album as rows (14.3.1)", not problem and got.kind == "album" and got.results
+              and all(r.type == "song" for r in got.results), problem)
+    if playlist_call.get("args"):
+        got, problem = through("get_playlist", live("playlist"),
+                               lambda: services.open_link(yt, "https://music.youtube.com/playlist?list="
+                                                          + playlist_call["args"][0].removeprefix("VL")))
+        check("real playlist as rows (14.3.1)", not problem and got.kind == "playlist" and got.results, problem)
 
 if any(FINDINGS.values()):
     print("\n  Damaged answers that crashed (each is a fix to make; first of each kind):")

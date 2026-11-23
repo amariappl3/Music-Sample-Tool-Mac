@@ -1,6 +1,6 @@
 """ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads page (14.0.1).
 
-    [ link, ID, or song search ......... ] [Song v] [m4a v] [Download]
+    [ link, ID, or song search ...... ] [Song v] [Default (m4a) v] [Make default] [Download]
     More options ▸   (the command line's options for download)
         result [1] (--index)   playlist tracks [100] (--limit)   album gaps [Ask v]
         (--album-fill)   [ ] keep the video too (--video)   [ ] download again and
@@ -20,6 +20,13 @@ that needs your answer (already in your library, a sign-in error, AcoustID
 tags that differ) waits in the list at the bottom; the sidebar shows how
 many are waiting. Answer them when you like. The login used from the start
 is the window's one login, in the sidebar (14.2.0; --cookies).
+The format (14.3.1): "Default (...)" is the saved default, the same one
+`download` uses in a terminal. Picking a format uses it for the next
+download only, then the box goes back to the default; "Make default"
+saves the picked format for every later download (download --default-format).
+flac and wav are bigger files, not better sound: YouTube's audio is
+already compressed.
+
 Terminal only: --wait, --parallel and --quiet (downloading inside one
 command and waiting for it); the window always uses the background
 downloader.
@@ -34,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from ytmusic_cli import services
 from ytmusic_cli.constants import (
-    _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY, AUDIO_FORMATS, DOWNLOAD_KINDS,
+    _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY, AUDIO_FORMATS, DEFAULT_AUDIO_FORMAT, DOWNLOAD_KINDS,
 )
 
 from .common import (
@@ -69,11 +76,18 @@ class DownloadsPanel(QWidget):
         self.kind = QComboBox()
         for kind in DOWNLOAD_KINDS:
             self.kind.addItem(kind.capitalize(), kind)
+        self._default_format = DEFAULT_AUDIO_FORMAT       # read from the settings in set_ready()
         self.audio_format = QComboBox()
+        self.audio_format.addItem(f"Default ({self._default_format})", None)
         for fmt in AUDIO_FORMATS:
             self.audio_format.addItem(fmt, fmt)
         self.kind.setToolTip("What the link or ID is: a song, an album or a playlist")
-        self.audio_format.setToolTip("The audio format to save (--format)")
+        self.audio_format.setToolTip("The audio format to save. A format picked here is used for the next "
+                                     "download only (--format); Make default keeps it for every download "
+                                     "(--default-format). flac and wav are bigger, not better: YouTube's "
+                                     "audio is already compressed.")
+        self.default_button = QPushButton("Make default")
+        self.default_button.setToolTip("Use the picked format for every later download, here and in a terminal")
         self.download_button = primary(QPushButton("Download"))
         self.download_button.setToolTip("Hand it to the background downloader (Enter in the box)")
         self.options = OptionsSection()
@@ -108,6 +122,7 @@ class DownloadsPanel(QWidget):
         top.addWidget(self.target, 1)
         top.addWidget(self.kind)
         top.addWidget(self.audio_format)
+        top.addWidget(self.default_button)
         top.addWidget(self.download_button)
         buttons = QHBoxLayout()
         for button in (self.answer_button, self.refresh_button, self.stop_button):
@@ -128,6 +143,8 @@ class DownloadsPanel(QWidget):
         self.questions.currentItemChanged.connect(lambda *_: self._update_buttons())
         self.refresh_button.clicked.connect(self.refresh)
         self.stop_button.clicked.connect(self.stop_downloader)
+        self.default_button.clicked.connect(self.make_default)
+        self.audio_format.currentIndexChanged.connect(lambda _i: self._update_buttons())
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
@@ -142,15 +159,46 @@ class DownloadsPanel(QWidget):
         if client is not None:
             self._timer.start(_REFRESH_MS)
             self.refresh()
+            self._work.submit(services.download_format_default, self._show_default,
+                              lambda message, bug: self._report(message, True), "Read the download format")
         self._update_buttons()
+
+    # ---- the format ----------------------------------------------------------
+
+    def _show_default(self, fmt: str) -> None:
+        """Show the saved default format as the box's first entry. Called by: set_ready(), make_default()."""
+        self._default_format = fmt
+        self.audio_format.setItemText(0, f"Default ({fmt})")
+        self._update_buttons()
+
+    def chosen_format(self) -> Optional[str]:
+        """The format picked for the next download, or None for the saved default."""
+        data = self.audio_format.currentData()
+        return str(data) if data else None
+
+    def make_default(self) -> None:
+        """Save the picked format as the default for every later download (download --default-format)."""
+        fmt = self.chosen_format()
+        if fmt is None or self._client is None:
+            return
+
+        def done(message: str) -> None:
+            self._show_default(fmt)
+            self.audio_format.setCurrentIndex(0)
+            self._report(message, False)
+
+        self._work.submit(lambda: services.set_download_format_default(fmt), done,
+                          lambda message, bug: self._report(message, True), "Save the download format")
 
     def stop_polling(self) -> None:
         """Stop re-reading the state. Called by: MainWindow.closeEvent()."""
         self._timer.stop()
 
     def _update_buttons(self) -> None:
-        """Answer needs a selected question."""
+        """Answer needs a selected question; Make default needs a picked format."""
         self.answer_button.setEnabled(self.questions.currentRow() >= 0)
+        self.default_button.setEnabled(self._client is not None and self.chosen_format() is not None
+                                       and self.chosen_format() != self._default_format)
 
     # ---- the state -------------------------------------------------------
 
@@ -222,7 +270,9 @@ class DownloadsPanel(QWidget):
         client = self._client
         if client is None:
             return
-        audio_format = str(self.audio_format.currentData())
+        # A picked format is for this download only; the box goes back to the default.
+        audio_format = self.chosen_format()          # None: the saved default (read when it starts)
+        self.audio_format.setCurrentIndex(0)
         fill_mode = self.album_fill.currentData()
         index, limit = self.index.value(), self.limit.value()
         album_fill = None if fill_mode == "ask" else str(fill_mode)

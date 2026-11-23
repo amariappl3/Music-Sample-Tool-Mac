@@ -144,7 +144,7 @@ def _download_kind_arg(value: str) -> str:
 
 
 def _audio_format_arg(value: str) -> str:
-    """Check --format: m4a, opus, mp3 or best.
+    """Check --format / --default-format: one of AUDIO_FORMATS (m4a, mp3, opus, flac, wav, best).
 
     Used by: argparse, for the options set up in _build_parser().
     """
@@ -476,8 +476,12 @@ def _build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--limit", type=_limit_arg, default=100,
                     help="Max playlist tracks to download (default: 100)")
     _add_album_fill_opt(dl)
-    dl.add_argument("--format", type=_audio_format_arg, default="m4a",
-                    help="Audio format: " + ", ".join(AUDIO_FORMATS) + " (default: m4a)")
+    dl.add_argument("--format", type=_audio_format_arg, default=None,
+                    help="Audio format for this download only: " + ", ".join(AUDIO_FORMATS)
+                         + " (default: your saved default, else m4a)")
+    dl.add_argument("--default-format", type=_audio_format_arg, default=None, metavar="FORMAT",
+                    help="Save FORMAT as the default for every later download "
+                         "(alone, it only saves; with a TARGET it also downloads)")
     dl.add_argument("--parallel", type=_parallel_arg, default=1,
                     help=f"Simultaneous downloads with --wait, 1-{_MAX_PARALLEL} (default: 1)")
     dl.add_argument("--skip-existing", action="store_true", default=True,

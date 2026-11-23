@@ -194,6 +194,34 @@ services.lookup = lambda client, what, target, limit=None: (CALLS.append(("looku
                                                             f'{{"title": "{HTML_TITLE}"}}')[1]
 services.suggest = lambda client, words: (CALLS.append(("suggest", words)), ["daft punk", "daft punk live"])[1]
 services.charts = lambda client, country="US": (CALLS.append(("charts", country)), '{"countries": []}')[1]
+# 14.3.1: links, lookups and charts as rows; the saved download format.
+TRACK2 = SearchResult(type="song", id="TTTTTTTTTTT", title="Track Two", artists=["Band"],
+                      url="https://music.youtube.com/watch?v=TTTTTTTTTTT")
+PLAYLIST_LISTING = services.Listing("playlist", HTML_TITLE, "Playlist · 2 track(s) shown",
+                                    "https://music.youtube.com/playlist?list=PLabcdefgh", "playlist",
+                                    [SONG, TRACK2], 1)
+ARTIST_LISTING = services.Listing("artist", "Band", "Artist", ARTIST.url, "", [SONG, ALBUM])
+STATE["format"] = "m4a"
+
+
+def fake_open_link(client, text, limit=100):
+    CALLS.append(("open", text, limit))
+    if "UC" in text:
+        return ARTIST_LISTING
+    if "nope" in text:
+        raise services.YTMusicWrapperError("No such playlist.")
+    return PLAYLIST_LISTING
+
+
+services.open_link = fake_open_link
+services.lookup_listing = lambda client, what, target, limit=None: (
+    CALLS.append(("lookup rows", what, target, limit)), PLAYLIST_LISTING)[1]
+services.charts_listing = lambda client, country="US": (
+    CALLS.append(("chart rows", country)), services.Listing("charts", f"Charts: {country}", "2 entries", "", "",
+                                                            [SONG, ARTIST]))[1]
+services.download_format_default = lambda: STATE["format"]
+services.set_download_format_default = lambda fmt: (CALLS.append(("default format", fmt)),
+                                                    STATE.update(format=fmt), f"Downloads now use {fmt}.")[2]
 services.login_use = lambda value, use_for="both": (CALLS.append(("use", value, use_for)),
                                                     f"Default set: {value}")[1]
 services.login_signin = lambda: CALLS.append("signin")
@@ -380,8 +408,21 @@ check("Download queues what is typed, with the chosen kind and format",
       and wait_until(lambda: "Queued job 2" in win.log.toPlainText()))
 win.search.results.setCurrentRow(1)                     # the album result
 win.search.download_button.click()
-check("the search panel's Download hands the album to the Downloads tab",
-      wait_until(lambda: ("download", ALBUM.url, "album", "mp3") in CALLS), str(CALLS[-3:]))
+check("the search panel's Download hands the album to the Downloads tab, in the saved default format "
+      "(a picked format was for one download only; 14.3.1)",
+      wait_until(lambda: ("download", ALBUM.url, "album", None) in CALLS)
+      and win.downloads.audio_format.currentIndex() == 0, str(CALLS[-3:]))
+d = win.downloads
+check("the format box starts with the saved default", d.audio_format.itemText(0) == "Default (m4a)"
+      and not d.default_button.isEnabled())
+check("... and offers every format, flac and wav too",
+      [d.audio_format.itemData(i) for i in range(1, d.audio_format.count())] == list(services.AUDIO_FORMATS))
+d.audio_format.setCurrentIndex(d.audio_format.findData("flac"))
+check("Make default is offered for a picked format", d.default_button.isEnabled())
+d.default_button.click()
+check("Make default saves it (download --default-format) and the box shows the new default",
+      wait_until(lambda: ("default format", "flac") in CALLS)
+      and wait_until(lambda: d.audio_format.itemText(0) == "Default (flac)" and d.audio_format.currentIndex() == 0))
 win.search.results.setCurrentRow(2)                     # an artist
 check("Download is off for an artist", not win.search.download_button.isEnabled())
 def answer_retag_for_all(dialog):
@@ -538,6 +579,36 @@ check("Last search shows the saved results (--use-last / --from-cache)",
       wait_until(lambda: "Last search" in win.search.heading.text() and win.search.results.count() == 1),
       win.search.heading.text())
 
+# 14.3.1: a link in the search box lists what it holds; Open, Back, Add all.
+s = win.search
+s.words.setText("https://music.youtube.com/playlist?list=PLabcdefgh")
+s.search_button.click()
+check("a link in the search box is opened, not searched for (its tracks as rows)",
+      wait_until(lambda: ("open", "https://music.youtube.com/playlist?list=PLabcdefgh",
+                          s.playlist_limit.value()) in CALLS)
+      and wait_until(lambda: s.results.count() == 2)
+      and not any(c[:2] == ("search", "https://music.youtube.com/playlist?list=PLabcdefgh")
+                  for c in CALLS if isinstance(c, tuple)))
+check("... with Add all / Download all for the whole playlist, and no Back (nothing before it)",
+      not s.view.add_all_button.isHidden() and s.view.back_button.isHidden())
+s.words.setText("https://music.youtube.com/playlist?list=nope")
+s.search_button.click()
+check("a link that does not open is reported, and the list is kept",
+      wait_until(lambda: "No such playlist." in win.log.toPlainText()) and s.results.count() == 2)
+s.words.setText("daft")
+s.search_button.click()
+wait_until(lambda: "result(s) for 'daft'" in s.heading.text())
+s.results.setCurrentRow(1)                              # the album
+check("Open is offered for an album", s.open_button.isEnabled() and s.add_button.isEnabled())
+s.results.itemDoubleClicked.emit(s.results.currentItem())
+check("double-clicking an album opens it (14.3.1; it used to add it)",
+      wait_until(lambda: any(c[:2] == ("open", ALBUM.url) for c in CALLS if isinstance(c, tuple)))
+      and wait_until(lambda: s.results.count() == 2 and HTML_TITLE in s.heading.text()))
+s.view.back_button.click()
+check("Back returns to the search results", "result(s) for 'daft'" in s.heading.text()
+      and s.results.count() == 3)
+s.words.clear()
+
 print("10. the Browse and Help tabs (14.1.0)")
 b = win.browse
 check("the pages: Listen, Downloads, Logins, Browse, Help",
@@ -548,17 +619,62 @@ check("playlist offers --limit (default 100)", b.limit.isEnabled() and b.limit.v
 b.limit.setValue(7)
 b.target.setText("PLabc")
 b.lookup_button.click()
-check("Look up runs playlist ID --limit N and shows the answer as plain text",
+check("Look up runs playlist ID --limit N and lists the tracks as rows (14.3.1)",
+      wait_until(lambda: ("lookup rows", "playlist", "PLabc", 7) in CALLS)
+      and wait_until(lambda: b.view.results.count() == 2) and b.area.currentWidget() is b.view)
+check("... the heading names it in plain text, and says what was not playable",
+      HTML_TITLE in b.view.heading.text() and "1 not playable" in b.view.heading.text())
+check("... Add all and Download all are offered for a whole playlist",
+      not b.view.add_all_button.isHidden() and b.view.add_all_button.isEnabled())
+b.view.add_all_button.click()
+check("Add all queues the whole playlist as one item", wait_until(
+    lambda: ("add", PLAYLIST_LISTING.target, "playlist") in CALLS),
+    str(CALLS[-3:]))
+b.view.download_all_button.click()
+check("Download all downloads the whole playlist", wait_until(
+    lambda: ("download", PLAYLIST_LISTING.target, "playlist", None) in CALLS), str(CALLS[-3:]))
+b.view.results.setCurrentRow(1)
+b.view.play_button.click()
+check("Play on a Browse row plays it (the Listen page's options)", wait_until(lambda: ("play", TRACK2.id) in CALLS))
+b.raw.setChecked(True)
+b.lookup_button.click()
+check("'Show the raw answer' gives the terminal's text, as plain text",
       wait_until(lambda: ("lookup", "playlist", "PLabc", 7) in CALLS)
-      and wait_until(lambda: HTML_TITLE in b.answer.toPlainText()))
+      and wait_until(lambda: HTML_TITLE in b.answer.toPlainText()) and b.area.currentWidget() is b.answer)
+b.raw.setChecked(False)
 b.what.setCurrentIndex(b.what.findData("lyrics"))
 check("lyrics takes no --limit", not b.limit.isEnabled())
+b.lookup_button.click()
+check("lyrics stay text", wait_until(lambda: ("lookup", "lyrics", "PLabc", None) in CALLS)
+      and b.area.currentWidget() is b.answer)
 b.words.setText("daft")
 b.suggest_button.click()
-check("Suggest lists the suggestions", wait_until(lambda: "daft punk live" in b.answer.toPlainText()))
+check("Suggest lists the suggestions", wait_until(lambda: b.suggestions.count() == 2)
+      and b.suggestions.item(1).text() == "daft punk live")
+b.suggestions.itemDoubleClicked.emit(b.suggestions.item(1))
+check("double-clicking a suggestion searches for it on the Listen page",
+      wait_until(lambda: ("search", "daft punk live", None) in CALLS)
+      and win.pages.currentIndex() == 0, str(CALLS[-2:]))
+win.sidebar.select(3)
 b.country.setText("gb")
 b.charts_button.click()
-check("Charts --country", wait_until(lambda: ("charts", "gb") in CALLS))
+check("Charts --country lists rows", wait_until(lambda: ("chart rows", "gb") in CALLS)
+      and wait_until(lambda: b.view.results.count() == 2))
+check("... a chart is not one whole thing: no Add all", b.view.add_all_button.isHidden())
+b.view.results.setCurrentRow(1)                         # the artist
+check("Open is offered for an artist; Play, Add and Download are not",
+      b.view.open_button.isEnabled() and not b.view.play_button.isEnabled()
+      and not b.view.add_button.isEnabled())
+b.view.results.itemDoubleClicked.emit(b.view.results.currentItem())
+check("double-clicking an artist opens the artist's page here",
+      wait_until(lambda: any(c[:2] == ("open", ARTIST.id) for c in CALLS if isinstance(c, tuple)))
+      and wait_until(lambda: b.view.heading.text().startswith("Band")))
+check("... and Back returns to the charts", not b.view.back_button.isHidden())
+b.view.back_button.click()
+check("Back shows the earlier list again", b.view.heading.text().lower().startswith("charts: gb")
+      and b.view.listing is not None and b.view.listing.kind == "charts"
+      and b.view.results.count() == 2 and b.view.back_button.isHidden(),
+      f"{b.view.heading.text()!r} {b.view.results.count()} {b.view.back_button.isHidden()}")
 h = win.help
 check("Help shows the overview first, as `help` does", "QUICK START" in h.text.toPlainText())
 h.topic.setCurrentIndex(h.topic.findData("cookies"))
