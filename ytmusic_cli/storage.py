@@ -14,6 +14,7 @@ Sections in this file (same numbers as in 12.2.1):
 import contextlib
 import json
 import os
+import random
 import re
 import socket
 import stat
@@ -845,6 +846,9 @@ class PersistentQueue:
         self._entries: list[QueueEntry] = []
         self._loaded = False
         self._session_id: Optional[str] = None
+        # The order before the first shuffle (None: nothing to undo). Stored in
+        # the same file as "before_shuffle"; older versions ignore it.
+        self._before_shuffle: Optional[list[QueueEntry]] = None
 
     def _load_locked(self) -> None:
         """Read the queue file once, keeping only well-formed entries.
@@ -858,16 +862,25 @@ class PersistentQueue:
         if not isinstance(raw, dict):
             return
         self._session_id = _clamp_text(raw.get("session_id") or "", 128) or None
-        items = raw.get("entries")
+        self._entries = self._entries_from(raw.get("entries"))
+        if isinstance(raw.get("before_shuffle"), list):
+            self._before_shuffle = self._entries_from(raw.get("before_shuffle"))
+
+    def _entries_from(self, items: object) -> list[QueueEntry]:
+        """Queue entries from the file's JSON, keeping only well-formed ones (bad IDs dropped).
+
+        Called by: PersistentQueue._load_locked() (the queue, and the order before a shuffle).
+        """
         if not isinstance(items, list):
-            return
+            return []
+        entries = []
         for item in items:
             if not isinstance(item, dict):
                 continue
             vid = item.get("video_id")
             if not isinstance(vid, str) or not _is_valid_id(vid):
                 continue
-            self._entries.append(QueueEntry(
+            entries.append(QueueEntry(
                 video_id=vid,
                 title=_clamp_text(item.get("title") or ""),
                 artist=_clamp_text(item.get("artist") or ""),
@@ -876,6 +889,7 @@ class PersistentQueue:
                     _clamp_text(item.get("target") or "", 2048), vid, self.root),
                 source=_clamp_text(item.get("source") or "", 16),
             ))
+        return entries
 
     def _save_locked(self) -> None:
         """Write the queue to a temp file, then swap it into place.
@@ -890,6 +904,8 @@ class PersistentQueue:
             "updated_at": int(time.time()),
             "entries": [asdict(e) for e in self._entries],
         }
+        if self._before_shuffle is not None:
+            payload["before_shuffle"] = [asdict(e) for e in self._before_shuffle]
         fd, tmp = tempfile.mkstemp(prefix=".yt-queue-", suffix=".json", dir=str(self.root))
         tmp_path = Path(tmp)
         try:
@@ -909,6 +925,7 @@ class PersistentQueue:
         """
         self._entries.clear()
         self._session_id = None
+        self._before_shuffle = None
         self._loaded = False
         self._load_locked()
 
@@ -981,6 +998,83 @@ class PersistentQueue:
             self._entries.clear()
             self._save_locked()
             return n
+
+    def _check_unchanged_locked(self, expected: list[str]) -> None:
+        """Raise if the queue is no longer `expected` (its video IDs, in order).
+
+        The caller read the queue before deciding (e.g. with mpv's playlist);
+        acting on a queue another command changed meanwhile would mix them up.
+        Called by: PersistentQueue.shuffle(), PersistentQueue.undo_shuffle().
+        """
+        if [e.video_id for e in self._entries] != expected:
+            raise YTMusicWrapperError("The queue changed in the meantime; nothing was changed. "
+                                      "Try again.")
+
+    def shuffle(self, expected: list[str], playing: Optional[int],
+                rng: random.Random) -> tuple[list[QueueEntry], list[int]]:
+        """Put the queue in a random order; the playing entry (0-based `playing`) goes first.
+
+        The order before the FIRST shuffle is kept until undone, so undo always
+        returns to your own order, however often you shuffled. Returns (the new
+        queue, the old position of each new entry). `expected` must be the
+        queue as the caller saw it (_check_unchanged_locked).
+        Called by: queue_shuffle().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            self._check_unchanged_locked(expected)
+            if len(self._entries) < 2:
+                raise YTMusicWrapperError("Nothing to shuffle: the queue has fewer than 2 tracks.")
+            first = [playing] if playing is not None and 0 <= playing < len(self._entries) else []
+            rest = [i for i in range(len(self._entries)) if i not in first]
+            rng.shuffle(rest)
+            order = first + rest
+            if self._before_shuffle is None:
+                self._before_shuffle = list(self._entries)
+            self._entries = [self._entries[i] for i in order]
+            self._save_locked()
+            return list(self._entries), order
+
+    def undo_shuffle(self, expected: list[str]) -> tuple[list[QueueEntry], list[int], int, int]:
+        """Put back the order from before the first shuffle.
+
+        Entries are matched by video ID (a repeated track by its n-th
+        occurrence). Tracks added since the shuffle stay at the end, in their
+        current order; tracks removed since stay removed. Returns (the new
+        queue, the old position of each new entry, how many were added since,
+        how many were removed since). Raises when there is nothing to undo.
+        Called by: queue_shuffle().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            self._check_unchanged_locked(expected)
+            if self._before_shuffle is None:
+                raise YTMusicWrapperError("Nothing to undo: the queue has not been shuffled "
+                                          "(or the shuffle was already undone).")
+            used = [False] * len(self._entries)
+            order: list[int] = []
+            for saved in self._before_shuffle:
+                match = next((i for i, e in enumerate(self._entries)
+                              if not used[i] and e.video_id == saved.video_id), None)
+                if match is not None:
+                    used[match] = True
+                    order.append(match)
+            removed_since = len(self._before_shuffle) - len(order)
+            added_since = [i for i in range(len(self._entries)) if not used[i]]
+            order += added_since
+            self._entries = [self._entries[i] for i in order]
+            self._before_shuffle = None
+            self._save_locked()
+            return list(self._entries), order, len(added_since), removed_since
+
+    def shuffle_saved(self) -> bool:
+        """True when there is a shuffle to undo.
+
+        Called by: queue_state().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            return self._before_shuffle is not None
 
     def set_session_id(self, session_id: Optional[str]) -> None:
         """Record which mpv session the queue is synced to.

@@ -10,6 +10,7 @@ import contextlib
 import difflib
 import json
 import os
+import random
 import signal
 import socket
 import sys
@@ -679,9 +680,29 @@ class QueueAddResult:
 
 @dataclass
 class QueueState:
-    """The stored queue and which entry (0-based) mpv is playing now, or None."""
+    """The stored queue, which entry (0-based) mpv is playing now (or None), and whether a shuffle can be undone."""
     entries: list[QueueEntry]
     playing_index: Optional[int]
+    shuffle_saved: bool = False
+
+
+@dataclass
+class QueueShuffleResult:
+    """What queue_shuffle() did.
+
+        entries      the queue in its new order
+        undone       True for an undo (--undo), False for a shuffle
+        mpv_action   "none" (no mpv running), "reordered" (mpv's playlist got the
+                     same order; the playing track kept playing), "out-of-step"
+                     (mpv's playlist was not the queue, so it was left alone) or
+                     "error" (mpv did not answer; its playlist was left alone)
+        added_since / removed_since   for an undo: tracks added or removed since the shuffle
+    """
+    entries: list[QueueEntry]
+    undone: bool
+    mpv_action: str
+    added_since: int = 0
+    removed_since: int = 0
 
 
 @dataclass
@@ -765,8 +786,9 @@ def queue_state(root: Path) -> QueueState:
 
     Called by: _queue_cmd_list(), the window's queue list (refreshed every few seconds).
     """
-    entries = PersistentQueue(root).entries()
-    return QueueState(entries, _playing_queue_index(entries, root))
+    queue = PersistentQueue(root)
+    entries = queue.entries()
+    return QueueState(entries, _playing_queue_index(entries, root), queue.shuffle_saved())
 
 
 def queue_remove(root: Path, number: int) -> QueueRemoveResult:
@@ -791,6 +813,76 @@ def queue_remove(root: Path, number: int) -> QueueRemoveResult:
         finally:
             session.close()
     return QueueRemoveResult(removed, len(queue.entries()), synced)
+
+
+def _target_video_id(target: str, root: Path) -> Optional[str]:
+    """The video ID of a playlist target: from a link, else the library's record of a file.
+
+    Called by: queue_shuffle().
+    """
+    try:
+        return extract_id(target)
+    except YTMusicWrapperError:
+        return LibraryIndex.shared(root).lookup_by_path(Path(target)) if target else None
+
+
+def _reorder_mpv(session: MpvSession, order: list[int]) -> None:
+    """Give mpv's playlist the new order: entry k of the new order is old entry order[k].
+
+    One playlist-move per entry that is not yet in place; the playing track
+    keeps playing. Works through the list front to back, so every move takes
+    an entry from behind position k to position k.
+    Called by: queue_shuffle().
+    """
+    now = list(range(len(order)))            # now[i]: the old position of the entry at i
+    for k, old in enumerate(order):
+        at = now.index(old)
+        if at != k:
+            session.move(at, k)
+            now.insert(k, now.pop(at))
+
+
+def queue_shuffle(root: Path, *, undo: bool = False,
+                  rng: Optional[random.Random] = None) -> QueueShuffleResult:
+    """Shuffle the queue (the playing track first), or put back the order from before (`undo`).
+
+    mpv's playlist gets the same new order, without interrupting the track
+    playing, when it holds exactly the queue (same tracks, same order).
+    Otherwise only the stored queue changes and mpv_action says why; Play
+    queue then loads the new order.
+    Called by: _queue_cmd_shuffle(), the window's "Shuffle" and "Undo shuffle".
+    """
+    queue = PersistentQueue(root)
+    entries = queue.entries()
+    expected = [e.video_id for e in entries]
+    session = MpvSession.reconnect()
+    mpv_action, in_step, playing = "none", False, None
+    if session is not None:
+        try:
+            targets = session.playlist_targets()
+            position = session.current_position()
+            in_step = [_target_video_id(t, root) for t in targets] == expected
+            mpv_action = "reordered" if in_step else "out-of-step"
+            if in_step and 0 <= position < len(entries):
+                playing = position
+        except YTMusicWrapperError:
+            mpv_action = "error"
+    try:
+        if undo:
+            new, order, added, removed = queue.undo_shuffle(expected)
+        else:
+            new, order = queue.shuffle(expected, playing, rng or random.Random())
+            added = removed = 0
+        if session is not None and in_step:
+            try:
+                _reorder_mpv(session, order)
+            except YTMusicWrapperError:
+                mpv_action = "error"
+    finally:
+        if session is not None:
+            session.close()
+    _trace("queue_shuffle", ("undo" if undo else "shuffle") + f": {len(new)} track(s); mpv {mpv_action}")
+    return QueueShuffleResult(new, undo, mpv_action, added, removed)
 
 
 def queue_clear(root: Path, clear_all: bool = False) -> QueueClearResult:
@@ -1016,6 +1108,8 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
                                                      (_queue_cmd_clear -> queue_clear)
         play     (also "sync") copy the stored queue into mpv and start it
                                                      (_queue_cmd_play -> start_queue_with_login)
+        shuffle  random order, the playing track first; --undo puts back
+                 the order from before                (_queue_cmd_shuffle -> queue_shuffle)
     The functions after the arrow do the work and return data; the
     _queue_cmd_* functions print it. The window calls the same workers.
     Each _queue_cmd_* takes (args, root, use_json) and returns the exit code.
@@ -1205,6 +1299,39 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
     return 0
 
 
+def _queue_cmd_shuffle(args: argparse.Namespace, root: Path, use_json: bool) -> int:
+    """`queue shuffle [--undo]`: shuffle the queue, or put back the order from before.
+
+    Called by: _cmd_queue().
+    """
+    undo = bool(getattr(args, "undo", False))
+    result = queue_shuffle(root, undo=undo)
+    if use_json:
+        _print_json({"undone": result.undone, "total": len(result.entries), "mpv": result.mpv_action,
+                     "added_since": result.added_since, "removed_since": result.removed_since,
+                     "entries": [asdict(e) for e in result.entries]})
+        return 0
+    if undo:
+        print(f"Put the queue back in its order from before the shuffle ({len(result.entries)} track(s)).")
+        if result.added_since:
+            print(f"  {result.added_since} track(s) added since the shuffle stay at the end.")
+        if result.removed_since:
+            print(f"  {result.removed_since} track(s) removed since the shuffle stay removed.")
+    else:
+        print(f"Shuffled {len(result.entries)} track(s)"
+              + (" (the track playing now is first)." if result.mpv_action == "reordered" else ".")
+              + f" Undo with: {PROG} queue shuffle --undo")
+    if result.mpv_action == "reordered":
+        print("  (mpv's playlist has the new order too; the current track keeps playing)")
+    elif result.mpv_action == "out-of-step":
+        print(f"  Note: mpv's playlist is not the queue, so it was left alone; `{PROG} queue play` "
+              "plays the new order.", file=sys.stderr)
+    elif result.mpv_action == "error":
+        print(f"  Warning: mpv did not answer, so its playlist was left alone; `{PROG} queue play` "
+              "plays the new order.", file=sys.stderr)
+    return 0
+
+
 def _print_play_result(started: QueueStartResult, block: bool) -> None:
     """Say whether `queue play` got mpv playing, and what to do if not.
 
@@ -1232,4 +1359,5 @@ _QUEUE_COMMANDS: dict[str, Callable[[argparse.Namespace, Path, bool], int]] = {
     "clear": _queue_cmd_clear,
     "play": _queue_cmd_play,
     "sync": _queue_cmd_play,
+    "shuffle": _queue_cmd_shuffle,
 }

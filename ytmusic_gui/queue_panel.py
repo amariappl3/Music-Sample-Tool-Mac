@@ -3,7 +3,7 @@
     Queue: 12 track(s)
     > 1. Artist - Title  [local]        (">" marks the track playing now)
       2. ...
-    [Play queue] [Remove] [Clear] [Clear all]
+    [Play queue] [Remove] [Clear] [Clear all] [Shuffle] [Undo shuffle]
     More options ▸   (the command line's options for queue add and queue play)
         Add: [ link, ID or song search ] [Song v] result [1] [Add]   (queue add)
              album gaps and playlist tracks: as set in the search panel's options
@@ -37,7 +37,7 @@ _EMPTY_HINT = ("The queue is empty.\nAdd songs, albums or playlists from the sea
 
 
 class QueuePanel(QWidget):
-    """The stored queue: Play queue, Remove, Clear, Clear all; queue add by link or search.
+    """The stored queue: Play queue, Remove, Clear, Clear all, Shuffle, Undo shuffle; queue add.
 
     Signal:
         add_requested(target, kind, index)   "Add" in the options was pressed: MainWindow
@@ -59,6 +59,7 @@ class QueuePanel(QWidget):
         # What the list shows now (entries and the playing one): a refresh that
         # finds the same skips redrawing (show_state).
         self._shown: Optional[tuple] = None
+        self._shuffle_saved = False           # a shuffle can be undone (from queue_state)
 
         self.heading = plain_label("Queue", stretch=True)
         self.entries = HintList(_EMPTY_HINT)
@@ -71,6 +72,12 @@ class QueuePanel(QWidget):
         self.clear_button.setToolTip("Remove every track except the one playing now")
         self.clear_all_button = QPushButton("Clear all")
         self.clear_all_button.setToolTip("Remove every track, and stop the player")
+        self.shuffle_button = QPushButton("Shuffle")
+        self.shuffle_button.setToolTip("Put the queue in a random order; the track playing now "
+                                       "goes first and keeps playing (queue shuffle)")
+        self.undo_shuffle_button = QPushButton("Undo shuffle")
+        self.undo_shuffle_button.setToolTip("Put back the order from before the shuffle; tracks "
+                                            "added since stay at the end (queue shuffle --undo)")
 
         self.options = OptionsSection()
         self.add_target = text_box("A link, an ID, or (for a song) what to search for")
@@ -94,7 +101,8 @@ class QueuePanel(QWidget):
             self.options.add_row(label, row_widget)
 
         buttons = QHBoxLayout()
-        for button in (self.play_button, self.remove_button, self.clear_button, self.clear_all_button):
+        for button in (self.play_button, self.remove_button, self.clear_button, self.clear_all_button,
+                       self.shuffle_button, self.undo_shuffle_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
         layout = QVBoxLayout(self)
@@ -107,6 +115,8 @@ class QueuePanel(QWidget):
         self.remove_button.clicked.connect(self.remove_selected)
         self.clear_button.clicked.connect(lambda: self.clear(False))
         self.clear_all_button.clicked.connect(lambda: self.clear(True))
+        self.shuffle_button.clicked.connect(lambda: self.shuffle(False))
+        self.undo_shuffle_button.clicked.connect(lambda: self.shuffle(True))
         self.entries.itemDoubleClicked.connect(lambda _item: self.play_queue())
         self.add_button.clicked.connect(self._add_typed)
         self.add_target.returnPressed.connect(self._add_typed)
@@ -136,6 +146,8 @@ class QueuePanel(QWidget):
         self.remove_button.setEnabled(ready and self.entries.currentRow() >= 0)
         self.clear_button.setEnabled(ready and has)
         self.clear_all_button.setEnabled(ready)
+        self.shuffle_button.setEnabled(ready and len(self._entries) >= 2)
+        self.undo_shuffle_button.setEnabled(ready and self._shuffle_saved)
         self.add_button.setEnabled(ready)
 
     # ---- showing the queue ----------------------------------------------
@@ -169,10 +181,12 @@ class QueuePanel(QWidget):
         it scrolled you back to the top every time). When it did change, the
         scroll position is kept (14.2.1).
         """
-        shown = (tuple((e.video_id, e.label(), e.source) for e in state.entries), state.playing_index)
+        shown = (tuple((e.video_id, e.label(), e.source) for e in state.entries), state.playing_index,
+                 state.shuffle_saved)
         if shown == self._shown:
             return
         self._shown = shown
+        self._shuffle_saved = state.shuffle_saved
         selected = self._selected_entry()
         scroll = self.entries.verticalScrollBar().value()
         self._entries = state.entries
@@ -267,6 +281,40 @@ class QueuePanel(QWidget):
             self._report(f"Removed {result.removed.label()}. Queue now has {result.total}.", False)
 
         self._run(work, done, "Remove")
+
+    def shuffle(self, undo: bool) -> None:
+        """Shuffle the queue (the playing track first), or put back the order from before (`undo`).
+
+        No question first: the order from before the first shuffle is kept,
+        so Undo shuffle can always put it back.
+        """
+        root = self._root
+        if root is None:
+            return
+
+        def done(result: object) -> None:
+            if not isinstance(result, services.QueueShuffleResult):   # a real check (python -O drops asserts)
+                raise TypeError(f"expected a QueueShuffleResult, got {type(result).__name__}")
+            if result.undone:
+                notes = []
+                if result.added_since:
+                    notes.append(f"{result.added_since} added since stay at the end")
+                if result.removed_since:
+                    notes.append(f"{result.removed_since} removed since stay removed")
+                self._report("Put the queue back in its order from before the shuffle"
+                             + (f" ({'; '.join(notes)})." if notes else "."), False)
+            else:
+                self._report(f"Shuffled {len(result.entries)} track(s). Undo shuffle puts the order back.",
+                             False)
+            if result.mpv_action == "out-of-step":
+                self._report("The player's playlist is not the queue, so it was left alone; "
+                             "Play queue plays the new order.", False)
+            elif result.mpv_action == "error":
+                self._report("The player did not answer, so its playlist was left alone; "
+                             "Play queue plays the new order.", True)
+
+        self._run(lambda: services.queue_shuffle(root, undo=undo), done,
+                  "Undo shuffle" if undo else "Shuffle")
 
     def clear(self, clear_all: bool) -> None:
         """Clear the queue (keeping the playing track), or everything with `clear_all`; asks first."""

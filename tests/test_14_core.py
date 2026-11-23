@@ -109,6 +109,23 @@ class FakeSession:
         self.state["cookies_seen"] = os.environ.get("MPV_YTDL_COOKIES")
     def stderr_tail(self): return ""
     def debug_state(self): return ""
+    def playlist_targets(self): return list(self.state["list"])
+    def move(self, index_from, index_to):
+        """mpv's playlist-move: the entry takes the place of entry index_to; the playing one stays playing."""
+        if self.state.get("move_fails"):
+            raise YTMusicWrapperError("mpv did not answer")
+        items = self.state["list"]
+        playing = items[self.state["pos"]] if 0 <= self.state["pos"] < len(items) else None
+        playing_slot = self.state["pos"]
+        item = items.pop(index_from)
+        items.insert(index_to if index_from > index_to else index_to - 1, item)
+        if playing is not None:            # follow the playing entry by its slot (IDs may repeat)
+            if playing_slot == index_from:
+                self.state["pos"] = index_to if index_from > index_to else index_to - 1
+            elif index_from > index_to and index_to <= playing_slot < index_from:
+                self.state["pos"] = playing_slot + 1
+            elif index_from < index_to and index_from < playing_slot < index_to:
+                self.state["pos"] = playing_slot - 1
 
 
 def simulate_mpv(running: bool, **extra) -> None:
@@ -626,6 +643,123 @@ for folder in ("ytmusic_cli", "ytmusic_gui"):
                 sha.append(f"{folder}/{path.name}:{node.lineno}")
 check("no assert in the program's code (python -O would drop the check)", not asserts, ", ".join(asserts))
 check("every SHA-1/MD5 says usedforsecurity=False (they only fill a protocol field)", not sha, ", ".join(sha))
+
+print("16. queue shuffle and its undo (packaged 14.2.2)")
+import argparse  # noqa: E402
+import json  # noqa: E402
+import random  # noqa: E402
+
+from ytmusic_cli import cli  # noqa: E402
+from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
+from ytmusic_cli.storage import PersistentQueue  # noqa: E402
+
+def track(letter: str) -> QueueEntry:
+    """A queue entry whose video ID is the letter eleven times."""
+    vid = letter * 11
+    return QueueEntry(video_id=vid, title=f"Song {letter}", artist="A", album="B",
+                      target=f"https://music.youtube.com/watch?v={vid}", source="remote")
+
+shuffle_root = Path(tempfile.mkdtemp(prefix="shuffle-"))
+queue6 = [track(c) for c in "ABCDEF"]
+ids = lambda entries: "".join(e.video_id[0] for e in entries)   # noqa: E731
+PersistentQueue(shuffle_root).replace_all(queue6)
+simulate_mpv(False)
+first = commands_queue.queue_shuffle(shuffle_root, rng=random.Random(7))
+stored = PersistentQueue(shuffle_root).entries()
+check("no mpv: the queue gets a new order of the same tracks, and mpv is not involved",
+      sorted(ids(stored)) == list("ABCDEF") and ids(stored) != "ABCDEF" and ids(first.entries) == ids(stored)
+      and first.mpv_action == "none", ids(stored))
+check("... and the shuffle can be undone (queue_state says so)",
+      commands_queue.queue_state(shuffle_root).shuffle_saved is True)
+commands_queue.queue_shuffle(shuffle_root, rng=random.Random(8))
+undone = commands_queue.queue_shuffle(shuffle_root, undo=True)
+check("undo after two shuffles puts back YOUR order (from before the first shuffle)",
+      ids(PersistentQueue(shuffle_root).entries()) == "ABCDEF" and undone.undone
+      and commands_queue.queue_state(shuffle_root).shuffle_saved is False)
+try:
+    commands_queue.queue_shuffle(shuffle_root, undo=True)
+    check("undo with nothing to undo is refused", False)
+except YTMusicWrapperError as exc:
+    check("undo with nothing to undo is refused, with a clear message", "Nothing to undo" in str(exc))
+
+commands_queue.queue_shuffle(shuffle_root, rng=random.Random(3))
+q = PersistentQueue(shuffle_root)
+q.add([track("G")])
+q.remove(next(i for i, e in enumerate(q.entries(), 1) if e.video_id[0] == "C"))
+undone = commands_queue.queue_shuffle(shuffle_root, undo=True)
+check("undo keeps a track added since at the end and a removed one removed (and says so)",
+      ids(PersistentQueue(shuffle_root).entries()) == "ABDEFG"
+      and (undone.added_since, undone.removed_since) == (1, 1), ids(PersistentQueue(shuffle_root).entries()))
+
+PersistentQueue(shuffle_root).replace_all(queue6)
+simulate_mpv(True, pos=3, list=[e.target for e in queue6])
+playing_target = queue6[3].target
+done = commands_queue.queue_shuffle(shuffle_root, rng=random.Random(11))
+check("with mpv holding the queue: the playing track goes first and mpv gets the same order",
+      done.mpv_action == "reordered" and ids(done.entries)[0] == "D"
+      and FakeSession.state["list"] == [e.target for e in done.entries], ids(done.entries))
+check("... while the same track keeps playing (mpv's position follows it)",
+      FakeSession.state["list"][FakeSession.state["pos"]] == playing_target)
+commands_queue.queue_shuffle(shuffle_root, undo=True)
+check("undo gives mpv the old order back too, and the track still plays",
+      FakeSession.state["list"] == [e.target for e in queue6]
+      and FakeSession.state["list"][FakeSession.state["pos"]] == playing_target)
+
+simulate_mpv(True, pos=0, list=["https://music.youtube.com/watch?v=" + "Z" * 11])
+done = commands_queue.queue_shuffle(shuffle_root, rng=random.Random(5))
+check("mpv playing something else: only the queue changes; mpv is left alone and that is said",
+      done.mpv_action == "out-of-step" and FakeSession.state["list"] == ["https://music.youtube.com/watch?v=" + "Z" * 11])
+commands_queue.queue_shuffle(shuffle_root, undo=True)
+
+simulate_mpv(True, pos=0, list=[e.target for e in queue6], move_fails=True)
+done = commands_queue.queue_shuffle(shuffle_root, rng=random.Random(5))
+check("mpv not answering a move: reported as 'error' (the queue itself is shuffled)",
+      done.mpv_action == "error" and ids(PersistentQueue(shuffle_root).entries()) == ids(done.entries))
+commands_queue.queue_shuffle(shuffle_root, undo=True)
+
+simulate_mpv(False)
+try:
+    PersistentQueue(shuffle_root).shuffle(list("stale"), None, random.Random(1))
+    check("a queue changed in the meantime is not shuffled", False)
+except YTMusicWrapperError as exc:
+    check("a queue changed in the meantime is not shuffled", "changed in the meantime" in str(exc))
+PersistentQueue(shuffle_root).replace_all([track("A")])
+try:
+    commands_queue.queue_shuffle(shuffle_root)
+    check("one track: nothing to shuffle, said clearly", False)
+except YTMusicWrapperError as exc:
+    check("one track: nothing to shuffle, said clearly", "fewer than 2" in str(exc))
+
+dupes = [track("A"), track("B"), track("A"), track("C")]
+PersistentQueue(shuffle_root).replace_all(dupes)
+commands_queue.queue_shuffle(shuffle_root, rng=random.Random(2))
+commands_queue.queue_shuffle(shuffle_root, undo=True)
+check("a track that is in the queue twice comes back in both places",
+      ids(PersistentQueue(shuffle_root).entries()) == "ABAC")
+
+commands_queue.queue_shuffle(shuffle_root, rng=random.Random(2))
+raw = json.loads((shuffle_root / ".yt-queue.json").read_text())
+raw["before_shuffle"].append({"video_id": "../../etc/passwd", "target": "/etc/passwd"})
+raw["before_shuffle"].append("not an entry")
+(shuffle_root / ".yt-queue.json").write_text(json.dumps(raw))
+commands_queue.queue_shuffle(shuffle_root, undo=True)
+check("the saved order is read as carefully as the queue (bad entries are dropped)",
+      ids(PersistentQueue(shuffle_root).entries()) == "ABAC")
+
+args = argparse.Namespace(undo=False)
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    code = commands_queue._queue_cmd_shuffle(args, shuffle_root, False)
+check("`queue shuffle` prints what it did and how to undo it",
+      code == 0 and "Shuffled 4 track(s)" in out.getvalue() and "queue shuffle --undo" in out.getvalue(),
+      out.getvalue())
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    commands_queue._queue_cmd_shuffle(argparse.Namespace(undo=True), shuffle_root, True)
+answer = json.loads(out.getvalue())
+check("`queue shuffle --undo --json` answers in JSON", answer["undone"] is True and answer["total"] == 4)
+parsed = cli._build_parser().parse_args(["queue", "shuffle", "--undo"])
+check("the command line knows `queue shuffle --undo`", parsed.queue_cmd == "shuffle" and parsed.undo is True)
 
 print("10. no terminal reads outside ui.py")
 offenders = []

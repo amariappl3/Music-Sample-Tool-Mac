@@ -448,6 +448,19 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_library_opts(qc)
     _add_output_opts(qc)
 
+    qsh = qsub.add_parser(
+        "shuffle",
+        help="Shuffle the queue (the track playing first); --undo puts back the order",
+        description="Put the queue in a random order. The track playing now becomes entry 1 "
+                    "and keeps playing; mpv's playlist gets the same order when it holds the "
+                    "queue. The order from before the first shuffle is kept: --undo puts it "
+                    "back (tracks added since stay at the end).",
+    )
+    qsh.add_argument("--undo", action="store_true",
+                     help="Put back the order from before the shuffle")
+    _add_library_opts(qsh)
+    _add_output_opts(qsh)
+
     qp = qsub.add_parser("play", help="Sync the queue to a running mpv session")
     _add_queue_play_opts(qp)
     qs = qsub.add_parser("sync", help="Alias for `queue play` (same options)")

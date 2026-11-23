@@ -529,6 +529,25 @@ class MpvSession:
         """
         self._send(["playlist-remove", index0])
 
+    def playlist_targets(self) -> list[str]:
+        """Every playlist entry's link or file, in mpv's order (one question to mpv).
+
+        An entry mpv describes oddly becomes "" (it then matches no queue entry).
+        Called by: queue_shuffle().
+        """
+        items = self._get("playlist")
+        if not isinstance(items, list):
+            return []
+        return [str(item.get("filename") or "") if isinstance(item, dict) else "" for item in items]
+
+    def move(self, index_from: int, index_to: int) -> None:
+        """Move playlist entry `index_from` so it takes the place of entry `index_to` (0-based).
+
+        mpv's playlist-move: the track playing keeps playing wherever it goes.
+        Called by: _reorder_mpv().
+        """
+        self._send(["playlist-move", index_from, index_to])
+
     def pause_on(self) -> None:
         """Pause playback.
 

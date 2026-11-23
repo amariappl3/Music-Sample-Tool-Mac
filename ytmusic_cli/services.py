@@ -13,7 +13,8 @@ window never has to know which module holds what.
                   player_pause(mode), player_seek(seconds) (14.2.0),
                   player_quit(), PlayerStatus
     the queue     queue_add(...), queue_state(root), queue_remove(root, n),
-                  queue_clear(root, all), start_queue(root, start), and their
+                  queue_clear(root, all), queue_shuffle(root, undo=...),
+                  start_queue(root, start), and their
                   result classes
     logins        anonymous first: play_result and start_queue open a login
                   only for a new mpv that streams, and offer your saved
@@ -62,8 +63,8 @@ from .commands_player import (
     player_quit, player_seek, player_skip, player_status,
 )
 from .commands_queue import (
-    QueueAddResult, QueueClearResult, QueueRemoveResult, QueueStartResult, QueueState,
-    queue_add, queue_clear, queue_remove, queue_state, start_queue_with_login,
+    QueueAddResult, QueueClearResult, QueueRemoveResult, QueueShuffleResult, QueueStartResult, QueueState,
+    queue_add, queue_clear, queue_remove, queue_shuffle, queue_state, start_queue_with_login,
 )
 from .cookie_files import (
     _contexts_for, _cookie_folder, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
@@ -93,7 +94,8 @@ __all__ = [
     "PlayerStatus", "player_status", "player_skip", "player_back", "player_pause", "player_seek",
     "player_quit", "in_library",
     "QueueAddResult", "QueueState", "QueueRemoveResult", "QueueClearResult", "QueueStartResult",
-    "queue_add", "queue_state", "queue_remove", "queue_clear", "start_queue",
+    "QueueShuffleResult",
+    "queue_add", "queue_state", "queue_remove", "queue_clear", "queue_shuffle", "start_queue",
     "DownloadQuestion", "DownloadStatus", "start_download", "download_status",
     "answer_download_question", "stop_downloader",
     "last_search", "LOOKUPS", "lookup", "suggest", "charts", "help_topics", "help_text",

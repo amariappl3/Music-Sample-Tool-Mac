@@ -145,7 +145,11 @@ services.play_result = lambda client, result, **kw: (CALLS.append(("play", resul
 services.queue_add = lambda client, root, target, kind, index=1, limit=100, **kw: (
     CALLS.append(("add", target, kind)), OPTS.update(add=dict(index=index, limit=limit, **kw)),
     services.QueueAddResult([QUEUE[0]], 3, 0))[2]
-services.queue_state = lambda root: services.QueueState(list(STATE["queue"]), STATE["playing"])
+services.queue_state = lambda root: services.QueueState(list(STATE["queue"]), STATE["playing"],
+                                                       STATE.get("shuffle_saved", False))
+services.queue_shuffle = lambda root, undo=False: (
+    CALLS.append(("shuffle", undo)),
+    services.QueueShuffleResult(list(STATE["queue"]), undo, "reordered", 1 if undo else 0, 0))[1]
 services.queue_remove = lambda root, n: (CALLS.append(("remove", n)),
                                          services.QueueRemoveResult(STATE["queue"][n - 1], 1, False))[1]
 services.queue_clear = lambda root, everything: (CALLS.append(("clear", everything)),
@@ -297,6 +301,23 @@ check("Clear asks first; No changes nothing", ("clear", False) not in CALLS)
 answer_next_dialog(click_yes)
 win.queue.clear_all_button.click()
 check("Clear all after Yes clears everything", wait_until(lambda: ("clear", True) in CALLS))
+STATE["shuffle_saved"] = False
+win.queue.refresh()
+wait_until(lambda: False, 0.3)
+check("Undo shuffle is off while there is no shuffle to undo; Shuffle is on",
+      not win.queue.undo_shuffle_button.isEnabled() and win.queue.shuffle_button.isEnabled())
+win.queue.shuffle_button.click()
+check("Shuffle shuffles (no question first) and says how to undo",
+      wait_until(lambda: ("shuffle", False) in CALLS)
+      and wait_until(lambda: "Undo shuffle puts the order back" in win.log.toPlainText()))
+STATE["shuffle_saved"] = True
+win.queue.refresh()
+check("... then Undo shuffle is on", wait_until(lambda: win.queue.undo_shuffle_button.isEnabled()))
+win.queue.undo_shuffle_button.click()
+check("Undo shuffle puts the order back and says what was added since",
+      wait_until(lambda: ("shuffle", True) in CALLS)
+      and wait_until(lambda: "1 added since stay at the end" in win.log.toPlainText()))
+STATE["shuffle_saved"] = False
 
 print("6. questions from background threads")
 answers: dict = {}

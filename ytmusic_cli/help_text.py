@@ -109,6 +109,11 @@ QUEUE SEMANTICS
     queue add          appends to the queue; if mpv is playing, the
                        new tracks are also appended to its playlist.
     queue remove N     removes entry N (and from mpv when in sync).
+    queue shuffle      random order; the track playing now becomes entry
+                       1 and keeps playing (mpv gets the same order).
+    queue shuffle --undo
+                       puts back your order from before the first
+                       shuffle; tracks added since stay at the end.
 
     The queue persists across invocations.
     `skip` and `pause` are NOT queue commands: run `{prog} skip`,
@@ -265,7 +270,7 @@ QUEUE
                             [--limit N] [--use-last | --refresh | --from-cache]
                             [--album-fill ask|playlist|loose|search|versions|none]
     {prog} queue list|show [--watch]
-    {prog} queue remove N | clear [--all]
+    {prog} queue remove N | clear [--all] | shuffle [--undo]
     {prog} queue play|sync [--start N] [--no-clear] [--video]
                            [--no-keep-alive]
                            [--cookies SOURCE]
@@ -616,6 +621,10 @@ queue - persistent editable queue backed by mpv's playlist
     {prog} queue clear              no prompt; keeps the current track, in
                                     the stored queue AND in mpv's playlist
     {prog} queue clear --all        no prompt; removes everything and stops mpv
+    {prog} queue shuffle            random order; the playing track first and
+                                    still playing; mpv gets the same order
+    {prog} queue shuffle --undo     back to your order from before shuffling
+                                    (tracks added since stay at the end)
     {prog} queue play [--start N]   refreshes the mpv session; syncs playlist
     {prog} queue sync               alias for queue play (same options)
 

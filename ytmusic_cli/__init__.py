@@ -142,6 +142,9 @@ WHERE EACH COMMAND IS HANDLED
     queue remove         _cmd_queue()       _queue_cmd_remove() -> PersistentQueue.remove()
     queue clear          _cmd_queue()       _queue_cmd_clear() -> PersistentQueue.clear()
                                             / replace_all(); _print_clear_result()
+    queue shuffle        _cmd_queue()       _queue_cmd_shuffle() -> queue_shuffle():
+                                            PersistentQueue.shuffle() / undo_shuffle(),
+                                            _reorder_mpv() -> MpvSession.move()
     queue play | sync    _cmd_queue()       _queue_cmd_play() -> start_queue_with_login():
                                             _refresh_targets(),
                                             MpvSession.replace_playlist(),
@@ -243,6 +246,7 @@ WHERE EACH OPTION IS USED
     --start N  --no-clear      _add_queue_play_opts      _queue_cmd_play() -> queue_start()
     --watch                    queue list                _watch_queue()
     --all                      queue clear               _queue_cmd_clear() -> queue_clear()
+    --undo                     queue shuffle             queue_shuffle(undo=True)
     --format                   download                  _build_tasks() -> _download_track()
     --parallel                 download                  download_tracks() (--wait only)
     --skip-existing (default)  download                  _settle_existing_track()
@@ -525,6 +529,13 @@ BEHAVIOR NOTES
                        new entries are also appended to its playlist.
     queue remove       Removes entry N; also from a running mpv when its
                        playlist mirrors the queue.
+    queue shuffle      Puts the queue in a random order. The track
+                       playing becomes entry 1 and keeps playing; mpv's
+                       playlist gets the same order (playlist-move) when
+                       it mirrors the queue, else only the queue changes.
+                       --undo puts back the order from before the FIRST
+                       shuffle (kept in the queue file as before_shuffle);
+                       tracks added since stay at the end.
 
     The queue survives `skip --quit`, mpv crashes, and reboots.
 
