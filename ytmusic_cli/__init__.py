@@ -1,15 +1,15 @@
 """
-14.3.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.3.2 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.3.1.py <command> ...      (same commands as 12.2.1)
-    python 14.3.1.py gui                (the window; needs PySide6)
-    14.3.1.py is only the starting point; all code is in this folder,
+    python 14.3.2.py <command> ...      (same commands as 12.2.1)
+    python 14.3.2.py gui                (the window; needs PySide6)
+    14.3.2.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.3.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.3.2)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -370,7 +370,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.3.1.py queue play
+        YTMUSIC_TRACE=1 python 14.3.2.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -678,6 +678,39 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.3.2 (over 14.3.1) — download quality; notes on songs, albums, playlists and artists
+    - NEW  Download quality (--quality Q, for one download; --default-quality Q
+           saves it for the format in use). mp3: 128k, 192k, 256k, 320k; flac
+           and wav: 16bit or 24bit; every format: auto (what downloads did
+           before). Each format keeps its own saved quality (cookies.json,
+           "download_quality"). Checked everywhere: the parser, the command,
+           services, the background downloader (_task_from_dict) and just
+           before yt-dlp runs; checked in real files by tests/test_14_youtube.py.
+           m4a and opus have only auto: yt-dlp copies a stream that is already
+           AAC or Opus and would ignore a bitrate, silently.
+    - NEW  The window's Downloads page has a Quality box beside Format; Make
+           default saves the format and/or the quality picked.
+    - CHG  Downloads are sent to the background downloader as "add2" (with the
+           quality). A downloader started by 14.3.1 or older answers "unknown
+           request", and the tool says to stop it (download --stop) and try
+           again, instead of downloading at the wrong quality.
+    - NEW  Notes: your own plain-text note on a song, album, playlist or
+           artist, named by its link or ID (notes.py; notes.json in the
+           settings folder, 0600, written atomically under a lock, size
+           limits; a damaged or linked file is never overwritten). The
+           window's sidebar has a Notes box: one click on a row (a result, a
+           list's track, a queue entry) shows its note, typing saves it; it
+           can also be on the whole list shown. A note saved elsewhere since it
+           was shown is never replaced (NoteChanged). In a terminal: `note
+           TARGET [TEXT ...]`, `note TARGET --clear`, `note --list`. Reading
+           and saving need no connection; only an album link in its playlist
+           form (OLAK5uy_...) asks YouTube Music for the album's own ID.
+    - CHG  services._link_kind is now notes.link_kind (one classifier for Open
+           and notes).
+    - CHG  14.3.1.py is now 14.3.2.py; tests/stress_14_3_1.py and
+           tests/test_14_3_1.py are now tests/stress_14_3_2.py and
+           tests/test_14_3_2.py.
 
 CHANGES IN 14.3.1 (over 14.3.0) — links in the search box; Browse as lists; the download format
     - NEW  The window's search box takes a YouTube or YouTube Music link (or
@@ -1535,4 +1568,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.3.1"
+__version__ = "14.3.2"

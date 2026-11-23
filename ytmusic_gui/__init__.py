@@ -1,7 +1,7 @@
 """ytmusic_gui: the window for the YouTube Music CLI (PySide6 / Qt).
 
 HOW TO RUN
-    python 14.3.1.py gui            (needs PySide6-Essentials; see requirements.in)
+    python 14.3.2.py gui            (needs PySide6-Essentials; see requirements.in)
 
 THE WINDOW (14.2.0)
     A sidebar of five pages, the message log under them, the player bar at
@@ -91,7 +91,7 @@ SAFETY
       in a dialog, and the opened copy is deleted as soon as mpv has its
       own (commands_player.play_target, commands_queue.start_queue_with_login).
     - The window's code is checked at start like the rest of the program
-      (14.3.1.py, _check_package), and PySide6 like every library.
+      (14.3.2.py, _check_package), and PySide6 like every library.
     - It refuses to run as root or through sudo, and only one window opens
       at a time: a lock (window.lock, 0600, no symlinks) in your private
       runtime folder that ends with the process (launch.py).
