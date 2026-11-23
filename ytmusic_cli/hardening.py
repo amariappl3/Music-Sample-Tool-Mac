@@ -442,7 +442,7 @@ def _env_flag(name: str) -> bool:
     Empty, 0, false, no and off count as off; anything else is on.
 
     Called by: _isolation_settings(), _trace(), _downloader_main(),
-    _download_one(), _download_track().
+    _download_one(), _download_to_staging().
     """
     return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no", "off")
 

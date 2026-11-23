@@ -90,7 +90,7 @@ class YouTubeMusic:
             use_tracker    False for --no-tracker
             library_root   the --outdir value
 
-        Called by: main(), _cmd_queue(), _cmd_download(), _album_report() (the
+        Called by: main(), _queue_cmd_add(), _cmd_download(), _album_report() (the
         signed-in lookup), services.make_client().
         """
         if not isinstance(language, str) or not language.strip():

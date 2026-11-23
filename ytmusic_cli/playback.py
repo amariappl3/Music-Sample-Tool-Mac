@@ -231,7 +231,7 @@ class MpvSession:
         Kept-alive mode runs inside _mpv_start_lock(), so two copies of the
         tool never both start a kept-alive mpv: the second one waits, then
         reconnects to the first one's. Foreground mode needs no lock.
-        Called by: MpvSession.refresh(), _cmd_queue(), play_with_mpv().
+        Called by: MpvSession.refresh(), queue_start(), play_with_mpv().
         """
         if foreground:
             return cls._open_persistent_now(audio_only, foreground=True)
@@ -357,7 +357,7 @@ class MpvSession:
         The whole check-then-start runs inside _mpv_start_lock(), so a copy
         of the tool that arrives while another is starting mpv waits and
         then gets "reused".
-        Called by: main() (play) and _cmd_queue() (queue play).
+        Called by: main() (play) and queue_start() (queue play).
         """
         with _mpv_start_lock():
             had_record = _read_last_socket_text() is not None
@@ -380,7 +380,7 @@ class MpvSession:
     def close(self) -> None:
         """Close our connection. mpv itself keeps running.
 
-        Called by: 6 functions, e.g. main(), _cmd_queue(), _cmd_skip(), _watch_queue().
+        Called by: 6 functions, e.g. main(), _queue_cmd_play(), _cmd_skip(), _watch_queue().
         """
         if self._sock is not None:
             with contextlib.suppress(OSError):
@@ -390,7 +390,7 @@ class MpvSession:
     def shutdown(self) -> None:
         """Quit mpv, close the connection and remove its private folder.
 
-        Called by: _cmd_queue(), MpvSession.refresh().
+        Called by: queue_start(), MpvSession.refresh().
         """
         sock_path = self._sock_path
         self.quit()
@@ -413,7 +413,7 @@ class MpvSession:
     def has_current_track(self) -> bool:
         """True if mpv has a track loaded (playing or paused).
 
-        Called by: _cmd_queue().
+        Called by: queue_clear().
         """
         try:
             idle = self._get("idle-active")
@@ -425,7 +425,7 @@ class MpvSession:
     def stop(self) -> None:
         """Stop playback and empty mpv's playlist; mpv stays open and idle.
 
-        Called by: _cmd_queue().
+        Called by: queue_clear().
         """
         self._send(["stop"])
 
@@ -478,7 +478,7 @@ class MpvSession:
     def current_path(self) -> Optional[str]:
         """The link or file mpv is playing now, or None.
 
-        Called by: _cmd_queue(), _playing_queue_index(),
+        Called by: queue_clear(), _playing_queue_index(),
         _verify_after_start().
         """
         value = self._get("path")
@@ -510,14 +510,14 @@ class MpvSession:
     def clear_playlist(self) -> None:
         """Remove every playlist entry except the one being played.
 
-        Called by: _cmd_queue().
+        Called by: queue_clear().
         """
         self._send(["playlist-clear"])
 
     def playlist_count(self) -> int:
         """How many entries mpv's playlist has.
 
-        Called by: MpvSession._entry_index(), _cmd_queue().
+        Called by: MpvSession._entry_index(), queue_remove().
         """
         count = self._get("playlist-count")
         return count if isinstance(count, int) else 0
@@ -525,7 +525,7 @@ class MpvSession:
     def remove_index(self, index0: int) -> None:
         """Remove playlist entry `index0` (0-based).
 
-        Called by: _cmd_queue().
+        Called by: queue_remove().
         """
         self._send(["playlist-remove", index0])
 
@@ -610,7 +610,7 @@ class MpvSession:
     def quit(self) -> None:
         """Ask mpv to exit. Errors are ignored (it may already be gone).
 
-        Called by: MpvSession.shutdown(), _cmd_queue(), _cmd_skip(),
+        Called by: MpvSession.shutdown(), queue_start(), _cmd_skip(),
         play_with_mpv().
         """
         try:
@@ -621,7 +621,7 @@ class MpvSession:
     def append(self, url_or_path: str) -> None:
         """Add one track to the end of the playlist; start it if mpv is idle.
 
-        Called by: _cmd_queue().
+        Called by: queue_add(), queue_start().
         """
         self._send(["loadfile", _mpv_safe_url(url_or_path), "append-play"])
 
@@ -635,7 +635,7 @@ class MpvSession:
         Used by `queue play` and foreground playback. NOT used by `play`,
         which must keep the existing playlist (see append_and_verify).
 
-        Called by: _cmd_queue(), play_with_mpv(), MpvSession.verify_or_retry_playing().
+        Called by: queue_start(), play_with_mpv(), MpvSession.verify_or_retry_playing().
         """
         if not targets:
             self._send(["stop"])
@@ -933,7 +933,7 @@ def _process_gone(pid: int) -> bool:
 def _wait_for_process_exit(pid: int, timeout: float = 2.0) -> bool:
     """Wait up to `timeout` seconds for process `pid` to exit. True if it did.
 
-    Called by: _cmd_queue(), play_with_mpv().
+    Called by: _end_private_mpv(), play_with_mpv().
     """
     deadline = time.monotonic() + timeout
     while True:
@@ -1011,7 +1011,7 @@ def play_with_mpv(url: str, audio_only: bool = True, *, report: bool = True) -> 
 def _block_until_idle(session: MpvSession, poll: float = 1.0) -> None:
     """Wait until mpv has nothing left to play (used by --no-keep-alive).
 
-    Called by: _cmd_queue(), play_with_mpv().
+    Called by: _queue_cmd_play(), play_with_mpv().
     """
     while True:
         time.sleep(poll)

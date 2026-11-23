@@ -352,7 +352,7 @@ def library_root_from_arg(value: Optional[str]) -> Path:
 def _normalize_category(value: str, fallback: str) -> str:
     """Folder-name form of an artist or album; `fallback` if it comes out empty.
 
-    Called by: _category_paths(), _download_track().
+    Called by: _category_paths(), _TrackNames.of().
     """
     cleaned = sanitize_fs_component(value or "", fallback="")
     return cleaned if cleaned else fallback
@@ -361,7 +361,7 @@ def _normalize_category(value: str, fallback: str) -> str:
 def _true_category(value: str, fallback: str) -> str:
     """Tag form of an artist or album (original punctuation kept).
 
-    Called by: _download_track(), DownloaderSession._apply_tag_answer().
+    Called by: _TrackNames.of(), DownloaderSession._apply_tag_answer().
     """
     cleaned = _clamp_text(value or "")
     return cleaned if cleaned else fallback
@@ -690,7 +690,8 @@ class LibraryIndex:
                album: str = "", title: str = "") -> None:
         """Add or update the entry for a downloaded track.
 
-        Called by: _download_track(), DownloaderSession._apply_tag_answer().
+        Called by: _settle_existing_track(), _move_into_library(),
+        _check_tags_with_acoustid(), DownloaderSession._apply_tag_answer().
         """
         if not _RAW_ID_RE.match(video_id):
             return

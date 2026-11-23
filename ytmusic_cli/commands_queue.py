@@ -59,7 +59,7 @@ from .ui import get_ui
 def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]:
     """Which queue entry (0-based) is mpv playing now? None if unknown.
 
-    Called by: _cmd_queue(), _watch_queue().
+    Called by: queue_state(), _watch_queue().
     """
     session = MpvSession.reconnect()
     if session is None:
@@ -90,7 +90,7 @@ def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]
 def _print_queue_list(entries: list[QueueEntry], playing_idx: Optional[int]) -> None:
     """Print the queue, marking the playing track with ">".
 
-    Called by: _cmd_queue(), _watch_queue().
+    Called by: _queue_cmd_list(), _watch_queue().
     """
     if not entries:
         print("Queue is empty.")
@@ -108,7 +108,7 @@ def _watch_queue(args: argparse.Namespace) -> int:
     mpv is asked to report changes to playlist-pos and playlist-count, so
     nothing is polled.
 
-    Called by: _cmd_queue().
+    Called by: _queue_cmd_list().
     """
     outdir = getattr(args, "outdir", _DEFAULT_LIBRARY)
     root = library_root_from_arg(outdir)
@@ -735,7 +735,7 @@ def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", ind
     kind is "song", "album" or "playlist"; index picks the search result;
     limit caps a playlist. An album with gaps may ask how to fill them
     (get_ui().choose) when the user interface can ask questions.
-    Called by: _cmd_queue(), the window's "Add to queue".
+    Called by: _queue_cmd_add(), the window's "Add to queue".
     """
     target = _clamp_text(target or "", _MAX_INPUT).strip()
     if not target and not use_last and not from_cache:
@@ -763,7 +763,7 @@ def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", ind
 def queue_state(root: Path) -> QueueState:
     """The stored queue and the entry mpv plays now (None if none).
 
-    Called by: _cmd_queue(), the window's queue list (refreshed every few seconds).
+    Called by: _queue_cmd_list(), the window's queue list (refreshed every few seconds).
     """
     entries = PersistentQueue(root).entries()
     return QueueState(entries, _playing_queue_index(entries, root))
@@ -774,7 +774,7 @@ def queue_remove(root: Path, number: int) -> QueueRemoveResult:
 
     mpv's entry is removed only when its playlist has the same length as the
     stored queue; otherwise position N could be another track.
-    Called by: _cmd_queue(), the window's "Remove".
+    Called by: _queue_cmd_remove(), the window's "Remove".
     """
     queue = PersistentQueue(root)
     before = len(queue.entries())
@@ -798,7 +798,7 @@ def queue_clear(root: Path, clear_all: bool = False) -> QueueClearResult:
 
     First mpv is dealt with (stopped, or emptied except its current track),
     then the stored queue is rewritten to match.
-    Called by: _cmd_queue(), the window's "Clear".
+    Called by: _queue_cmd_clear(), the window's "Clear".
     """
     queue = PersistentQueue(root)
     entries = queue.entries()
@@ -952,7 +952,7 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
        or a player that is already running, never asks for a password.
     2. If the queue then fails to start with a sign-in error, you may start
        it again with your saved login (_login_after_sign_in_error).
-    Called by: _cmd_queue() (queue play|sync), services.start_queue() (the window).
+    Called by: _queue_cmd_play() (queue play|sync), services.start_queue() (the window).
     """
     entries = PersistentQueue(root).entries()
     if not entries:
@@ -985,7 +985,7 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
 def _end_private_mpv(session: MpvSession) -> None:
     """Quit a private (--no-keep-alive) mpv, make sure its process is gone, remove its folder.
 
-    Called by: _cmd_queue(), start_queue_with_login().
+    Called by: _queue_cmd_play(), start_queue_with_login().
     """
     sock_path = session._sock_path
     try:

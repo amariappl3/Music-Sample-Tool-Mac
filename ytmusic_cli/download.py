@@ -311,7 +311,7 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     login for downloads if you have one (anonymous first, 14.0.0), else
     the Firefox login.
     `ask_cookies` says whether a question may be asked at all.
-    Called by: _download_track().
+    Called by: _download_to_staging().
     """
     try:
         outdir.mkdir(parents=True, exist_ok=True)
@@ -356,7 +356,7 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
 def _category_paths(library_root: Path, artist: str, album: str) -> Path:
     """The folder a track belongs in: <library>/<Artist>/<Album>.
 
-    Called by: _download_track().
+    Called by: _move_into_library().
     """
     return (library_root / _normalize_category(artist, FALLBACK_ARTIST)
             / _normalize_category(album, FALLBACK_ALBUM))
@@ -367,7 +367,7 @@ def _move_into_category(src: Path, dest_dir: Path, library_root: Path) -> Path:
 
     Adds " (2)", " (3)" ... instead of overwriting a different file.
 
-    Called by: _download_track().
+    Called by: _move_into_library().
     """
     resolved_dest = dest_dir.resolve(strict=False)
     resolved_root = library_root.resolve(strict=True)
@@ -395,7 +395,7 @@ def _move_into_category(src: Path, dest_dir: Path, library_root: Path) -> Path:
 def _same_text(a: Any, b: Any) -> bool:
     """Compare two texts ignoring case and surrounding spaces.
 
-    Called by: _download_track().
+    Called by: _tags_disagree().
     """
     return str(a or "").strip().casefold() == str(b or "").strip().casefold()
 
@@ -485,10 +485,42 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
     return tasks
 
 
+# What _download_track() and its steps return: (url, ok, message, question).
+_TrackResult = tuple[str, bool, str, Optional[Question]]
+
+
+@dataclass(frozen=True)
+class _TrackNames:
+    """A track's names, worked out once from its TrackTask.
+
+    folder_artist / folder_album: safe folder names (_normalize_category);
+    artist / album / title: the text written into the tags (_true_category);
+    track_number / track_total: as YouTube Music gave them.
+    """
+    folder_artist: str
+    folder_album: str
+    artist: str
+    album: str
+    title: str
+    track_number: Optional[int]
+    track_total: Optional[int]
+
+    @classmethod
+    def of(cls, task: TrackTask) -> "_TrackNames":
+        """The names of `task`. Called by: _download_track()."""
+        return cls(
+            folder_artist=_normalize_category(task.artist, FALLBACK_ARTIST),
+            folder_album=_normalize_category(task.album, FALLBACK_ALBUM),
+            artist=_true_category(task.artist, FALLBACK_ARTIST),
+            album=_true_category(task.album, FALLBACK_ALBUM),
+            title=_true_category(task.title, task.video_id),
+            track_number=task.track_number, track_total=task.track_total,
+        )
+
+
 def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
                     mode: str, answer: Optional[str] = None,
-                    show_progress: bool = False
-                    ) -> tuple[str, bool, str, Optional[Question]]:
+                    show_progress: bool = False) -> _TrackResult:
     """Download ONE track: already-downloaded check, download, move, verify.
 
     Returns (url, ok, message, question). `mode` says what happens at the
@@ -504,91 +536,141 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
     carry on: "replace", "retag" or "skip" (kind "exists"); "login" or
     "nologin" (kind "login"). A "tags" question is answered by
     DownloaderSession._apply_tag_answer(), not here.
+
+    The four steps are separate functions. Each returns the track's final
+    result when the track ends there (done, failed or a question parked),
+    or None (with what the next step needs) when the track goes on:
+        1. _settle_existing_track()   already in the library?
+        2. _download_to_staging()     yt-dlp into the staging folder
+        3. _move_into_library()       to <library>/<Artist>/<Album>/, recorded
+        4. _check_tags_with_acoustid()  only with an AcoustID key
     Called by: _download_track_safely(), which is how both download_tracks
     and the background downloader run it.
     """
-    vid, url = task.video_id, task.url
-    library_root = Path(task.library_root)
-    fs_artist = _normalize_category(task.artist, FALLBACK_ARTIST)
-    fs_album = _normalize_category(task.album, FALLBACK_ALBUM)
-    true_artist = _true_category(task.artist, FALLBACK_ARTIST)
-    true_album = _true_category(task.album, FALLBACK_ALBUM)
-    true_title = _true_category(task.title, vid)
-    track_number, tt = task.track_number, task.track_total
-
+    names = _TrackNames.of(task)
     if show_progress:
-        safe_title = _clamp_text(true_title) or vid
+        safe_title = _clamp_text(names.title) or task.video_id
         print(f"  [{task.number}/{task.total}] {safe_title}", file=sys.stderr, flush=True)
 
     if answer == "nologin":
-        return url, False, "not downloaded: you chose not to use a login", None
+        return task.url, False, "not downloaded: you chose not to use a login", None
 
-    # Step 1: is this track already in the library?
-    existing = lib.lookup(vid)
-    replace_path: Optional[Path] = None
-    if existing is not None:
-        if task.skip_existing:
-            if answer in ("replace", "retag", "skip"):
-                action = answer
-            elif mode == "park":
-                _trace("_download_track",
-                       f"track {task.number} of {task.total}: already in the library, question parked")
-                return url, True, "waiting for your answer", Question("exists", {"path": str(existing)})
-            elif mode == "yes":
-                action = "skip"
-            else:
-                action = _prompt_redownload_action(existing)
-            _trace("_download_track",
-                   f"track {task.number} of {task.total}: already in the library, {action}")
-            if action == "skip":
-                return url, True, f"skipped (kept {existing})", None
-            if action == "retag":
-                ok, msg = _retag_existing(
-                    existing, true_artist, true_album, true_title, track_number, tt,
-                )
-                if not ok:
-                    return url, False, msg, None
-                lib.record(vid, existing, artist=true_artist,
-                           album=true_album, title=true_title)
-                return url, True, f"retagged -> {existing}", None
-        replace_path = existing
+    existing = lib.lookup(task.video_id)
+    if existing is not None and task.skip_existing:
+        done = _settle_existing_track(task, lib, names, existing, mode=mode, answer=answer)
+        if done is not None:
+            return done
+    # From here on, an existing file is replaced (no check asked for, or "replace").
 
-    # Step 2: download into the staging folder. After a "login" answer the
-    # login sent with it is in task.cookie_source (your saved login, see
-    # DownloaderSession._resolve_question); without one, the browser login
-    # is used for this one track.
+    failed, produced = _download_to_staging(task, staging, names, mode=mode, answer=answer)
+    if failed is not None:
+        return failed
+
+    failed, final_path = _move_into_library(task, lib, names, produced, replace_path=existing)
+    if failed is not None:
+        return failed
+
+    if task.verify_sidecar and final_path.is_file():
+        parked = _check_tags_with_acoustid(task, lib, names, final_path, mode=mode)
+        if parked is not None:
+            return parked
+    return task.url, True, str(final_path), None
+
+
+def _settle_existing_track(task: TrackTask, lib: "LibraryIndex", names: _TrackNames,
+                           existing: Path, *, mode: str,
+                           answer: Optional[str]) -> Optional[_TrackResult]:
+    """Step 1: the track is already in the library. Skip it, re-tag it, or (None) replace it.
+
+    The choice comes from `answer` (a parked question answered), else from
+    `mode`: "park" parks an "exists" question, "yes" skips, "ask" asks
+    (_prompt_redownload_action). Returns the final result, or None for
+    "replace" (the download goes on and replaces the file).
+    Called by: _download_track().
+    """
+    if answer in ("replace", "retag", "skip"):
+        action = answer
+    elif mode == "park":
+        _trace("_settle_existing_track",
+               f"track {task.number} of {task.total}: already in the library, question parked")
+        return (task.url, True, "waiting for your answer",
+                Question("exists", {"path": str(existing)}))
+    elif mode == "yes":
+        action = "skip"
+    else:
+        action = _prompt_redownload_action(existing)
+    _trace("_settle_existing_track",
+           f"track {task.number} of {task.total}: already in the library, {action}")
+    if action == "skip":
+        return task.url, True, f"skipped (kept {existing})", None
+    if action == "retag":
+        ok, msg = _retag_existing(
+            existing, names.artist, names.album, names.title, names.track_number, names.track_total,
+        )
+        if not ok:
+            return task.url, False, msg, None
+        lib.record(task.video_id, existing, artist=names.artist,
+                   album=names.album, title=names.title)
+        return task.url, True, f"retagged -> {existing}", None
+    return None
+
+
+def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
+                         mode: str, answer: Optional[str]) -> tuple[Optional[_TrackResult], Path]:
+    """Step 2: download into the staging folder.
+
+    Returns (None, the downloaded file), or (the failed result, Path()).
+
+    After a "login" answer the login sent with it is in task.cookie_source
+    (your saved login, see DownloaderSession._resolve_question); without
+    one, the browser login is used for this one track. A failure a login
+    could fix (or an unrecognised one, which might be) is parked as a
+    "login" question in "park" mode, unless a login was already used or
+    YTMUSIC_NO_COOKIE_FALLBACK is set. An unrecognised error is tagged
+    (_UNRECOGNISED_TAG) so failure lists show it too.
+    Called by: _download_track().
+    """
     cookie_source = task.cookie_source
     if answer == "login" and not cookie_source:
         cookie_source = _COOKIE_FALLBACK_BROWSER
-        _trace("_download_track", "you allowed the browser login for this track")
-    _trace("_download_track", f"track {task.number} of {task.total}: downloading")
+        _trace("_download_to_staging", "you allowed the browser login for this track")
+    _trace("_download_to_staging", f"track {task.number} of {task.total}: downloading")
     ok, produced, msg, _info = _download_one(
-        url, staging, task.audio_format, keep_video=task.keep_video,
+        task.url, staging, task.audio_format, keep_video=task.keep_video,
         cookie_source=cookie_source,
-        artist=true_artist, album=true_album, title=true_title,
-        track_number=track_number, track_total=tt,
+        artist=names.artist, album=names.album, title=names.title,
+        track_number=names.track_number, track_total=names.track_total,
         ask_cookies=(mode == "ask" and sys.stdin.isatty()),
     )
-    if not ok or not produced.is_file():
-        if ok:                    # yt-dlp said "ok", yet there is no file
-            msg = _ToolMessage("yt-dlp produced no file")
-        # A sign-in error a login could fix (or an unrecognised one, which
-        # might be): park it instead of failing.
-        if (mode == "park" and answer is None and not task.cookie_source
-                and not _env_flag("YTMUSIC_NO_COOKIE_FALLBACK")):
-            problem = _login_problem(msg)
-            if problem is not None:
-                _trace("_download_track", f"track {task.number} of {task.total}: sign-in error, question parked")
-                return url, False, msg, Question(
-                    "login", {"reason": problem[0], "note": problem[1]})
-        if _classify_error(msg)[0] == "unknown":
-            msg = f"{_UNRECOGNISED_TAG} {msg}"   # so failure lists show it too
-        return url, False, msg, None
+    if ok and produced.is_file():
+        return None, produced
+    if ok:                    # yt-dlp said "ok", yet there is no file
+        msg = _ToolMessage("yt-dlp produced no file")
+    if (mode == "park" and answer is None and not task.cookie_source
+            and not _env_flag("YTMUSIC_NO_COOKIE_FALLBACK")):
+        problem = _login_problem(msg)
+        if problem is not None:
+            _trace("_download_to_staging",
+                   f"track {task.number} of {task.total}: sign-in error, question parked")
+            return (task.url, False, msg, Question(
+                "login", {"reason": problem[0], "note": problem[1]})), Path()
+    if _classify_error(msg)[0] == "unknown":
+        msg = f"{_UNRECOGNISED_TAG} {msg}"
+    return (task.url, False, msg, None), Path()
 
-    # Step 3: move the finished file to <library>/<Artist>/<Album>/ and
-    # record it in the index. When replacing, the old file is first renamed
-    # to a hidden backup, and deleted only once the new file is in place; if
-    # the move fails, the backup is put back, so a failed replace loses nothing.
+
+def _move_into_library(task: TrackTask, lib: "LibraryIndex", names: _TrackNames, produced: Path, *,
+                       replace_path: Optional[Path]) -> tuple[Optional[_TrackResult], Path]:
+    """Step 3: move the file to <library>/<Artist>/<Album>/ and record it in the index.
+
+    Returns (None, the file's new path), or (the failed result, Path()).
+
+    When replacing (replace_path), the old file is first renamed to a
+    hidden backup, and deleted only once the new file is in place; if the
+    move fails, the backup is put back, so a failed replace loses nothing.
+    Called by: _download_track().
+    """
+    library_root = Path(task.library_root)
     backup: Optional[Path] = None
     if replace_path is not None:
         backup = replace_path.with_name(f".{replace_path.name}.{secrets.token_hex(4)}.old")
@@ -596,58 +678,78 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
             os.replace(replace_path, backup)
         except OSError:
             backup = None
-    dest_dir = _category_paths(library_root, fs_artist, fs_album)
+    dest_dir = _category_paths(library_root, names.folder_artist, names.folder_album)
     try:
         final_path = _move_into_category(produced, dest_dir, library_root)
     except (OSError, YTMusicWrapperError) as exc:
         if backup is not None and replace_path is not None:
             with contextlib.suppress(OSError):
                 os.replace(backup, replace_path)
-        return url, False, f"move failed: {_clamp_text(str(exc), 200)}", None
+        return (task.url, False, f"move failed: {_clamp_text(str(exc), 200)}", None), Path()
     if backup is not None:
         with contextlib.suppress(OSError):
             backup.unlink()
-    lib.record(vid, final_path, artist=true_artist,
-               album=true_album, title=true_title)
+    lib.record(task.video_id, final_path, artist=names.artist,
+               album=names.album, title=names.title)
+    return None, final_path
 
-    # Step 4 (only with an AcoustID key): compare the tags with AcoustID's
-    # answer. They are asked about (ask), parked (park) or left as YouTube's
-    # (yes) when they disagree.
-    if task.verify_sidecar and final_path.is_file():
+
+def _tags_disagree(sidecar: dict[str, Any], names: _TrackNames) -> bool:
+    """True when AcoustID's answer names another artist, album, title or track number.
+
+    A field AcoustID left empty does not count; text is compared ignoring
+    letter case and spaces at either end (_same_text).
+    Called by: _check_tags_with_acoustid().
+    """
+    return bool(
+        (sidecar.get("artist") and not _same_text(sidecar["artist"], names.artist))
+        or (sidecar.get("album") and not _same_text(sidecar["album"], names.album))
+        or (sidecar.get("title") and not _same_text(sidecar["title"], names.title))
+        or (sidecar.get("track_number") is not None
+            and sidecar["track_number"] != names.track_number)
+    )
+
+
+def _check_tags_with_acoustid(task: TrackTask, lib: "LibraryIndex", names: _TrackNames,
+                              final_path: Path, *, mode: str) -> Optional[_TrackResult]:
+    """Step 4 (only with an AcoustID key): compare the tags with AcoustID's answer.
+
+    When they disagree: "park" returns a "tags" question (the final
+    result), "ask" asks which to keep and re-tags (_prompt_conflict_resolution),
+    "yes" keeps YouTube's. Returns None when the track is done as it is.
+    Called by: _download_track().
+    """
+    sidecar = _sidecar_verify(final_path)
+    if not sidecar:
+        return None
+    mismatch = _tags_disagree(sidecar, names)
+    if mismatch and mode == "park":
+        _trace("_check_tags_with_acoustid",
+               f"track {task.number} of {task.total}: AcoustID disagrees, question parked")
+        return task.url, True, str(final_path), Question("tags", {
+            "path": str(final_path),
+            "artist": _clamp_text(sidecar.get("artist") or ""),
+            "album": _clamp_text(sidecar.get("album") or ""),
+            "title": _clamp_text(sidecar.get("title") or ""),
+        })
+    if mismatch and mode == "ask":
         default_meta = {
-            "artist": true_artist, "album": true_album, "title": true_title,
-            "track_number": track_number,
+            "artist": names.artist, "album": names.album, "title": names.title,
+            "track_number": names.track_number,
         }
-        sidecar = _sidecar_verify(final_path)
-        if sidecar:
-            mismatch = (
-                (sidecar.get("artist") and not _same_text(sidecar["artist"], true_artist))
-                or (sidecar.get("album") and not _same_text(sidecar["album"], true_album))
-                or (sidecar.get("title") and not _same_text(sidecar["title"], true_title))
-                or (sidecar.get("track_number") is not None
-                    and sidecar["track_number"] != track_number)
-            )
-            if mismatch and mode == "park":
-                _trace("_download_track", f"track {task.number} of {task.total}: AcoustID disagrees, question parked")
-                return url, True, str(final_path), Question("tags", {
-                    "path": str(final_path),
-                    "artist": _clamp_text(sidecar.get("artist") or ""),
-                    "album": _clamp_text(sidecar.get("album") or ""),
-                    "title": _clamp_text(sidecar.get("title") or ""),
-                })
-            if mismatch and mode == "ask":
-                chosen = _prompt_conflict_resolution(default_meta, sidecar)
-                ca = _safe_metadata_value(chosen.get("artist") or true_artist)
-                cb = _safe_metadata_value(chosen.get("album") or true_album)
-                ct = _safe_metadata_value(chosen.get("title") or true_title)
-                cn = chosen.get("track_number") if chosen.get("track_number") is not None else track_number
-                ok2, msg2 = _retag_existing(final_path, ca, cb, ct, cn, tt)
-                if ok2:
-                    lib.record(vid, final_path, artist=ca, album=cb, title=ct)
-                else:
-                    print(f"  [sidecar] Re-tag failed: {msg2}", file=sys.stderr)
-
-    return url, True, str(final_path), None
+        chosen = _prompt_conflict_resolution(default_meta, sidecar)
+        ca = _safe_metadata_value(chosen.get("artist") or names.artist)
+        cb = _safe_metadata_value(chosen.get("album") or names.album)
+        ct = _safe_metadata_value(chosen.get("title") or names.title)
+        cn = chosen.get("track_number")
+        if cn is None:
+            cn = names.track_number
+        ok, msg = _retag_existing(final_path, ca, cb, ct, cn, names.track_total)
+        if ok:
+            lib.record(task.video_id, final_path, artist=ca, album=cb, title=ct)
+        else:
+            print(f"  [sidecar] Re-tag failed: {msg}", file=sys.stderr)
+    return None
 
 
 def _download_track_safely(task: TrackTask, lib: "LibraryIndex", staging: Path, *,

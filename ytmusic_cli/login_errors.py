@@ -136,7 +136,7 @@ def _classify_error(message: str) -> tuple[str, str, str]:
     not YouTube) is always "other". Empty text is no error at all, so
     "other" too; a failure without text is reported by _download_one() as
     "yt-dlp failed without saying why", which is "unknown".
-    Called by: _login_problem(), _download_track(),
+    Called by: _login_problem(), _download_to_staging(),
     commands_player._login_after_sign_in_error().
     """
     if isinstance(message, _ToolMessage):
@@ -191,7 +191,7 @@ def _login_problem(message: str) -> Optional[tuple[str, str]]:
     "not available in your country" -> None (a login does not help there).
     An unrecognised error is warned about loudly (_warn_unrecognised) and
     returns _UNRECOGNISED, so the login is still offered.
-    Called by: _download_one(), _download_track().
+    Called by: _download_one(), _download_to_staging().
     """
     kind, reason, note = _classify_error(message)
     if kind == "other":

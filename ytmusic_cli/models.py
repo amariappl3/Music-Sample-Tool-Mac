@@ -91,7 +91,8 @@ class QueueEntry:
     def label(self) -> str:
         """The "Artist - Title" text shown by `queue list`.
 
-        Called by: _cmd_queue(), _print_queue_list().
+        Called by: _queue_cmd_add(), _queue_cmd_remove(), _print_clear_result(),
+        _print_queue_list().
         """
         who = _safe_metadata_value(self.artist) or FALLBACK_ARTIST
         title = _safe_metadata_value(self.title) or self.video_id

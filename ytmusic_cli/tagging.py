@@ -150,7 +150,7 @@ def _text(value: Any) -> str:
 def _sidecar_verify(file_path: Path) -> Optional[dict[str, Any]]:
     """Look a downloaded file up on AcoustID if a key is configured.
 
-    Called by: _download_track().
+    Called by: _check_tags_with_acoustid().
     """
     key = _acoustid_api_key()
     if not key:
@@ -163,7 +163,7 @@ def _prompt_conflict_resolution(default: dict[str, Any], sidecar: dict[str, Any]
 
     Takes _PROMPT_LOCK so parallel downloads ask one question at a time.
 
-    Called by: _download_track() (mode "ask" only).
+    Called by: _check_tags_with_acoustid() (mode "ask" only).
     """
     with _PROMPT_LOCK:
         return _prompt_conflict_resolution_locked(default, sidecar)
@@ -234,7 +234,7 @@ def _prompt_conflict_resolution_locked(default: dict[str, Any], sidecar: dict[st
 def _prompt_redownload_action(path: Path) -> str:
     """Ask what to do with a track that is already downloaded.
 
-    Called by: _download_track() (mode "ask" only).
+    Called by: _settle_existing_track() (mode "ask" only).
     """
     with _PROMPT_LOCK:
         return _prompt_redownload_action_locked(path)
@@ -278,7 +278,8 @@ def _retag_existing(path: Path, artist: str, album: str, title: str,
 
     ffmpeg writes a copy next to the file, which then replaces the original.
 
-    Called by: _download_track(), DownloaderSession._apply_tag_answer().
+    Called by: _settle_existing_track(), _check_tags_with_acoustid(),
+    DownloaderSession._apply_tag_answer().
     """
     artist = _safe_metadata_value(artist)
     album = _safe_metadata_value(album)

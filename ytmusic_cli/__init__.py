@@ -149,8 +149,8 @@ WHERE EACH COMMAND IS HANDLED
                                             _complete_album(), _build_tasks(),
                                             _queue_download() -> _dl_request()
                                             -> DownloaderSession.add_job() ->
-                                            _download_track() -> _download_one()
-                                            -> _run_ytdlp()
+                                            _download_track() -> _download_to_staging()
+                                            -> _download_one() -> _run_ytdlp()
     download --wait      _cmd_download()    download_tracks() -> _download_track()
     download --status    _cmd_download_status()  _dl_request(), _load_reports(),
                                             _ask_waiting_questions()
@@ -227,7 +227,7 @@ WHERE EACH OPTION IS USED
     --cookies-from-browser     (play, queue play)        MPV_YTDL_COOKIES, read by
                                                          _mpv_cookie_entry()
     --cookies SOURCE           _build_parser             _build_tasks() ->
-    --cookies-from-browser     (download)                _download_track() -> _run_ytdlp()
+    --cookies-from-browser     (download)                _download_to_staging() -> _run_ytdlp()
                                                          via _cookie_copy()
     cookies status|import|...  main() -> _cmd_cookies()  _cookies_status() and the
                                                          other _cookies_* actions
@@ -242,8 +242,8 @@ WHERE EACH OPTION IS USED
     --all                      queue clear               _queue_cmd_clear() -> queue_clear()
     --format                   download                  _build_tasks() -> _download_track()
     --parallel                 download                  download_tracks() (--wait only)
-    --skip-existing (default)  download                  _download_track()
-    --no-skip-existing         download                  _download_track()
+    --skip-existing (default)  download                  _settle_existing_track()
+    --no-skip-existing         download                  _download_track() (replaces the file)
     --yes                      download                  _queue_download() (mode "yes");
                                                          download_tracks() (--wait)
     -q / --quiet               download                  download_tracks() (--wait only)
@@ -430,7 +430,7 @@ MESSAGE INDEX (what printed a line you saw)
     [i/N] <title>                   download_tracks() (--wait only)
     TRACK ALREADY DOWNLOADED        _prompt_redownload_action_locked() (--wait only)
     METADATA CONFLICT DETECTED      _prompt_conflict_resolution_locked() (--wait only)
-    [sidecar] ...                   _sidecar_fingerprint_lookup(), _download_track()
+    [sidecar] ...                   _sidecar_fingerprint_lookup(), _check_tags_with_acoustid()
     Queued job N: ...               _queue_download()
     album length check: ...         _album_check_note(), shown by _queue_download()
                                     and by _cmd_download_status()
