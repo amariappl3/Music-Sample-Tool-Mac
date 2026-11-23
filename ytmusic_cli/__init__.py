@@ -1,15 +1,15 @@
 """
-14.2.2 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.3.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.2.2.py <command> ...      (same commands as 12.2.1)
-    python 14.2.2.py gui                (the window; needs PySide6)
-    14.2.2.py is only the starting point; all code is in this folder,
+    python 14.3.0.py <command> ...      (same commands as 12.2.1)
+    python 14.3.0.py gui                (the window; needs PySide6)
+    14.3.0.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.2.2)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.3.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -367,7 +367,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.2.2.py queue play
+        YTMUSIC_TRACE=1 python 14.3.0.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -675,6 +675,27 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.3.0 (over 14.2.2) — queue shuffle; a quiet window; the packaged tool
+    - NEW  `queue shuffle` puts the queue in a random order: the track
+           playing becomes entry 1 and keeps playing, and mpv's playlist
+           gets the same order. `queue shuffle --undo` puts back your order
+           from before the first shuffle (tracks added since stay at the
+           end). The window's Queue page has Shuffle and Undo shuffle.
+    - CHG  The window keeps the terminal quiet: Qt's own notes and warnings
+           go to the trace (YTMUSIC_TRACE=1); real errors still print.
+           `gui` no longer prints the download-question and album banners
+           (the window shows its questions; the album notice now waits for
+           the next terminal command instead of being used up unseen).
+    - NEW  The packaged tool (ytmusictool_linux / ytmusictool_mac): a
+           launcher builds a private runtime (Python, mpv, ffmpeg and the
+           libraries, every file checked by SHA-256), keeps yt-dlp up to
+           date and offers other updates. `tools/lock_dependencies.py
+           --check` (self-check H13) compares with the launcher's record of
+           what it installed when YTMUSIC_LOCK_FILE names one.
+    - CHG  14.2.2.py is now 14.3.0.py; tests/stress_14_2_2.py and
+           tests/test_14_2_2.py are now tests/stress_14_3_0.py and
+           tests/test_14_3_0.py.
 
 CHANGES IN 14.2.2 (over 14.2.1) — clearer code; everything works as before
     - CHG  The four largest functions are split into named steps, so each
@@ -1482,4 +1503,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.2.2"
+__version__ = "14.3.0"

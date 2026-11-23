@@ -21,7 +21,7 @@ from .constants import PROG
 # the parser and the topic list pick it up automatically.
 HELP_TOPICS = {
     "overview": """\
-YouTube Music CLI (version 14.2.2)
+YouTube Music CLI (version 14.3.0)
 
 Search YouTube Music, stream or download tracks, and keep a persistent
 play queue that survives restarts. Playback runs in a background mpv
@@ -935,7 +935,7 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (14.2.2_Mac; program version 14.2.2)
+ON A MAC (14.3.0_Mac; program version 14.3.0)
 
 Every part is built for a Mac too: the commands, the window, saved
 logins, downloads, and the clean-up of lost mpv players. It was built on
@@ -954,7 +954,7 @@ SET UP (one time)
                                                the exact files you now have)
        Later installs, on this or another Mac:
            pip install --require-hashes -r requirements-macos.lock
-    3. Check it:  python tests/stress_14_2_2.py   (and tests/test_14_macos.py)
+    3. Check it:  python tests/stress_14_3_0.py   (and tests/test_14_macos.py)
 
 WHAT IS DIFFERENT ON A MAC
     Private folder   Linux keeps opened logins, mpv sockets and the window
@@ -1104,7 +1104,7 @@ WHERE THINGS ARE STORED
 def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
-    "{prog}" in the text becomes how you run the program ("python 14.2.2.py")
+    "{prog}" in the text becomes how you run the program ("python 14.3.0.py")
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """
