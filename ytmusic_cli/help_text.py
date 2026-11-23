@@ -1138,6 +1138,7 @@ WHERE THINGS ARE STORED
     ~/Music/YTMusic (or --outdir)      tracks, .yt-queue.json, .yt-index.json,
                                        .yt-last-search.json
     ~/.config/ytmusic-cli/             cookies.json, cookies/ (saved profiles)
+                                       notes.json (your notes; `note`, 14.3.2)
     $XDG_RUNTIME_DIR/ytmusic-cli/      which mpv is running; download cookie
                                        copies (deleted after each download)
     $XDG_RUNTIME_DIR/ytmusic-cli/mpv/ytm-XXXX/  one running mpv: socket, mpv.log, its
