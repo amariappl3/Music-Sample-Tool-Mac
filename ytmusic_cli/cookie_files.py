@@ -13,13 +13,13 @@ import json
 import os
 import secrets
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .constants import (
     _BROWSERS, _CONTROL_RE, _COOKIE_CONFIG_MAX_BYTES, _COOKIE_CONFIG_NAME, _COOKIE_CONTEXTS,
     _COOKIE_DEFAULT_FOLDER, _COOKIE_DOMAINS, _COOKIE_MAX_BYTES, _MAX_INPUT,
-    _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, AUDIO_FORMATS, AUDIO_QUALITIES, DEFAULT_AUDIO_FORMAT,
-    DEFAULT_AUDIO_QUALITY, PROG, quality_problem,
+    _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, AUDIO_FORMATS, DEFAULT_AUDIO_FORMAT,
+    DEFAULT_SAMPLE_RATE, PROG, default_quality, quality_problem, sample_rate_problem,
     YTMusicWrapperError,
 )
 from .hardening import (
@@ -266,52 +266,93 @@ def store_download_format(value: str) -> str:
     return f"Downloads now use {value} unless you choose another format for one download."
 
 
-def saved_download_quality(audio_format: str) -> str:
-    """The quality downloads in `audio_format` use when none is given (14.3.2): the saved one, else "auto".
+# Settings kept per format (14.3.2 quality, 14.3.3 sample rate): the key in the
+# settings file, what the setting is called, its check and its built-in default.
+_PER_FORMAT_SETTINGS: dict[str, tuple[str, str, Callable[[str, str], Optional[str]], Callable[[str], str]]] = {
+    "quality": ("download_quality", "quality", quality_problem, default_quality),
+    "sample_rate": ("download_sample_rate", "sample rate", sample_rate_problem, lambda _fmt: DEFAULT_SAMPLE_RATE),
+}
 
-    Each format keeps its own ("download_quality": {"mp3": "320k", ...} in the
-    settings file), because a bitrate means nothing to flac and a bit depth
-    nothing to mp3. A saved value the format cannot take is ignored with a warning.
-    Called by: _cmd_download(), services.download_quality_default().
+
+def _saved_per_format(setting: str, audio_format: str) -> str:
+    """The saved value of a per-format setting, else its built-in default.
+
+    A saved value the format cannot take is ignored with a warning (never used).
+    Called by: saved_download_quality(), saved_sample_rate().
     """
+    key, name, problem, builtin = _PER_FORMAT_SETTINGS[setting]
     try:
-        saved = _load_cookie_config().get("download_quality")
+        saved = _load_cookie_config().get(key)
     except YTMusicWrapperError as exc:
-        get_ui().say(f"Warning: saved download quality ignored: {exc}", error=True)
-        return DEFAULT_AUDIO_QUALITY
+        get_ui().say(f"Warning: saved download {name} ignored: {exc}", error=True)
+        return builtin(audio_format)
     value = saved.get(audio_format) if isinstance(saved, dict) else None
     if value is None:
-        return DEFAULT_AUDIO_QUALITY
-    if not isinstance(value, str) or quality_problem(audio_format, value):
-        get_ui().say(f"Warning: the saved quality for {audio_format} ({_clamp_text(str(value), 20)!r}) "
-                     f"is not one of {', '.join(AUDIO_QUALITIES.get(audio_format, ()))}; using auto.", error=True)
-        return DEFAULT_AUDIO_QUALITY
+        return builtin(audio_format)
+    if not isinstance(value, str) or problem(audio_format, value):
+        get_ui().say(f"Warning: the saved {name} for {audio_format} ({_clamp_text(str(value), 20)!r}) "
+                     f"cannot be used; using {builtin(audio_format)}.", error=True)
+        return builtin(audio_format)
     return value
 
 
-def store_download_quality(audio_format: str, value: str) -> str:
-    """Save `value` as the default quality for `audio_format`; returns what to say (14.3.2).
+def _store_per_format(setting: str, audio_format: str, value: str) -> str:
+    """Save `value` for `audio_format`; the built-in default removes the entry. Returns what to say.
 
-    "auto" removes the setting. Called by: _cmd_download() (--default-quality),
-    services.set_download_quality_default().
+    Called by: store_download_quality(), store_sample_rate().
     """
+    key, name, problem, builtin = _PER_FORMAT_SETTINGS[setting]
     value = _strip_control(str(value or "")).strip().lower()
-    problem = quality_problem(audio_format, value)
-    if problem:
-        raise YTMusicWrapperError(problem)
+    found = problem(audio_format, value)
+    if found:
+        raise YTMusicWrapperError(found)
     cfg = _load_cookie_config()
-    saved = cfg.get("download_quality")
-    saved = {k: v for k, v in saved.items() if k in AUDIO_QUALITIES} if isinstance(saved, dict) else {}
-    if value == DEFAULT_AUDIO_QUALITY:
-        saved.pop(audio_format, None)
+    saved = cfg.get(key)
+    saved = {k: v for k, v in saved.items() if k in AUDIO_FORMATS} if isinstance(saved, dict) else {}
+    if value == builtin(audio_format):
+        saved.pop(audio_format, None)         # the built-in default: nothing to keep
     else:
         saved[audio_format] = value
     if saved:
-        cfg["download_quality"] = saved
+        cfg[key] = saved
     else:
-        cfg.pop("download_quality", None)
+        cfg.pop(key, None)
     _save_cookie_config(cfg)
-    return f"{audio_format} downloads now use quality {value} unless you choose another for one download."
+    return f"{audio_format} downloads now use {name} {value} unless you choose another for one download."
+
+
+def saved_download_quality(audio_format: str) -> str:
+    """The quality downloads in `audio_format` use when none is given: the saved one, else the balanced default.
+
+    Each format keeps its own ("download_quality": {"mp3": "320k", ...} in the
+    settings file), because a bitrate means nothing to flac and a bit depth
+    nothing to mp3. Called by: _cmd_download(), services.download_quality_default().
+    """
+    return _saved_per_format("quality", audio_format)
+
+
+def store_download_quality(audio_format: str, value: str) -> str:
+    """Save `value` as the default quality for `audio_format`; returns what to say.
+
+    Called by: _cmd_download() (--default-quality), services.set_download_quality_default().
+    """
+    return _store_per_format("quality", audio_format, value)
+
+
+def saved_sample_rate(audio_format: str) -> str:
+    """The sample rate downloads in `audio_format` use when none is given (14.3.3): saved, else "auto".
+
+    Called by: _cmd_download(), services.download_sample_rate_default().
+    """
+    return _saved_per_format("sample_rate", audio_format)
+
+
+def store_sample_rate(audio_format: str, value: str) -> str:
+    """Save `value` as the default sample rate for `audio_format` (14.3.3); returns what to say.
+
+    Called by: _cmd_download() (--default-sample-rate), services.set_download_sample_rate_default().
+    """
+    return _store_per_format("sample_rate", audio_format, value)
 
 
 def _saved_auth_file() -> Optional[str]:

@@ -45,7 +45,7 @@ from PySide6.QtWidgets import (
 from ytmusic_cli import services
 from ytmusic_cli.constants import (
     _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY, AUDIO_FORMATS, AUDIO_QUALITIES, DEFAULT_AUDIO_FORMAT,
-    DEFAULT_AUDIO_QUALITY, DOWNLOAD_KINDS,
+    AUDIO_SAMPLE_RATES, DEFAULT_SAMPLE_RATE, DOWNLOAD_KINDS, default_quality,
 )
 
 from .common import (
@@ -93,13 +93,20 @@ class DownloadsPanel(QWidget):
         self._default_quality: dict[str, str] = {}         # format -> saved quality (set_ready())
         self.audio_quality = QComboBox()
         self.audio_quality.setToolTip("The quality to save, for the format in use: a bitrate (m4a, mp3, opus) "
-                                      "or a bit depth (flac, wav). auto: the encoder's choice. Picked here: "
-                                      "the next download only (--quality); Make default keeps it for this "
-                                      "format (--default-quality). Higher than YouTube's own audio (about "
-                                      "128-160 kbps) only makes the file bigger.")
+                                      "or a bit depth (flac, wav). auto: YouTube's own stream or the encoder's "
+                                      "choice. Picked here: the next download only (--quality); Make default "
+                                      "keeps it for this format (--default-quality). Lower: smaller files, a "
+                                      "little less detail; higher than YouTube's own audio (about 128-160 "
+                                      "kbps) only makes the file bigger.")
+        self._default_rate: dict[str, str] = {}            # format -> saved sample rate (set_ready())
+        self.sample_rate = QComboBox()
+        self.sample_rate.setToolTip("The sample rate (14.3.3): auto keeps YouTube's (48 kHz, sometimes 44.1); "
+                                    "44.1k suits older players and CDs. Picked here: the next download only "
+                                    "(--sample-rate); Make default keeps it for this format. Opus is always "
+                                    "48 kHz.")
         self.default_button = QPushButton("Make default")
-        self.default_button.setToolTip("Use the picked format and quality for every later download, "
-                                       "here and in a terminal")
+        self.default_button.setToolTip("Use the picked format, quality and sample rate for every later "
+                                       "download, here and in a terminal")
         self.download_button = primary(QPushButton("Download"))
         self.download_button.setToolTip("Hand it to the background downloader (Enter in the box)")
         self.options = OptionsSection()
@@ -135,6 +142,7 @@ class DownloadsPanel(QWidget):
         top.addWidget(self.kind)
         top.addWidget(self.audio_format)
         top.addWidget(self.audio_quality)
+        top.addWidget(self.sample_rate)
         top.addWidget(self.default_button)
         top.addWidget(self.download_button)
         buttons = QHBoxLayout()
@@ -159,6 +167,7 @@ class DownloadsPanel(QWidget):
         self.default_button.clicked.connect(self.make_default)
         self.audio_format.currentIndexChanged.connect(lambda _i: self._fill_qualities())
         self.audio_quality.currentIndexChanged.connect(lambda _i: self._update_buttons())
+        self.sample_rate.currentIndexChanged.connect(lambda _i: self._update_buttons())
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
@@ -169,22 +178,30 @@ class DownloadsPanel(QWidget):
     def set_ready(self, client: Optional[services.YouTubeMusic]) -> None:
         """Called by MainWindow once the YouTube Music client is ready; starts the refresh timer."""
         self._client = client
-        for widget in (self.target, self.kind, self.audio_format, self.audio_quality, self.download_button):
+        for widget in (self.target, self.kind, self.audio_format, self.audio_quality, self.sample_rate,
+                       self.download_button):
             widget.setEnabled(client is not None)
         if client is not None:
             self._timer.start(_REFRESH_MS)
             self.refresh()
-            self._work.submit(lambda: (services.download_format_default(),
-                                       {fmt: services.download_quality_default(fmt) for fmt in AUDIO_FORMATS}),
-                              lambda value: self._show_defaults(*value),
+            self._work.submit(self._read_defaults, lambda value: self._show_defaults(*value),
                               lambda message, bug: self._report(message, True), "Read the download format")
         self._fill_qualities()            # also turns the quality box off for a format without qualities
 
     # ---- the format ----------------------------------------------------------
 
-    def _show_defaults(self, fmt: str, qualities: dict[str, str]) -> None:
+    @staticmethod
+    def _read_defaults() -> tuple[str, dict[str, str], dict[str, str]]:
+        """The saved format, and each format's quality and sample rate (on a worker: reads a file)."""
+        return (services.download_format_default(),
+                {fmt: services.download_quality_default(fmt) for fmt in AUDIO_FORMATS},
+                {fmt: services.download_sample_rate_default(fmt) for fmt in AUDIO_FORMATS})
+
+    def _show_defaults(self, fmt: str, qualities: dict[str, str],
+                       rates: Optional[dict[str, str]] = None) -> None:
         """Show the saved defaults as the boxes' first entries. Called by: set_ready(), make_default()."""
         self._default_format, self._default_quality = fmt, dict(qualities)
+        self._default_rate = dict(rates or {})
         self.audio_format.setItemText(0, f"Default ({fmt})")
         self._fill_qualities()
 
@@ -193,19 +210,28 @@ class DownloadsPanel(QWidget):
         return self.chosen_format() or self._default_format
 
     def _fill_qualities(self) -> None:
-        """The quality box offers what the format in use can take; its first entry is that format's default."""
+        """The quality and sample-rate boxes offer what the format in use can take; first: its default."""
         fmt = self.format_in_use()
-        keep = self.chosen_quality()
-        self.audio_quality.blockSignals(True)
-        self.audio_quality.clear()
-        self.audio_quality.addItem(f"Default ({self._default_quality.get(fmt, DEFAULT_AUDIO_QUALITY)})", None)
-        for quality in AUDIO_QUALITIES.get(fmt, ()):
-            self.audio_quality.addItem(quality, quality)
-        found = self.audio_quality.findData(keep) if keep else -1
-        self.audio_quality.setCurrentIndex(found if found > 0 else 0)   # a quality the format lacks: the default
-        self.audio_quality.blockSignals(False)
-        self.audio_quality.setEnabled(self._client is not None and len(AUDIO_QUALITIES.get(fmt, ())) > 1)
+        boxes = ((self.audio_quality, AUDIO_QUALITIES.get(fmt, ()),
+                  self._default_quality.get(fmt, default_quality(fmt)), self.chosen_quality()),
+                 (self.sample_rate, AUDIO_SAMPLE_RATES.get(fmt, ()),
+                  self._default_rate.get(fmt, DEFAULT_SAMPLE_RATE), self.chosen_rate()))
+        for box, choices, default, keep in boxes:
+            box.blockSignals(True)
+            box.clear()
+            box.addItem(f"Default ({default})", None)
+            for value in choices:
+                box.addItem(value, value)
+            found = box.findData(keep) if keep else -1
+            box.setCurrentIndex(found if found > 0 else 0)     # a value the format lacks: the default
+            box.blockSignals(False)
+            box.setEnabled(self._client is not None and len(choices) > 1)
         self._update_buttons()
+
+    def chosen_rate(self) -> Optional[str]:
+        """The sample rate picked for the next download, or None for the format's saved default."""
+        data = self.sample_rate.currentData() if hasattr(self, "sample_rate") else None
+        return str(data) if data else None
 
     def chosen_quality(self) -> Optional[str]:
         """The quality picked for the next download, or None for the format's saved default."""
@@ -218,29 +244,30 @@ class DownloadsPanel(QWidget):
         return str(data) if data else None
 
     def make_default(self) -> None:
-        """Save the picked format and/or quality as the defaults (--default-format / --default-quality)."""
-        fmt, quality = self.chosen_format(), self.chosen_quality()
-        if (fmt is None and quality is None) or self._client is None:
+        """Save the picked format, quality and/or sample rate as defaults (--default-format ...)."""
+        fmt, quality, rate = self.chosen_format(), self.chosen_quality(), self.chosen_rate()
+        if (fmt is None and quality is None and rate is None) or self._client is None:
             return
         target_format = fmt or self._default_format
 
-        def save() -> tuple[list[str], str, dict[str, str]]:
+        def save() -> tuple[list[str], tuple[str, dict[str, str], dict[str, str]]]:
             said = []
             if fmt is not None:
                 said.append(services.set_download_format_default(fmt))
             if quality is not None:
                 said.append(services.set_download_quality_default(target_format, quality))
-            return said, services.download_format_default(), {
-                f: services.download_quality_default(f) for f in AUDIO_FORMATS}
+            if rate is not None:
+                said.append(services.set_download_sample_rate_default(target_format, rate))
+            return said, self._read_defaults()
 
-        def done(value: tuple[list[str], str, dict[str, str]]) -> None:
-            said, saved_format, qualities = value
+        def done(value: tuple[list[str], tuple[str, dict[str, str], dict[str, str]]]) -> None:
+            said, defaults = value
             self.audio_format.blockSignals(True)
             self.audio_format.setCurrentIndex(0)
             self.audio_format.blockSignals(False)
+            self._show_defaults(*defaults)
             self.audio_quality.setCurrentIndex(0)
-            self._show_defaults(saved_format, qualities)
-            self.audio_quality.setCurrentIndex(0)
+            self.sample_rate.setCurrentIndex(0)
             self._report("\n".join(said), False)
 
         self._work.submit(save, done, lambda message, bug: self._report(message, True), "Save the download format")
@@ -252,11 +279,12 @@ class DownloadsPanel(QWidget):
     def _update_buttons(self) -> None:
         """Answer needs a selected question; Make default needs a picked format."""
         self.answer_button.setEnabled(self.questions.currentRow() >= 0)
-        fmt, quality = self.chosen_format(), self.chosen_quality()
+        fmt, quality, rate = self.chosen_format(), self.chosen_quality(), self.chosen_rate()
+        in_use = self.format_in_use()
         new_format = fmt is not None and fmt != self._default_format
-        new_quality = quality is not None and quality != self._default_quality.get(
-            self.format_in_use(), DEFAULT_AUDIO_QUALITY)
-        self.default_button.setEnabled(self._client is not None and (new_format or new_quality))
+        new_quality = quality is not None and quality != self._default_quality.get(in_use, default_quality(in_use))
+        new_rate = rate is not None and rate != self._default_rate.get(in_use, DEFAULT_SAMPLE_RATE)
+        self.default_button.setEnabled(self._client is not None and (new_format or new_quality or new_rate))
 
     # ---- the state -------------------------------------------------------
 
@@ -331,10 +359,12 @@ class DownloadsPanel(QWidget):
         # A picked format is for this download only; the box goes back to the default.
         audio_format = self.chosen_format()          # None: the saved default (read when it starts)
         audio_quality = self.chosen_quality()        # None: that format's saved default
-        if audio_quality is not None and audio_format is None:
-            audio_format = self._default_format      # the quality was picked for the format shown
+        sample_rate = self.chosen_rate()             # None: that format's saved default
+        if (audio_quality is not None or sample_rate is not None) and audio_format is None:
+            audio_format = self._default_format      # picked for the format shown
         self.audio_format.setCurrentIndex(0)         # picked for this download only
         self.audio_quality.setCurrentIndex(0)
+        self.sample_rate.setCurrentIndex(0)
         fill_mode = self.album_fill.currentData()
         index, limit = self.index.value(), self.limit.value()
         album_fill = None if fill_mode == "ask" else str(fill_mode)
@@ -351,8 +381,8 @@ class DownloadsPanel(QWidget):
 
         self._report(f"Looking up {label!r} to download ...", False)
         self._work.submit(lambda: services.start_download(
-            client, target, kind, audio_format=audio_format, audio_quality=audio_quality, index=index,
-            limit=limit,
+            client, target, kind, audio_format=audio_format, audio_quality=audio_quality,
+            sample_rate=sample_rate, index=index, limit=limit,
             album_fill=album_fill, video=video, skip_existing=skip_existing, never_ask=never_ask,
             login=login), done, failed, "Download")
 

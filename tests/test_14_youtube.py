@@ -662,11 +662,20 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
         def stream_of(path: Path) -> dict:
             """The first audio stream's codec, sample format, bits and bitrate (ffprobe)."""
             done = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries",
-                                   "stream=codec_name,sample_fmt,bits_per_raw_sample,bits_per_sample,bit_rate",
-                                   "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
-            return (json.loads(done.stdout or "{}").get("streams") or [{}])[0]
+                                   "stream=codec_name,sample_fmt,bits_per_raw_sample,bits_per_sample,bit_rate,"
+                                   "sample_rate:format=bit_rate", "-of", "json", str(path)],
+                                  capture_output=True, text=True, timeout=60)
+            found = json.loads(done.stdout or "{}")
+            stream = dict((found.get("streams") or [{}])[0])
+            stream["format_bit_rate"] = (found.get("format") or {}).get("bit_rate")
+            return stream
+
+        def near(rate: object, kbps: int) -> bool:
+            """A lossy encoder's bitrate: within 30% of the target (a 2-second tone)."""
+            return rate is not None and 0.7 * kbps * 1000 <= int(rate) <= 1.3 * kbps * 1000
 
         for fmt, quality, wanted in (("mp3", "128k", {"bit_rate": "128000"}), ("mp3", "320k", {"bit_rate": "320000"}),
+                                     ("mp3", "64k", {"bit_rate": "64000"}),
                                      ("flac", "16bit", {"sample_fmt": "s16"}),
                                      ("flac", "24bit", {"sample_fmt": "s32", "bits_per_raw_sample": "24"}),
                                      ("wav", "16bit", {"codec_name": "pcm_s16le"}),
@@ -678,15 +687,59 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
             stream = stream_of(path) if ok else {}
             good = ok and all(stream.get(k) == v for k, v in wanted.items())
             check(f"--format {fmt} --quality {quality}: the file really is {quality}", good, f"{msg} {stream}")
-        # Why m4a and opus offer only "auto": a stream already in the target codec is copied, and
-        # yt-dlp then ignores a bitrate. If this ever changes, the choices can come back.
-        from ytmusic_cli.constants import AUDIO_QUALITIES as _AQ
-        same = _home / "stage-copy"
-        same.mkdir()
-        ok, path, msg, _info = download._download_once(tone.as_uri(), same, "m4a", title="Tit")
-        check("m4a and opus offer only 'auto': an AAC stream is copied as it is (no bitrate could apply)",
-              _AQ["m4a"] == ("auto",) and _AQ["opus"] == ("auto",) and ok
-              and stream_of(path).get("codec_name") == "aac", msg)
+        # 14.3.3: m4a and opus bitrates, also when YouTube's stream already IS that codec (the tone is
+        # AAC: yt-dlp alone would copy it as it is and ignore the bitrate). The tool re-encodes itself.
+        # Stereo noise (a pure tone needs so few bits that an encoder undershoots a high target).
+        rich = _home / "rich.m4a"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "anoisesrc=color=pink:duration=3:amplitude=0.3", "-ac", "2", "-c:a", "aac", "-b:a", "128k",
+                        str(rich)], capture_output=True, timeout=60)
+        opus_tone = _home / "rich.webm"
+        subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-i", str(rich), "-c:a", "libopus", "-b:a", "160k",
+                        str(opus_tone)], capture_output=True, timeout=60)
+        for source, fmt, quality, kbps in ((rich, "m4a", "64k", 64), (rich, "m4a", "256k", 256),
+                                           (opus_tone, "opus", "48k", 48), (opus_tone, "opus", "128k", 128),
+                                           (rich, "opus", "32k", 32)):
+            staging = _home / f"stage-own-{fmt}-{quality}-{source.suffix[1:]}"
+            staging.mkdir()
+            ok, path, msg, _info = download._download_once(source.as_uri(), staging, fmt, audio_quality=quality,
+                                                           artist="Art Ä", title="Tit")
+            stream = stream_of(path) if ok else {}
+            kept = sorted(p.name for p in staging.iterdir())
+            check(f"--format {fmt} --quality {quality} from a {source.suffix} stream: really about {quality}, "
+                  "alone in the staging folder",
+                  ok and path.suffix == f".{fmt}" and near(stream.get("bit_rate") or stream.get("format_bit_rate"), kbps)
+                  and kept == [path.name], f"{msg} {stream} {kept}")
+            if ok and fmt == "m4a":
+                check(f"... its tags survive the re-encode ({quality})", tags_of(path).get("artist") == "Art Ä",
+                      str(tags_of(path)))
+        junk_dir = _home / "stage-junk"
+        junk_dir.mkdir()
+        junk = junk_dir / "junk [AAAAAAAAAAA].webm"
+        junk.write_bytes(b"not audio at all")
+        ok_err, why = clean_error(lambda: download._reencode(junk, "opus", ("-c:a", "libopus", "-b:a", "96k")))
+        check("a re-encode ffmpeg cannot do: a clean error naming it, nothing left but the source",
+              ok_err and "encoding to opus failed" in why
+              and sorted(p.name for p in junk_dir.iterdir()) == [junk.name], why)
+        (junk_dir / "junk [AAAAAAAAAAA].encoding.opus").symlink_to(_home / "elsewhere.opus")
+        ok_err, why = clean_error(lambda: download._reencode(junk, "opus", ("-c:a", "libopus")))
+        check("... a temporary-file name that is a symlink is refused (nothing written through it)",
+              ok_err and not (_home / "elsewhere.opus").exists(), why)
+        staging = _home / "stage-m4a-auto"
+        staging.mkdir()
+        ok, path, msg, _info = download._download_once(tone.as_uri(), staging, "m4a", audio_quality="auto")
+        check("m4a at auto: YouTube's own AAC stream is kept as it is (no re-encode)",
+              ok and stream_of(path).get("codec_name") == "aac", msg)
+        for fmt, rate, hz in (("wav", "44.1k", "44100"), ("mp3", "44.1k", "44100"), ("m4a", "44.1k", "44100"),
+                              ("flac", "48k", "48000")):
+            staging = _home / f"stage-rate-{fmt}-{rate}"
+            staging.mkdir()
+            quality = "auto" if fmt == "m4a" else {"wav": "16bit", "mp3": "192k", "flac": "16bit"}[fmt]
+            ok, path, msg, _info = download._download_once(tone.as_uri(), staging, fmt, audio_quality=quality,
+                                                           sample_rate=rate)
+            stream = stream_of(path) if ok else {}
+            check(f"--format {fmt} --sample-rate {rate}: the file is {hz} Hz", ok and stream.get("sample_rate") == hz,
+                  f"{msg} {stream}")
         small, big = (_home / "stage-mp3-128k").iterdir(), (_home / "stage-mp3-320k").iterdir()
         check("... and 320k mp3 is bigger than 128k mp3",
               next(small).stat().st_size < next(big).stat().st_size)

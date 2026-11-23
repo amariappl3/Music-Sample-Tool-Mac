@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _MAX_INDEX, _MAX_LIMIT,
-    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
+    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, ALL_SAMPLE_RATES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
     YTMusicWrapperError,
 )
 from .hardening import (
@@ -165,6 +165,17 @@ def _audio_quality_arg(value: str) -> str:
     value = _strip_control(value).strip().lower()
     if value not in ALL_AUDIO_QUALITIES:
         raise argparse.ArgumentTypeError(f"choose from: {', '.join(ALL_AUDIO_QUALITIES)}")
+    return value
+
+
+def _sample_rate_arg(value: str) -> str:
+    """Check --sample-rate / --default-sample-rate (14.3.3): auto, 44.1k or 48k.
+
+    Whether the format takes it is checked by _cmd_download() (sample_rate_problem).
+    """
+    value = _strip_control(value).strip().lower()
+    if value not in ALL_SAMPLE_RATES:
+        raise argparse.ArgumentTypeError(f"choose from: {', '.join(ALL_SAMPLE_RATES)}")
     return value
 
 
@@ -492,11 +503,17 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="Audio format for this download only: " + ", ".join(AUDIO_FORMATS)
                          + " (default: your saved default, else m4a)")
     dl.add_argument("--quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
-                    help="Quality for this download only: a bitrate for m4a/mp3/opus (96k ... 320k) "
-                         "or a bit depth for flac/wav (16bit, 24bit); auto: the encoder's choice "
-                         "(default: your saved quality for the format, else auto)")
+                    help="Quality for this download only: a bitrate for m4a/mp3/opus (32k ... 320k) "
+                         "or a bit depth for flac/wav (16bit, 24bit); auto: YouTube's stream or the "
+                         "encoder's choice (default: your saved quality for the format, else a "
+                         "balanced one: m4a 128k, mp3 192k, opus 96k, flac/wav 16bit)")
     dl.add_argument("--default-quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
                     help="Save QUALITY as the default for the format in use (each format keeps its own)")
+    dl.add_argument("--sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
+                    help="Sample rate for this download only: 44.1k or 48k; auto keeps YouTube's "
+                         "(default: your saved one for the format, else auto; opus is always 48k)")
+    dl.add_argument("--default-sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
+                    help="Save RATE as the default sample rate for the format in use")
     dl.add_argument("--default-format", type=_audio_format_arg, default=None, metavar="FORMAT",
                     help="Save FORMAT as the default for every later download "
                          "(alone, it only saves; with a TARGET it also downloads)")

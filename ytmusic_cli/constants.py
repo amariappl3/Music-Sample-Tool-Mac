@@ -302,27 +302,51 @@ DOWNLOAD_KINDS = ("song", "album", "playlist")
 # compressed: they are bigger, not better. "best" keeps what YouTube sends.
 AUDIO_FORMATS = ("m4a", "mp3", "opus", "flac", "wav", "best")
 DEFAULT_AUDIO_FORMAT = "m4a"
-# The quality each format can be saved at (14.3.2; --quality). "auto" leaves it
-# to ffmpeg's encoder (what downloads did before). Bitrates are what the encoder
-# aims for; flac and wav choose the bit depth (16-bit is CD's). The sample rate
-# is kept as YouTube sends it (48 kHz, sometimes 44.1). Nothing here can add
-# detail that YouTube's audio (about 128-160 kbps, compressed) does not have.
-# m4a and opus have only "auto" for now: when YouTube's stream is already AAC
-# (m4a) or Opus, yt-dlp copies it as it is and would ignore a bitrate, so a
-# choice there would sometimes do nothing, silently. Checked with real files
-# in tests/test_14_youtube.py.
+# The quality each format can be saved at (--quality; 14.3.2, more choices in
+# 14.3.3). Bitrates are what the encoder aims for, in kilobits per second; flac
+# and wav choose the bit depth (16-bit is CD's). "auto" keeps YouTube's own
+# stream where it already is the format (m4a, opus) and otherwise leaves it to
+# ffmpeg's encoder. A bitrate is always applied: when YouTube's stream is
+# already AAC or Opus, the tool re-encodes it itself (download._reencode),
+# because yt-dlp would copy it and ignore the bitrate. Nothing here can add
+# detail that YouTube's audio (about 128-160 kbps, compressed) does not have;
+# lower bitrates save space and lose a little each time.
 AUDIO_QUALITIES: dict[str, tuple[str, ...]] = {
-    "m4a": ("auto",),
-    "mp3": ("auto", "128k", "192k", "256k", "320k"),
-    "opus": ("auto",),
+    "m4a": ("auto", "64k", "96k", "128k", "160k", "192k", "256k"),
+    "mp3": ("auto", "64k", "96k", "128k", "160k", "192k", "256k", "320k"),
+    "opus": ("auto", "32k", "48k", "64k", "96k", "128k", "160k"),
     "flac": ("auto", "16bit", "24bit"),
     "wav": ("auto", "16bit", "24bit"),
     "best": ("auto",),
 }
-DEFAULT_AUDIO_QUALITY = "auto"
+# The built-in default of each format (14.3.3): a balance of sound and size.
+# Your saved default (--default-quality) replaces it.
+DEFAULT_AUDIO_QUALITIES: dict[str, str] = {
+    "m4a": "128k", "mp3": "192k", "opus": "96k", "flac": "16bit", "wav": "16bit", "best": "auto",
+}
 # Every quality any format takes (for --quality's own check; the pairing with
 # the format is checked by quality_problem()).
 ALL_AUDIO_QUALITIES = tuple(dict.fromkeys(q for qs in AUDIO_QUALITIES.values() for q in qs))
+# The sample rate (--sample-rate, 14.3.3). "auto" keeps what YouTube sends
+# (48 kHz, sometimes 44.1); 44.1k is CD's, for older players. Opus always
+# plays at 48 kHz, so it has no choice; "best" is never converted.
+AUDIO_SAMPLE_RATES: dict[str, tuple[str, ...]] = {
+    "m4a": ("auto", "44.1k", "48k"),
+    "mp3": ("auto", "44.1k", "48k"),
+    "opus": ("auto",),
+    "flac": ("auto", "44.1k", "48k"),
+    "wav": ("auto", "44.1k", "48k"),
+    "best": ("auto",),
+}
+DEFAULT_SAMPLE_RATE = "auto"
+ALL_SAMPLE_RATES = ("auto", "44.1k", "48k")
+# The number ffmpeg takes for each choice (fixed: nothing typed reaches ffmpeg).
+SAMPLE_RATE_HZ = {"44.1k": "44100", "48k": "48000"}
+
+
+def default_quality(audio_format: str) -> str:
+    """The built-in default quality of `audio_format` ("auto" for an unknown one)."""
+    return DEFAULT_AUDIO_QUALITIES.get(audio_format, "auto")
 
 
 def quality_problem(audio_format: str, quality: str) -> Optional[str]:
@@ -337,6 +361,20 @@ def quality_problem(audio_format: str, quality: str) -> Optional[str]:
     if quality not in allowed:
         return (f"{audio_format} can be saved at: {', '.join(allowed)} (not {quality!r})."
                 if len(allowed) > 1 else f"{audio_format} has no quality setting (only 'auto').")
+    return None
+
+
+def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
+    """Why `rate` does not go with `audio_format` (a sentence), or None when it does (14.3.3).
+
+    Called by: the same places as quality_problem().
+    """
+    allowed = AUDIO_SAMPLE_RATES.get(audio_format)
+    if allowed is None:
+        return f"Choose a format from: {', '.join(AUDIO_FORMATS)}."
+    if rate not in allowed:
+        return (f"{audio_format} can be saved at sample rates: {', '.join(allowed)} (not {rate!r})."
+                if len(allowed) > 1 else f"{audio_format} keeps its own sample rate (only 'auto').")
     return None
 
 

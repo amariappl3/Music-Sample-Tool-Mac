@@ -221,7 +221,12 @@ services.charts_listing = lambda client, country="US": (
                                                             [SONG, ARTIST]))[1]
 services.download_format_default = lambda: STATE["format"]
 STATE["quality"] = {"mp3": "320k"}
-services.download_quality_default = lambda fmt: STATE["quality"].get(fmt, "auto")
+services.download_quality_default = lambda fmt: STATE["quality"].get(fmt, {"flac": "16bit"}.get(fmt, "auto"))
+STATE["rate"] = {}
+services.download_sample_rate_default = lambda fmt: STATE["rate"].get(fmt, "auto")
+services.set_download_sample_rate_default = lambda fmt, r: (CALLS.append(("default rate", fmt, r)),
+                                                            STATE["rate"].update({fmt: r}),
+                                                            f"{fmt} downloads now use sample rate {r}.")[2]
 services.set_download_quality_default = lambda fmt, q: (CALLS.append(("default quality", fmt, q)),
                                                         STATE["quality"].update({fmt: q}),
                                                         f"{fmt} downloads now use quality {q}.")[2]
@@ -431,7 +436,7 @@ check("Make default saves it (download --default-format) and the box shows the n
 # 14.3.2: the quality box follows the format in use.
 check("the quality box offers the format in use's choices (flac: a bit depth)",
       [d.audio_quality.itemData(i) for i in range(1, d.audio_quality.count())] == ["auto", "16bit", "24bit"]
-      and d.audio_quality.itemText(0) == "Default (auto)")
+      and d.audio_quality.itemText(0) == "Default (16bit)")
 d.audio_format.setCurrentIndex(d.audio_format.findData("mp3"))
 check("... mp3: bitrates, and mp3's own saved default", d.audio_quality.itemText(0) == "Default (320k)"
       and d.audio_quality.findData("128k") > 0 and d.audio_quality.findData("16bit") < 0)
@@ -451,6 +456,24 @@ d.default_button.click()
 check("Make default with only a quality picked saves it for the default format (flac)",
       wait_until(lambda: ("default quality", "flac", "24bit") in CALLS)
       and wait_until(lambda: d.audio_quality.itemText(0) == "Default (24bit)"))
+# 14.3.3: the sample-rate box, the same way.
+check("the sample-rate box offers auto, 44.1k, 48k for flac (default: auto)",
+      [d.sample_rate.itemData(i) for i in range(1, d.sample_rate.count())] == ["auto", "44.1k", "48k"]
+      and d.sample_rate.itemText(0) == "Default (auto)" and d.sample_rate.isEnabled())
+d.audio_format.setCurrentIndex(d.audio_format.findData("opus"))
+check("... opus is always 48 kHz: the box is off", not d.sample_rate.isEnabled())
+d.audio_format.setCurrentIndex(0)
+d.sample_rate.setCurrentIndex(d.sample_rate.findData("44.1k"))
+d.target.setText("https://music.youtube.com/watch?v=RRRRRRRRRRR")
+d.download_button.click()
+check("a picked sample rate goes to that download only (with the format shown); the box goes back",
+      wait_until(lambda: OPTS.get("download", {}).get("sample_rate") == "44.1k")
+      and d.sample_rate.currentIndex() == 0, str(OPTS.get("download")))
+d.sample_rate.setCurrentIndex(d.sample_rate.findData("48k"))
+d.default_button.click()
+check("Make default saves a sample rate for the default format",
+      wait_until(lambda: ("default rate", "flac", "48k") in CALLS)
+      and wait_until(lambda: d.sample_rate.itemText(0) == "Default (48k)"))
 d.target.clear()
 win.search.results.setCurrentRow(2)                     # an artist
 check("Download is off for an artist", not win.search.download_button.isEnabled())
@@ -599,7 +622,8 @@ d.target.setText("some song")
 d.kind.setCurrentIndex(0)
 d.download_button.click()
 check("download: --index, --limit, --album-fill, --video, --no-skip-existing, --yes, --cookies",
-      wait_until(lambda: OPTS.get("download") == {"audio_quality": None, "index": 2, "limit": 30,
+      wait_until(lambda: OPTS.get("download") == {"audio_quality": None, "sample_rate": None, "index": 2,
+                                                  "limit": 30,
                                                   "album_fill": "playlist",
                                                   "video": True, "skip_existing": False,
                                                   "never_ask": True, "login": "firefox"}),
