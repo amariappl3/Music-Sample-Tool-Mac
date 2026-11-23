@@ -1,15 +1,15 @@
 """
-14.1.3 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.2.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.1.3.py <command> ...      (same commands as 12.2.1)
-    python 14.1.3.py gui                (the window; needs PySide6)
-    14.1.3.py is only the starting point; all code is in this folder,
+    python 14.2.0.py <command> ...      (same commands as 12.2.1)
+    python 14.2.0.py gui                (the window; needs PySide6)
+    14.2.0.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.1.3)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.2.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -358,7 +358,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.1.3.py queue play
+        YTMUSIC_TRACE=1 python 14.2.0.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -659,6 +659,40 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.2.0 (over 14.1.3 and 14.1.3_Mac) — a redesigned window
+    - NEW  A sidebar with five pages (Listen, Downloads, Logins, Browse,
+           Help) replaces the tabs; menus File, View, Playback, Logins and
+           Help; keyboard shortcuts (Help > Keyboard shortcuts).
+    - NEW  Themes (ytmusic_gui/theme.py): light, dark or like your system,
+           and an accent colour: lavender (default), blue, teal, rose or
+           amber, chosen in View > Theme and kept in window.json. Every
+           pair meets WCAG AA contrast (4.5:1).
+    - CHG  One login for the window, in the sidebar, used by Play, Play
+           queue and Download (it replaces the three per-action login lists
+           under "More options"). Anonymous first stays the default.
+    - NEW  The message log can be hidden (View > Show message log, kept in
+           window.json); problems that arrive meanwhile are counted on the
+           status bar's Log button, so none is missed.
+    - NEW  Search results on two lines: kind, title in bold, then artists,
+           album, length and year in the full text colour; marks for
+           "In library" (services.in_library) and "Unavailable".
+    - NEW  The player bar: drawn icons that follow the theme, a larger
+           Play/Pause, and a bar you can click or drag to jump in the track
+           (services.player_seek, MpvSession.seek_to: checked input, kept
+           inside the track, mpv's answer checked).
+    - NEW  Esc drops the jobs still waiting their turn; a running search or
+           lookup has its result ignored; a running play, add or download
+           always finishes; each dropped job says so (workers.JobRunner).
+    - NEW  Hints in empty lists, tooltips on every icon button, the track
+           playing now in bold in the queue.
+    - CHG  14.1.3.py is now 14.2.0.py; tests/stress_14_1_3.py and
+           tests/test_14_1_3.py are now tests/stress_14_2_0.py and
+           tests/test_14_2_0.py.
+    - TEST test_14_gui.py section 13 (43 new checks: 89 -> 132).
+    - MAC  The Mac folder gets the same changes (14.2.0_Mac; program
+           version 14.2.0). Fusion looks the same on macOS; Ctrl in the
+           shortcuts is the Command key there.
 
 CHANGES IN 14.1.3_Mac (over 14.1.3; the program still says 14.1.3) — a Mac
     The Mac version is its own folder, 14.1.3_Mac. Linux behaves exactly
@@ -1357,4 +1391,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.1.3"
+__version__ = "14.2.0"
