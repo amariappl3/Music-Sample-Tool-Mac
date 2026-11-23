@@ -148,6 +148,9 @@ class NotesBox(QWidget):
         self._popped_for: set[str] = set()       # notes whose pop-out opened by itself already
         self.popout: Optional[NotesPopout] = None
         self._edit_files: dict[str, Path] = {}   # note key -> its private editing copy (open_external)
+        # note key -> (the copy's text as last written or taken, the note's `updated` then): a save in
+        # the editor is a change only if the copy differs, and it replaces only that version of the note.
+        self._edit_seen: dict[str, tuple[str, float]] = {}
         self._watcher = QFileSystemWatcher(self)
 
         self.each_track = QToolButton()
@@ -326,6 +329,8 @@ class NotesBox(QWidget):
             return
         self._dirty = False
         self._expected = saved.updated if saved else 0.0
+        if self._key in self._edit_seen:                # an editor's copy is open: this is now its base
+            self._edit_seen[self._key] = (self._edit_seen[self._key][0], self._expected)
         self._set_state("Saved." if saved else "Note deleted (empty).")
         self.note_saved.emit(self._key)            # MainWindow updates the archival copies (on a worker)
 
@@ -378,14 +383,16 @@ class NotesBox(QWidget):
             self._set_state("No text editor is chosen or it is not installed: choose one in File > Settings.",
                             error=True)
             return
+        text = self.text.toPlainText()
         try:
-            path = note_editors.edit_file_for(self._key, self.text.toPlainText())
+            path = note_editors.edit_file_for(self._key, text)
             note_editors.open_in_editor(editor, path)
         except (OSError, services.YTMusicWrapperError) as exc:
             self._set_state(f"The text editor could not be opened: {exc}", error=True)
             self._report(f"Notes: the text editor could not be opened: {exc}", True)
             return
         self._edit_files[self._key] = path
+        self._edit_seen[self._key] = (text, self._expected if self._expected is not None else 0.0)
         for watched in (str(path), str(path.parent)):
             if watched not in self._watcher.files() + self._watcher.directories():
                 self._watcher.addPath(watched)
@@ -399,28 +406,54 @@ class NotesBox(QWidget):
         self._edit_timer.start()
 
     def _take_edit_file(self) -> None:
-        """The editor's writes have settled: take its copy of the note shown (then saved as usual).
+        """The editor's writes have settled: take every copy that changed.
 
-        Only the copy of the note shown now is read; another note's copy is left as it is.
+        The copy of the note shown goes into the box (then saved as usual). A
+        copy of another note (you saved in the editor after clicking something
+        else) is saved straight to notes.json, but only over the version it was
+        opened on: if that note changed since, nothing is replaced and you are
+        told (your text stays in the editor's copy).
+        Called by: the settle timer, close_editing().
         """
         for watched in self._edit_files.values():   # a file replaced by a save is a new file: watch it again
             if watched.exists() and str(watched) not in self._watcher.files():
                 self._watcher.addPath(str(watched))
-        path = self._edit_files.get(self._key or "")
-        if path is None:
-            return
-        try:
-            text = note_editors.read_edit_file(path)
-        except services.YTMusicWrapperError as exc:
-            self._set_state(f"Not taken from the text editor: {exc}", error=True)
-            return
-        if text is None or text == self.text.toPlainText():
-            return
-        self.text.setPlainText(text)               # counts as typing: saved after the usual pause
-        self._set_state("Taken from the text editor; saving ...")
+        for key, path in list(self._edit_files.items()):
+            try:
+                text = note_editors.read_edit_file(path)
+            except services.YTMusicWrapperError as exc:
+                if key == self._key:
+                    self._set_state(f"Not taken from the text editor: {exc}", error=True)
+                self._report(f"Notes: not taken from the text editor ({key}): {exc}", True)
+                continue
+            seen, base = self._edit_seen.get(key, ("", 0.0))
+            if text is None or text == seen:
+                continue
+            if key == self._key:
+                self._edit_seen[key] = (text, base)
+                if text != self.text.toPlainText():
+                    self.text.setPlainText(text)    # counts as typing: saved after the usual pause
+                    self._set_state("Taken from the text editor; saving ...")
+                continue
+            try:
+                saved = services.note_set(key, text, expected=base)
+            except services.YTMusicWrapperError as exc:
+                self._report(f"Notes: your text editor's save of {key} was not taken: {exc}", True)
+                continue
+            self._edit_seen[key] = (text, saved.updated if saved else 0.0)
+            self.note_saved.emit(key)
+            self._report(f"Notes: {key} saved from the text editor.", False)
+
+    def reload(self) -> None:
+        """Show the note again from notes.json (it was changed by an import). Called by: MainWindow."""
+        self.save()
+        self._key = None
+        self._load()
 
     def close_editing(self) -> None:
-        """The window closes: save, close the pop-out and delete the editing copies."""
+        """The window closes: take the editors' last saves, save, close the pop-out, delete the copies."""
+        self._edit_timer.stop()
+        self._take_edit_file()                     # a save made in the editor just before closing counts
         self.save()
         if self.popout is not None:
             self.popout.close()

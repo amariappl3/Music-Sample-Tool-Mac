@@ -689,7 +689,25 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
         parked = _check_tags_with_acoustid(task, lib, names, final_path, mode=mode)
         if parked is not None:
             return parked
+    _copy_note_to_track(task.video_id, Path(task.library_root), final_path)
     return task.url, True, str(final_path), None
+
+
+def _copy_note_to_track(video_id: str, library_root: Path, final_path: Path) -> None:
+    """A song you have a note on was downloaded: write its archival copies, if you keep them (14.3.3).
+
+    A copy that cannot be written is said as a warning; the download itself
+    has succeeded and stays so. Called by: _download_track().
+    """
+    from .note_copies import update_copies   # only here: most downloads have no note
+    try:
+        done = update_copies(f"song:{video_id}", library_root, audio=final_path)
+    except (OSError, YTMusicWrapperError) as exc:
+        get_ui().say(f"Warning: your note's archival copy for {final_path.name} was not written: "
+                     f"{_clamp_text(str(exc), 200)}", error=True)
+        return
+    if done:
+        _trace("_copy_note_to_track", ", ".join(done))
 
 
 def _settle_existing_track(task: TrackTask, lib: "LibraryIndex", names: _TrackNames,

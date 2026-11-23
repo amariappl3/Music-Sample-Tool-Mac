@@ -1092,6 +1092,235 @@ try:
 finally:
     notes._config_dir = real_dir
 
+print("21. archival copies of notes, and notes bundles (14.3.3)")
+import json as _json2  # noqa: E402
+import shutil as _shutil  # noqa: E402
+import subprocess as _sp  # noqa: E402
+import zipfile  # noqa: E402
+from ytmusic_cli import note_copies, notes_bundle  # noqa: E402
+from ytmusic_cli.storage import LibraryIndex  # noqa: E402
+lib_root = _home / "copies-lib"
+(lib_root / "Art" / "Alb").mkdir(parents=True)
+track = lib_root / "Art" / "Alb" / "Song [CCCCCCCCCCC].m4a"
+ffmpeg_bin = _shutil.which("ffmpeg")
+if ffmpeg_bin:
+    _sp.run([ffmpeg_bin, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", "-metadata",
+             "comment=https://music.youtube.com/watch?v=CCCCCCCCCCC", "-metadata", "artist=Art", str(track)],
+            check=True, timeout=60)
+else:
+    track.write_bytes(b"\0" * 2048)
+LibraryIndex(lib_root).record("CCCCCCCCCCC", track, artist="Art", album="Alb", title="Song")
+nstore = notes.NotesStore()
+nstore.set("song:CCCCCCCCCCC", "keep this one")
+check("copies are off until turned on: nothing is written with the music",
+      note_copies.copies_setting() == (False, False)
+      and note_copies.update_copies("song:CCCCCCCCCCC", lib_root) == []
+      and not note_copies.sidecar_path(track).exists())
+said = note_copies.store_copies("file")
+done = note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
+side = note_copies.sidecar_path(track)
+check("file: a .note.txt beside the track, with the song's name and link, then the note (0600)",
+      "beside" in said and side.name == "Song [CCCCCCCCCCC].note.txt"
+      and side.read_text(encoding="utf-8").startswith("YouTube Music note: Song\nhttps://music.youtube.com/watch?v=CCCCCCCCCCC")
+      and side.read_text(encoding="utf-8").rstrip().endswith("keep this one")
+      and (side.stat().st_mode & 0o777) == 0o600, str(done))
+
+
+def comment_of(path):
+    """The comment tag of a file, read with ffprobe."""
+    out = _sp.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment", "-of", "csv=p=0", str(path)],
+                  capture_output=True, text=True, timeout=60).stdout.strip()
+    return out.strip('"')
+
+
+if ffmpeg_bin and _shutil.which("ffprobe"):
+    note_copies.store_copies("both")
+    note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
+    check("tags: the comment holds the note, then the song's link; the other tags stay",
+          comment_of(track) == "keep this one\n\nhttps://music.youtube.com/watch?v=CCCCCCCCCCC"
+          and "Art" in _sp.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=artist", "-of", "csv=p=0",
+                                str(track)], capture_output=True, text=True).stdout, comment_of(track))
+    nstore.set("song:CCCCCCCCCCC", "")
+    note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
+    check("a deleted note: the .note.txt goes, and the comment is the link alone again (nothing lost)",
+          not side.exists() and comment_of(track) == "https://music.youtube.com/watch?v=CCCCCCCCCCC")
+    nstore.set("song:CCCCCCCCCCC", "back again")
+    trap = track.with_name(f"{track.stem}.notetag{track.suffix}")
+    trap.symlink_to(_home / "tag-elsewhere.m4a")
+    try:
+        note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
+        check("a temporary tag file that is a link is refused (nothing written through it)", False)
+    except services.YTMusicWrapperError:
+        check("a temporary tag file that is a link is refused (nothing written through it)",
+              not (_home / "tag-elsewhere.m4a").exists())
+    trap.unlink()
+side_trap = note_copies.sidecar_path(track)
+side_trap.unlink(missing_ok=True)
+side_trap.symlink_to(_home / "side-elsewhere.txt")
+note_copies.store_copies("file")
+try:
+    note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
+    check("a .note.txt that is a link is refused (never written through)", False)
+except services.YTMusicWrapperError:
+    check("a .note.txt that is a link is refused (never written through)",
+          not (_home / "side-elsewhere.txt").exists())
+side_trap.unlink()
+for bad in ("all", "", "../x"):
+    try:
+        note_copies.store_copies(bad)
+        check(f"--copies refuses {bad!r}", False)
+    except services.YTMusicWrapperError:
+        check(f"--copies refuses {bad!r}", True)
+note_copies.store_copies("none")
+check("off again: the setting is gone, copies already written are left", "note_copies" not in
+      cookie_files._load_cookie_config())
+nstore.set("album:MPREb_abcdefg", "an album note")
+bundle = _home / "export-one"
+report = notes_bundle.export_bundle(bundle, lib_root, store=nstore)
+zpath = _home / "export-one.zip"
+with zipfile.ZipFile(zpath) as z:
+    names = sorted(z.namelist())
+    manifest = _json2.loads(z.read("manifest.json"))
+check("export: a new .zip with the manifest, every note as text, and the song's track",
+      report.notes == 2 and report.tracks == 1 and zpath.is_file() and (zpath.stat().st_mode & 0o777) == 0o600
+      and "audio/Art/Alb/Song [CCCCCCCCCCC].m4a" in names and "notes/album_MPREb_abcdefg.txt" in names
+      and manifest["audio"]["song:CCCCCCCCCCC"]["artist"] == "Art", str(names))
+try:
+    notes_bundle.export_bundle(zpath, lib_root, store=nstore)
+    check("export never overwrites a file", False)
+except services.YTMusicWrapperError:
+    check("export never overwrites a file", not list(_home.glob(".export-one.zip.part")))
+other_cfg = _home / "other-cfg"
+other_lib = _home / "other-lib"
+other_store = notes.NotesStore(other_cfg)
+other_store.set("album:MPREb_abcdefg", "their own album note")
+saved_cfg_env = os.environ["XDG_CONFIG_HOME"]
+report = notes_bundle.import_bundle(zpath, other_lib, store=other_store)
+check("import: new notes added, a note you have with other text kept as yours, the track placed and recorded",
+      report.notes == 1 and report.kept == 1 and report.tracks == 1
+      and other_store.get("album:MPREb_abcdefg").text == "their own album note"
+      and other_store.get("song:CCCCCCCCCCC").text == "back again"
+      and (LibraryIndex(other_lib).lookup("CCCCCCCCCCC") or Path("/")).resolve()
+      == (other_lib / "Art" / "Alb" / "Song [CCCCCCCCCCC].m4a").resolve(), str(report))
+report = notes_bundle.import_bundle(zpath, other_lib, replace=True, store=other_store)
+check("import --replace takes the bundle's text; a track you have is not copied again",
+      other_store.get("album:MPREb_abcdefg").text == "an album note" and report.tracks == 0)
+
+
+def hostile(name, files, manifest_audio=None, notes_part=None):
+    """A bundle made to attack: `files` {name: bytes}, a manifest naming them."""
+    path = _home / f"hostile-{name}.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        for member, data in files.items():
+            if member.startswith("LINK:"):
+                info = zipfile.ZipInfo(member[5:])
+                info.external_attr = (0o120777 << 16)
+                z.writestr(info, data)
+            else:
+                z.writestr(member, data)
+        z.writestr("manifest.json", _json2.dumps({"format": "ytmusic-notes-bundle", "version": 1,
+                                                  "notes": notes_part or {}, "audio": manifest_audio or {}}))
+    return path
+
+
+lib3 = _home / "lib3"
+for label, rel in (("dotdot", "../../escape.m4a"), ("absolute", "/tmp/escape.m4a"), ("backslash", "..\\x.m4a"),
+                   ("script", "Art/run.sh"), ("control", "Art/\x1b[31m.m4a")):
+    path = hostile(label, {f"audio/{rel}": b"x" * 100},
+                   {"song:DDDDDDDDDDD": {"path": rel, "artist": "A", "album": "B", "title": "T"}})
+    report = notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / f"cfg-{label}"))
+    check(f"hostile bundle ({label}): the track is refused and nothing lands outside the library",
+          report.tracks == 0 and report.skipped and not (_home / "escape.m4a").exists()
+          and not Path("/tmp/escape.m4a").exists(), str(report.skipped))
+path = hostile("link", {"LINK:audio/Art/l.m4a": b"/etc/passwd"},
+               {"song:DDDDDDDDDDD": {"path": "Art/l.m4a"}})
+report = notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / "cfg-link"))
+check("hostile bundle (a link inside the zip): never followed or made",
+      report.tracks == 0 and not (lib3 / "Art" / "l.m4a").exists(), str(report.skipped))
+(lib3 / "Art").mkdir(parents=True, exist_ok=True)
+(lib3 / "Out").symlink_to(_home)
+path = hostile("symlinked-folder", {"audio/Out/escape2.m4a": b"x" * 100},
+               {"song:EEEEEEEEEEE": {"path": "Out/escape2.m4a"}})
+report = notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / "cfg-sf"))
+check("hostile bundle (a library folder that is a link out): refused", report.tracks == 0
+      and not (_home / "escape2.m4a").exists(), str(report.skipped))
+path = hostile("notes", {}, None, {"song:../x": {"text": "a"}, "evil:AAAAAAAAAAA": {"text": "b"},
+                                   "song:FFFFFFFFFFF": {"text": "ok\x1b]52;c;x\x07"},
+                                   "song:GGGGGGGGGGG": {"text": "y" * (notes._MAX_NOTE_CHARS + 5)}})
+st = notes.NotesStore(_home / "cfg-notes")
+report = notes_bundle.import_bundle(path, lib3, store=st)
+check("hostile bundle (bad notes): bad keys and over-long notes skipped; text cleaned like a typed note",
+      report.notes == 1 and st.get("song:FFFFFFFFFFF").text == "ok]52;c;x" and len(report.skipped) == 3,
+      str(report.skipped))
+bomb = _home / "bomb.zip"
+with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("manifest.json", b" " * (notes_bundle._MAX_MANIFEST_BYTES + 10))
+try:
+    notes_bundle.import_bundle(bomb, lib3, store=notes.NotesStore(_home / "cfg-bomb"))
+    check("a manifest bigger than its cap (a zip bomb) is refused while reading", False)
+except services.YTMusicWrapperError as exc:
+    check("a manifest bigger than its cap (a zip bomb) is refused while reading", "too big" in str(exc), str(exc))
+fake = _home / "fake.zip"
+with zipfile.ZipFile(fake, "w") as z:
+    z.writestr("manifest.json", '{"format": "something-else", "notes": {}}')
+for label, path in (("another kind of zip", fake), ("not a zip at all", zpath.with_name("plain.txt"))):
+    if label == "not a zip at all":
+        path.write_text("hello", encoding="utf-8")
+    try:
+        notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / "cfg-fake"))
+        check(f"refused: {label}", False)
+    except services.YTMusicWrapperError:
+        check(f"refused: {label}", True)
+
+# Takeover review (14.3.3): damaged zips are refused with a message, sizes are counted as read.
+def damaged(name, manifest_audio, files, flip):
+    """A stored (uncompressed) bundle with one byte changed in the member named `flip` (a bad checksum)."""
+    path = _home / f"damaged-{name}.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        for member, data in files.items():
+            z.writestr(member, data)
+        z.writestr("manifest.json", _json2.dumps({"format": "ytmusic-notes-bundle", "version": 1,
+                                                  "notes": {"song:HHHHHHHHHHH": {"text": "fine"}},
+                                                  "audio": manifest_audio}))
+    raw = bytearray(path.read_bytes())
+    marker = b'"fine"' if flip == "manifest.json" else files[flip][:16]
+    at = raw.index(marker) + 2
+    raw[at] ^= 0x01
+    path.write_bytes(bytes(raw))
+    return path
+
+
+path = damaged("manifest", {}, {}, "manifest.json")
+try:
+    notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / "cfg-dm"))
+    check("a bundle whose manifest fails its checksum is refused with a message (no crash)", False)
+except services.YTMusicWrapperError as exc:
+    check("a bundle whose manifest fails its checksum is refused with a message (no crash)",
+          "damaged" in str(exc), str(exc))
+path = damaged("track", {"song:IIIIIIIIIII": {"path": "Art/bad.m4a"}},
+               {"audio/Art/bad.m4a": b"TRACKDATA-" * 50}, "audio/Art/bad.m4a")
+report = notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / "cfg-dt"))
+check("... a track that fails its checksum is skipped and named; nothing half-written is left",
+      report.tracks == 0 and report.notes == 1 and any("IIIIIIIIIII" in s for s in report.skipped)
+      and not (lib3 / "Art" / "bad.m4a").exists() and not list((lib3 / "Art").glob(".*.import")),
+      str(report.skipped))
+real_total = notes_bundle._MAX_TOTAL_BYTES
+notes_bundle._MAX_TOTAL_BYTES = 1500
+try:
+    path = hostile("total", {"audio/Big/one.m4a": b"a" * 1000, "audio/Big/two.m4a": b"b" * 1000},
+                   {"song:JJJJJJJJJJJ": {"path": "Big/one.m4a"}, "song:KKKKKKKKKKK": {"path": "Big/two.m4a"}})
+    report = notes_bundle.import_bundle(path, lib3, store=notes.NotesStore(_home / "cfg-total"))
+    check("the bundle's size limit counts the bytes really written (the second track stops, nothing left of it)",
+          report.tracks == 1 and len(report.skipped) == 1 and not list((lib3 / "Big").glob(".*.import")),
+          str(report.skipped))
+finally:
+    notes_bundle._MAX_TOTAL_BYTES = real_total
+try:
+    notes_bundle.import_bundle(_home, lib3, store=notes.NotesStore(_home / "cfg-dir"))
+    check("importing a folder (not a file) is refused", False)
+except services.YTMusicWrapperError:
+    check("importing a folder (not a file) is refused", True)
+
 print("20. leaving no empty folders behind at exit (14.3.2)")
 from ytmusic_cli import keyring_logins  # noqa: E402
 gone = _home / "gone-runtime"

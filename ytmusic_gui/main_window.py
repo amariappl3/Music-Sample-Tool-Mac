@@ -39,10 +39,10 @@ line's keep-alive. Press Stop to close it.
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QActionGroup, QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
+    QApplication, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
     QWidget,
 )
 
@@ -69,6 +69,7 @@ from .sidebar import BROWSE, DOWNLOADS, HELP, LISTEN, LOGINS, PAGES, Sidebar
 from .workers import JobRunner
 
 _STATUS_MS = 8000         # how long a message stays in the status bar
+_COPIES_AFTER_MS = 4000   # a note's archival copies are written this long after its last save
 
 # Help > Keyboard shortcuts (fixed text; shown as plain text).
 SHORTCUTS = """\
@@ -123,6 +124,15 @@ class MainWindow(QMainWindow):
         self.browse = BrowsePanel(self.work, self.report)
         self.help = HelpPanel()
         self.notes = NotesBox(self.report, lambda: self._settings.notes_editor, self._save_notes_editor)
+        # Archival copies (14.3.3) are refreshed a few seconds after a note's last save, not at every
+        # pause in typing: writing a tag rewrites the whole track file.
+        self._library_root: Optional[Path] = None
+        self._copies_due: set[str] = set()
+        self._copies_timer = QTimer(self)
+        self._copies_timer.setSingleShot(True)
+        self._copies_timer.setInterval(_COPIES_AFTER_MS)
+        self._copies_timer.timeout.connect(self._write_note_copies)
+        self.notes.note_saved.connect(self._note_saved)
         self.sidebar.add_notes(self.notes)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -217,6 +227,12 @@ class MainWindow(QMainWindow):
         self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
         self.settings_action.triggered.connect(self.edit_settings)
         file_menu.addSeparator()
+        # 14.3.3: notes as a bundle (a .zip with the notes and their songs' tracks).
+        self.export_notes_action = file_menu.addAction("&Export notes ...")
+        self.export_notes_action.triggered.connect(self.export_notes)
+        self.import_notes_action = file_menu.addAction("&Import notes ...")
+        self.import_notes_action.triggered.connect(self.import_notes)
+        file_menu.addSeparator()
         close_action = file_menu.addAction("&Close window (the music keeps playing)")
         close_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Quit))
         if close_action.shortcut().isEmpty():          # some desktops define no "Quit" key
@@ -307,6 +323,80 @@ class MainWindow(QMainWindow):
                 self._note_follow(self.search.view)
             elif index == BROWSE:
                 self._note_follow(self.browse.view)
+
+    def _note_saved(self, key: str) -> None:
+        """A note was saved: its archival copies follow a little later (see _COPIES_AFTER_MS)."""
+        self._copies_due.add(key)
+        self._copies_timer.start()
+
+    def _write_note_copies(self, now: bool = False) -> None:
+        """Write the archival copies of the notes saved lately (on the work runner; `now`: here, at closing)."""
+        self._copies_timer.stop()
+        keys, root = sorted(self._copies_due), self._library_root
+        self._copies_due.clear()
+        if not keys or root is None:
+            return
+
+        def done(problems: object) -> None:
+            for line in problems if isinstance(problems, list) else []:
+                self.report(f"Notes: the archival copy was not written: {line}", True)
+
+        if now:
+            done(services.notes_update_copies(keys, root))
+        else:
+            self.work.submit(lambda: services.notes_update_copies(keys, root), done,
+                             lambda message, bug: self.report(message, True), "Copy notes")
+
+    def export_notes(self) -> None:
+        """File > Export notes: every note, and the tracks of the song notes, to a new .zip bundle."""
+        root = self._library_root
+        if root is None:
+            self.report("Wait until the window is ready (the library is being opened).", True)
+            return
+        path, _filter = QFileDialog.getSaveFileName(self, "Export notes", str(Path.home() / "ytmusic-notes.zip"),
+                                                    "Notes bundle (*.zip)")
+        if not path:
+            return
+        with_audio = QMessageBox.question(
+            self, "Export notes", "Put the downloaded tracks of your song notes in the bundle too?\n\n"
+            "Yes: one package to move to another computer. No: the notes alone (small).") \
+            == QMessageBox.StandardButton.Yes
+        self.notes.save()
+
+        def done(report: object) -> None:
+            if isinstance(report, services.BundleReport):
+                self.report(f"Exported {report.notes} note(s) and {report.tracks} track(s) to {report.path}")
+                for line in report.skipped:
+                    self.report(f"Export: skipped {line}", True)
+
+        self.work.submit(lambda: services.notes_export(path, root, with_audio=with_audio), done,
+                         lambda message, bug: self.report(message, True), "Export notes")
+
+    def import_notes(self) -> None:
+        """File > Import notes: a bundle's notes into yours, its tracks into your library."""
+        root = self._library_root
+        if root is None:
+            self.report("Wait until the window is ready (the library is being opened).", True)
+            return
+        path, _filter = QFileDialog.getOpenFileName(self, "Import notes", str(Path.home()), "Notes bundle (*.zip)")
+        if not path:
+            return
+        replace = QMessageBox.question(
+            self, "Import notes", "If a note you already have says something else in the bundle, take the "
+            "bundle's text?\n\nNo (recommended): keep yours.") == QMessageBox.StandardButton.Yes
+        self.notes.save()
+
+        def done(report: object) -> None:
+            if isinstance(report, services.BundleReport):
+                self.report(f"Imported {report.notes} note(s) and {report.tracks} track(s) from {report.path}"
+                            + (f"; {report.kept} note(s) you had with other text kept as yours" if report.kept
+                               else ""))
+                for line in report.skipped:
+                    self.report(f"Import: skipped {line}", True)
+                self.notes.reload()
+
+        self.work.submit(lambda: services.notes_import(path, root, replace=replace), done,
+                         lambda message, bug: self.report(message, True), "Import notes")
 
     def _save_notes_editor(self, choice: str) -> None:
         """Keep the text editor chosen for notes (window.json). Called by: the Notes box."""
@@ -457,6 +547,18 @@ class MainWindow(QMainWindow):
         except (OSError, YTMusicWrapperError) as exc:
             self.report(f"The settings could not be saved: {exc}", True)
             return
+        copies, root = dialog.copies_change(), self._library_root
+        if copies is not None and root is not None:
+
+            def copies_done(value: object) -> None:
+                if isinstance(value, tuple):
+                    message, count, problems = value
+                    self.report(message + (f" Copies written for {count} song(s)." if copies != "none" else ""))
+                    for line in problems:
+                        self.report(f"Notes: the archival copy was not written: {line}", True)
+
+            self.work.submit(lambda: services.set_notes_copies(copies, root), copies_done,
+                             lambda message, bug: self.report(message, True), "Archival copies of notes")
         self._settings = new
         self._given = (False, False, False)
         self._outdir, self._auth, self._use_tracker = new.outdir, new.auth, new.use_tracker
@@ -512,6 +614,7 @@ class MainWindow(QMainWindow):
 
         def ready(value: tuple[services.YouTubeMusic, Path]) -> None:
             client, root = value
+            self._library_root = root
             self.search.set_ready(client, root)
             self.queue.set_ready(root)
             self.downloads.set_ready(client)
@@ -538,6 +641,7 @@ class MainWindow(QMainWindow):
         if it is running.
         """
         self.notes.close_editing()                 # a note typed in the last second is kept
+        self._write_note_copies(now=True)          # and its archival copies, if you keep them
         self.player_bar.stop_polling()
         self.queue.stop_polling()
         self.downloads.stop_polling()

@@ -627,6 +627,17 @@ def _build_parser() -> argparse.ArgumentParser:
     nt.add_argument("text", nargs="*", help="The note to save (replaces the old one); none: show it")
     nt.add_argument("--clear", action="store_true", help="Delete the note")
     nt.add_argument("--list", action="store_true", help="Every note, newest first")
+    nt.add_argument("--copies", choices=("none", "file", "tags", "both"), default=None,
+                    help="Archival copies with each downloaded song: a .note.txt beside it (file), its "
+                         "comment tag (tags), both, or none (the default); turning them on writes them now")
+    nt.add_argument("--export", default=None, metavar="FILE.zip",
+                    help="Write your notes (all, or the TARGETs given) and their songs' tracks to a new bundle")
+    nt.add_argument("--import", dest="import_from", default=None, metavar="FILE.zip",
+                    help="Add a bundle's notes to yours, and its tracks to your library")
+    nt.add_argument("--replace", action="store_true",
+                    help="(--import) take the bundle's text for a note you have with other text")
+    nt.add_argument("--no-audio", action="store_true", help="(--export/--import) notes only, no tracks")
+    _add_library_opts(nt)
     _add_output_opts(nt)
 
     gw = sub.add_parser("gui", help="Open the window (needs PySide6; see `help overview`)",

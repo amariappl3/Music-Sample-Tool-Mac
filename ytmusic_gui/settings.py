@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
 )
 
-from ytmusic_cli import note_editors
+from ytmusic_cli import note_editors, services
 from ytmusic_cli.constants import _DEFAULT_LIBRARY, _MAX_INPUT, YTMusicWrapperError
 from ytmusic_cli.cookie_files import _atomic_write_private, _config_dir
 from ytmusic_cli.hardening import _read_small_file
@@ -156,6 +156,16 @@ class SettingsDialog(QDialog):
             self.notes_editor.addItem(label, editor_id)
         found = self.notes_editor.findData(current.notes_editor) if current.notes_editor else 0
         self.notes_editor.setCurrentIndex(max(found, 0))
+        # 14.3.3: archival copies of song notes, kept with the downloaded tracks (note --copies).
+        self.note_copies = QComboBox()
+        self.note_copies.setAccessibleName("Archival copies of notes")
+        for value, label in (("none", "None (notes stay in the tool only)"),
+                             ("file", "A .note.txt beside each downloaded song"),
+                             ("tags", "In each downloaded song's comment tag"),
+                             ("both", "Both (recommended for archiving)")):
+            self.note_copies.addItem(label, value)
+        self._copies_before = services.notes_copies_choice()
+        self.note_copies.setCurrentIndex(max(self.note_copies.findData(self._copies_before), 0))
         self.problem = plain_label("")
         layout = QVBoxLayout(self)
         for label, box, button in (("Library folder (--outdir):", self.outdir, self.outdir_button),
@@ -169,6 +179,8 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.tracker)
         layout.addWidget(plain_label("Text editor for notes (the pop-out editor's \"Open in text editor\"):"))
         layout.addWidget(self.notes_editor)
+        layout.addWidget(plain_label("Archival copies of your song notes, kept with the music (optional):"))
+        layout.addWidget(self.note_copies)
         layout.addWidget(plain_label("Changes restart the window's connection to YouTube Music. "
                                      "The player keeps playing."))
         layout.addWidget(self.problem)
@@ -201,6 +213,11 @@ class SettingsDialog(QDialog):
             self.problem.setText(f"Not saved: {exc}")
             return
         self.accept()
+
+    def copies_change(self) -> Optional[str]:
+        """The archival-copies choice if it was changed, else None. Called by: MainWindow, after OK."""
+        chosen = str(self.note_copies.currentData())
+        return chosen if chosen != self._copies_before else None
 
     def result_settings(self) -> WindowSettings:
         """What the dialog shows now, as settings. Called by: MainWindow, after OK."""

@@ -86,6 +86,7 @@ from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
 from .notes import Note, NoteChanged, NotesStore, link_kind, make_key, note_key
+from .notes_bundle import BundleReport
 from .secret_files import _acoustid_api_key
 from .commands_download import (
     _collect_download, _describe_question, _login_offered, _queued_lines, _recent_job_lines,
@@ -111,6 +112,7 @@ __all__ = [
     "download_sample_rate_default", "set_download_sample_rate_default", "AUDIO_SAMPLE_RATES",
     "sample_rate_problem",
     "Note", "NoteChanged", "note_key_for", "note_key_for_listing", "note_get", "note_set", "notes_file",
+    "BundleReport", "notes_copies_choice", "set_notes_copies", "notes_update_copies", "notes_export", "notes_import",
     "login_import", "login_folder", "login_remove_profile",
     "LoginSettings", "login_settings", "login_overview", "login_choices", "login_use", "login_signin", "login_logout",
     "login_keep", "login_keep_test", "login_user_browsers", "login_set_auth_file",
@@ -913,3 +915,48 @@ def note_set(key: str, text: str, title: str = "", *, expected: Optional[float] 
 def notes_file() -> Path:
     """Where the notes are kept (shown in the Notes box's tooltip)."""
     return _NOTES.path
+
+
+# ---- notes: archival copies and bundles (14.3.3) ------------------------------
+
+def notes_copies_choice() -> str:
+    """Which archival copies are kept: none, file, tags or both (note_copies.py)."""
+    from .note_copies import copies_choice
+    return copies_choice()
+
+
+def set_notes_copies(choice: str, root: Path) -> tuple[str, int, list[str]]:
+    """Save which copies to keep and write them for every note now; (what to say, how many, problems).
+
+    Called by: the window (File > Settings), on a worker (it can rewrite many files).
+    """
+    from .note_copies import store_copies, update_all_copies
+    message = store_copies(choice)
+    count, problems = update_all_copies(root) if choice != "none" else (0, [])
+    return message, count, problems
+
+
+def notes_update_copies(keys: list[str], root: Path) -> list[str]:
+    """Bring the copies of `keys` in step; returns the problems (one line each). Called by: the window."""
+    from .note_copies import copies_setting, update_copies
+    if copies_setting() == (False, False):
+        return []
+    problems = []
+    for key in keys:
+        try:
+            update_copies(key, root, store=_NOTES)
+        except (OSError, YTMusicWrapperError) as exc:
+            problems.append(f"{key}: {_clamp_text(str(exc), 200)}")
+    return problems
+
+
+def notes_export(path: str, root: Path, *, with_audio: bool = True) -> BundleReport:
+    """Every note (and its songs' tracks) to a new bundle. Called by: the window (File > Export notes)."""
+    from .notes_bundle import export_bundle
+    return export_bundle(Path(path), root, with_audio=with_audio, store=_NOTES)
+
+
+def notes_import(path: str, root: Path, *, replace: bool = False, with_audio: bool = True) -> BundleReport:
+    """A bundle's notes and tracks into yours. Called by: the window (File > Import notes)."""
+    from .notes_bundle import import_bundle
+    return import_bundle(Path(path), root, replace=replace, with_audio=with_audio, store=_NOTES)

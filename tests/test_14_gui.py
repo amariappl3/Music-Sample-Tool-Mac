@@ -1272,6 +1272,21 @@ try:
         check("... an editor save over the limit is not taken, and says so",
               wait_until(lambda: "Not taken" in nb.state.text()) and nb.text.toPlainText().startswith("edited"),
               nb.state.text())
+        # 14.3.3 (takeover review): a save in the editor after you clicked another item is not lost.
+        edited_key = nb.current_key()
+        path.write_text("short again", encoding="utf-8")
+        wait_until(lambda: note_text(edited_key) == "short again")
+        s.results.setCurrentRow((s.results.currentRow() + 1) % s.results.count())
+        moved_on = nb.current_key() != edited_key
+        path.write_text("saved in the editor later", encoding="utf-8")
+        check("... a save in the editor after clicking another item still reaches its own note",
+              moved_on and wait_until(lambda: note_text(edited_key) == "saved in the editor later")
+              and nb.text.toPlainText() != "saved in the editor later", f"{edited_key} {nb.current_key()}")
+        other.set(edited_key, "changed in a terminal meanwhile")
+        path.write_text("an editor save on an old version", encoding="utf-8")
+        check("... but never over a version changed somewhere else since (said in the log)",
+              wait_until(lambda: "was not taken" in win.log.toPlainText())
+              and note_text(edited_key) == "changed in a terminal meanwhile")
     win._settings.notes_editor = "built-in"
     nb.popout.close()
     nb.pop_out()
@@ -1308,6 +1323,51 @@ s.results.setCurrentRow(0)
 s.results.setCurrentRow(2)
 check("... fixed: notes are back", nb.text.isEnabled() and nb.text.toPlainText() == "seen live 2019")
 nb.text.setPlainText("typed just before closing")
+
+print("16b. notes: export / import bundles and archival copies in the window (14.3.3)")
+from PySide6.QtWidgets import QFileDialog as _QFD, QMessageBox as _QMB  # noqa: E402
+from ytmusic_gui import settings as settings_module  # noqa: E402
+from ytmusic_cli import note_copies as note_copies_module  # noqa: E402
+bundle_lib = _home / "bundle-lib"
+bundle_lib.mkdir(exist_ok=True)
+win._library_root = bundle_lib
+other.set("album:MPREb_abcdefg", "exported from the window")
+saved_dialogs = (_QFD.getSaveFileName, _QFD.getOpenFileName, _QMB.question)
+try:
+    _QFD.getSaveFileName = staticmethod(lambda *a, **k: (str(_home / "window-export.zip"), ""))
+    _QMB.question = staticmethod(lambda *a, **k: _QMB.StandardButton.No)
+    win.export_notes()
+    check("File > Export notes writes a bundle (notes only when 'No' to the tracks), on a worker",
+          wait_until(lambda: (_home / "window-export.zip").is_file())
+          and wait_until(lambda: "Exported" in win.log.toPlainText()))
+    win.export_notes()
+    check("... exporting again to the same name is refused (nothing overwritten), said in the log",
+          wait_until(lambda: "already exists" in win.log.toPlainText()))
+    other.set("album:MPREb_abcdefg", "changed after the export")
+    _QFD.getOpenFileName = staticmethod(lambda *a, **k: (str(_home / "window-export.zip"), ""))
+    win.import_notes()
+    check("File > Import notes, keeping yours: your newer text stays, and that is said",
+          wait_until(lambda: "kept as yours" in win.log.toPlainText())
+          and note_text("album:MPREb_abcdefg") == "changed after the export")
+    _QMB.question = staticmethod(lambda *a, **k: _QMB.StandardButton.Yes)
+    win.import_notes()
+    check("... taking the bundle's text when asked to",
+          wait_until(lambda: note_text("album:MPREb_abcdefg") == "exported from the window"))
+    (_home / "not-a-bundle.zip").write_text("hello", encoding="utf-8")
+    _QFD.getOpenFileName = staticmethod(lambda *a, **k: (str(_home / "not-a-bundle.zip"), ""))
+    win.import_notes()
+    check("... a file that is not a bundle is refused, said in the log",
+          wait_until(lambda: "cannot be read as a bundle" in win.log.toPlainText()))
+finally:
+    _QFD.getSaveFileName, _QFD.getOpenFileName, _QMB.question = saved_dialogs
+dialog = settings_module.SettingsDialog(win._settings, win)
+check("Settings offers the archival copies (none, file, tags, both); none until you choose",
+      [dialog.note_copies.itemData(i) for i in range(dialog.note_copies.count())] == ["none", "file", "tags", "both"]
+      and dialog.note_copies.currentData() == "none" and dialog.copies_change() is None)
+dialog.note_copies.setCurrentIndex(dialog.note_copies.findData("file"))
+check("... a changed choice is reported to the window", dialog.copies_change() == "file")
+dialog.deleteLater()
+check("... and it is the same setting as `note --copies`", note_copies_module.copies_choice() == "none")
 
 print("17. closing")
 answers.clear()
