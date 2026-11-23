@@ -1,15 +1,15 @@
 """
-14.2.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.2.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
 HOW TO RUN
-    python 14.2.0.py <command> ...      (same commands as 12.2.1)
-    python 14.2.0.py gui                (the window; needs PySide6)
-    14.2.0.py is only the starting point; all code is in this folder,
+    python 14.2.1.py <command> ...      (same commands as 12.2.1)
+    python 14.2.1.py gui                (the window; needs PySide6)
+    14.2.1.py is only the starting point; all code is in this folder,
     ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
 
-MODULE MAP (14.2.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.2.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds whole sections of 12.2.1, with the same numbers and
     banners, so "section 5c" still means the same code. Lower modules never
     import higher ones (one exception, marked where it happens). cli.py
@@ -358,7 +358,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.2.0.py queue play
+        YTMUSIC_TRACE=1 python 14.2.1.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -659,6 +659,46 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.2.1 (over 14.2.0) — audit fixes; offline YouTube tests
+    - FIX  A damaged or unexpected answer from YouTube Music (a list where a
+           page was expected, a missing field) crashed with a Python error.
+           Every answer's shape is now checked, and a clean error says what
+           was expected (ytmusic_api._expect, _rows). Links are shown only
+           for valid IDs.
+    - FIX  An unreadable AcoustID answer marked a good download as failed.
+           Now it is skipped with a note and the tags stay as they are
+           (tagging._sidecar_fingerprint_lookup).
+    - FIX  A bug in one of the window's result handlers was printed only to
+           a terminal the window may not have. Now it is also reported in
+           the window's log (workers.JobRunner).
+    - SEC  No assert in the program's code (python -O removes them):
+           explicit checks in ytmusic_api._call and the queue panel.
+    - SEC  SHA-1 for Google's sign-in header says usedforsecurity=False (it
+           signs nothing of ours; FIPS-mode Pythons allow it).
+    - PERF Finding the playing track's file: 112 ms -> under 1 ms at 5,000
+           downloads (LibraryIndex.lookup_by_path compares the stored path
+           first; LibraryIndex.shared keeps one index per library). The
+           change stamp includes the file's inode, so a save on a
+           coarse-clock drive (FAT/exFAT) is still noticed.
+    - PERF The queue list and the download questions are redrawn only when
+           they change (35 ms at 1,000 tracks, every 3 s), and keep their
+           scroll position (it jumped to the top).
+    - TEST tests/test_14_youtube.py (106 checks): recorded answers replayed
+           offline through search, albums, playlists, lyrics, charts,
+           retries, AcoustID tagging and downloading; 2,400 damaged answers
+           must give a result or a clean error.
+    - NEW  tools/record_fixtures.py records fresh, anonymous answers
+           (tests/fixtures/youtube_live.json). After 60 days the tests ask
+           for a refresh (stress check U5 shows WARN).
+    - TEST test_14_core sections 14-15, test_14_gui section 14; the Stop
+           downloader check (U3) no longer races; test_14_logins stays
+           offline.
+    - DOC  macos.py: notes for checking who is on the other end of a
+           socket on macOS (LOCAL_PEERCRED). Planned, not implemented.
+    - CHG  14.2.0.py is now 14.2.1.py; tests/stress_14_2_0.py and
+           tests/test_14_2_0.py are now tests/stress_14_2_1.py and
+           tests/test_14_2_1.py.
 
 CHANGES IN 14.2.0 (over 14.1.3 and 14.1.3_Mac) — a redesigned window
     - NEW  A sidebar with five pages (Listen, Downloads, Logins, Browse,
@@ -1391,4 +1431,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.2.0"
+__version__ = "14.2.1"
