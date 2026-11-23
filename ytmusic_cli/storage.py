@@ -393,7 +393,7 @@ def _normalize_title_for_match(title: Any) -> str:
 def _row_track_number(row: dict[str, Any]) -> Optional[int]:
     """The positive track number of an album or playlist row, or None.
 
-    Called by: YouTubeMusic.resolve_album_report(), _match_playlist_row().
+    Called by: _album_report_from_page(), _match_playlist_row().
     """
     value = row.get("trackNumber")
     if isinstance(value, bool):
@@ -406,7 +406,7 @@ def _row_track_number(row: dict[str, Any]) -> Optional[int]:
 def _first_artist_name(row: dict[str, Any]) -> str:
     """The first artist's name from a ytmusicapi row, or "".
 
-    Called by: YouTubeMusic.resolve_album_report(), _complete_album().
+    Called by: _album_report_from_page(), _complete_album().
     """
     artists = row.get("artists")
     if isinstance(artists, list) and artists and isinstance(artists[0], dict):
@@ -420,7 +420,7 @@ def _match_playlist_row(title: Any, track_number: Optional[int],
 
     Returns (row, how). how is "number" (same title and track number) or
     "title" (the only row with that title). Returns (None, "") when the
-    match would be a guess. Called by: YouTubeMusic.resolve_album_report() and
+    match would be a guess. Called by: _fill_strictly() and
     _album_loose_plan().
     """
     norm = _normalize_title_for_match(title)

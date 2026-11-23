@@ -68,6 +68,126 @@ def _rows(value: Any) -> list[dict[str, Any]]:
     return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
 
 
+def _album_track_count(raw: Any) -> Optional[int]:
+    """The album page's trackCount as a number, or None when it is missing or not a count.
+
+    YouTube sends an int, or sometimes the digits as text; 0, a negative
+    number, True/False or anything else gives None.
+    Called by: _album_report_from_page().
+    """
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+        return raw
+    if isinstance(raw, str) and raw.isascii() and raw.isdecimal():
+        return int(raw) or None
+    return None
+
+
+def _album_artist(raw_artists: Any) -> str:
+    """The album's first artist ("" if none): a {"name": ...} row, or plain text.
+
+    Called by: _album_report_from_page().
+    """
+    if not (isinstance(raw_artists, list) and raw_artists):
+        return ""
+    first = raw_artists[0]
+    if isinstance(first, dict):
+        return _clamp_text(first.get("name") or "")
+    return _clamp_text(str(first))
+
+
+def _album_report_from_page(data: dict[str, Any]) -> tuple[AlbumResolution, int]:
+    """Step 1 of resolve_album_report: an AlbumResolution from the album page alone.
+
+    Each row's title, track number and artist; its video ID when it is a
+    valid one (else the slot is None, to be filled later); how many rows
+    YouTube marks unavailable; up to 5 other versions of the album (deluxe,
+    explicit, clean ...). With YTMUSIC_DEBUG set, every row without a video
+    ID is described on stderr. Returns (the report, the number of rows).
+    Called by: YouTubeMusic.resolve_album_report().
+    """
+    raw_tracks = _rows(data.get("tracks"))
+    report = AlbumResolution(
+        title=_clamp_text(data.get("title") or ""),
+        track_count=_album_track_count(data.get("trackCount")),
+        album_artist=_album_artist(data.get("artists") or []),
+        slot_titles=[_clamp_text(row.get("title") or "") for row in raw_tracks],
+        slot_numbers=[_row_track_number(row) for row in raw_tracks],
+        slot_artists=[_first_artist_name(row) for row in raw_tracks],
+        slots=[row.get("videoId") if _is_valid_id(row.get("videoId")) else None
+               for row in raw_tracks],
+    )
+    report.unavailable_rows = sum(
+        1 for row in raw_tracks
+        if not _is_valid_id(row.get("videoId")) and row.get("isAvailable") is False)
+    report.other_versions = _album_other_versions(data.get("other_versions"))
+    if os.environ.get("YTMUSIC_DEBUG"):
+        _debug_missing_rows(report, raw_tracks)
+    return report, len(raw_tracks)
+
+
+def _album_other_versions(raw: Any) -> list[tuple[str, str, str]]:
+    """Up to 5 other versions of the album: (browse ID, title, "explicit" / "clean" / "").
+
+    Only versions with a valid browse ID are kept (they are opened later by
+    --album-fill versions).
+    Called by: _album_report_from_page().
+    """
+    versions: list[tuple[str, str, str]] = []
+    for version in _rows(raw)[:5]:
+        if _is_valid_id(version.get("browseId")):
+            explicit = version.get("isExplicit")
+            label = "explicit" if explicit is True else "clean" if explicit is False else ""
+            versions.append((str(version["browseId"]),
+                             _clamp_text(version.get("title") or "", 120), label))
+    return versions
+
+
+def _debug_missing_rows(report: AlbumResolution, raw_tracks: list[dict[str, Any]]) -> None:
+    """With YTMUSIC_DEBUG: say on stderr what YouTube sent for each row without a video ID.
+
+    Called by: _album_report_from_page().
+    """
+    for i in report.missing_slots():
+        row = raw_tracks[i]
+        print(f"[debug] album row #{i + 1} {report.slot_titles[i]!r}: no videoId; "
+              f"isAvailable={row.get('isAvailable')!r} isExplicit={row.get('isExplicit')!r} "
+              f"videoType={row.get('videoType')!r}", file=sys.stderr)
+
+
+def _fill_strictly(report: AlbumResolution, used_ids: set[str]) -> None:
+    """Step 3 of resolve_album_report: fill missing rows from the album playlist, strictly.
+
+    A missing row is filled only when exactly one playlist row can be it
+    (_match_playlist_row: by track number and title, or by title alone),
+    and only when that video is not already used by another row and is
+    claimed by no other missing row. Updates report.slots and
+    report.backfilled, and adds the count to report.playlist_note.
+    Called by: YouTubeMusic.resolve_album_report().
+    """
+    if not report.playlist_rows:
+        return
+    # claims maps a missing position to the playlist video that certainly belongs there.
+    claims: dict[int, tuple[str, str]] = {}
+    for i in report.missing_slots():
+        match, how = _match_playlist_row(report.slot_titles[i], report.slot_numbers[i],
+                                         report.playlist_rows)
+        if match is not None:
+            claims[i] = (str(match["videoId"]), how)
+    title_claims: dict[str, int] = {}
+    all_claims: dict[str, int] = {}
+    for vid, how in claims.values():
+        all_claims[vid] = all_claims.get(vid, 0) + 1
+        if how == "title":
+            title_claims[vid] = title_claims.get(vid, 0) + 1
+    # Drop any claim on a video that is already used or claimed twice.
+    for i, (vid, _how) in claims.items():
+        if vid in used_ids or all_claims[vid] > 1 or title_claims.get(vid, 0) > 1:
+            continue
+        report.slots[i] = vid
+        report.backfilled += 1
+    report.playlist_note += f"; strict matching filled {report.backfilled}"
+
+
 class YouTubeMusic:
     """Everything that talks to YouTube Music, through the ytmusicapi library.
 
@@ -610,111 +730,59 @@ class YouTubeMusic:
     def resolve_album_report(self, browse_id_or_url: str) -> AlbumResolution:
         """Work out an album's track list. Returns an AlbumResolution.
 
-        Step 1: take each album row's video ID when YouTube Music gives one.
-        Step 2: if any are missing, read the album's own playlist once
-                (_fetch_album_playlist).
+        Step 1: take each album row's video ID when YouTube Music gives one
+                (_album_report_from_page).
+        Step 2: if any are missing, or fewer than the album's track count,
+                read the album's own playlist once (_read_album_playlist).
         Step 3: strict matching - fill a missing row only when exactly one
                 playlist row can be it (_match_playlist_row), and never use
-                one video for two rows.
+                one video for two rows (_fill_strictly).
         Looser filling is the user's choice and happens in _complete_album().
         Called by: _resolve_queue_target() and _cmd_download().
         """
         data = self.get_album(browse_id_or_url)
-        album_name = _clamp_text(data.get("title") or "")
-        raw_count = data.get("trackCount")
-        track_count: Optional[int] = None
-        if isinstance(raw_count, int) and not isinstance(raw_count, bool) and raw_count > 0:
-            track_count = raw_count
-        elif isinstance(raw_count, str) and raw_count.isascii() and raw_count.isdecimal():
-            track_count = int(raw_count) or None
-        album_artist = ""
-        raw_artists = data.get("artists") or []
-        if isinstance(raw_artists, list) and raw_artists:
-            first = raw_artists[0]
-            album_artist = (
-                _clamp_text(first.get("name") or "")
-                if isinstance(first, dict)
-                else _clamp_text(str(first))
-            )
-        raw_tracks = _rows(data.get("tracks"))
-        report = AlbumResolution(
-            title=album_name, track_count=track_count, album_artist=album_artist,
-            slot_titles=[_clamp_text(row.get("title") or "") for row in raw_tracks],
-            slot_numbers=[_row_track_number(row) for row in raw_tracks],
-            slot_artists=[_first_artist_name(row) for row in raw_tracks],
-            slots=[row.get("videoId") if _is_valid_id(row.get("videoId")) else None
-                   for row in raw_tracks],
-        )
+        report, row_count = _album_report_from_page(data)
         used_ids = {vid for vid in report.slots if vid is not None}
-        report.unavailable_rows = sum(
-            1 for row in raw_tracks
-            if not _is_valid_id(row.get("videoId")) and row.get("isAvailable") is False)
-        for version in _rows(data.get("other_versions"))[:5]:
-            if _is_valid_id(version.get("browseId")):
-                explicit = version.get("isExplicit")
-                label = "explicit" if explicit is True else "clean" if explicit is False else ""
-                report.other_versions.append((str(version["browseId"]),
-                                              _clamp_text(version.get("title") or "", 120), label))
-        if os.environ.get("YTMUSIC_DEBUG"):
-            for i in report.missing_slots():
-                row = raw_tracks[i]
-                print(f"[debug] album row #{i + 1} {report.slot_titles[i]!r}: no videoId; "
-                      f"isAvailable={row.get('isAvailable')!r} isExplicit={row.get('isExplicit')!r} "
-                      f"videoType={row.get('videoType')!r}", file=sys.stderr)
-
-        # Step 2: some rows have no video ID, so read the album's own playlist.
-        audio_pl_id = data.get("audioPlaylistId")
-        short = track_count is not None and len(used_ids) < track_count
+        short = report.track_count is not None and len(used_ids) < report.track_count
         if None in report.slots or short:
-            if not (isinstance(audio_pl_id, str)
-                    and _RAW_ID_RE.match(re.sub(r"^VL", "", audio_pl_id))):
-                report.playlist_note = ("the album has no audioPlaylistId, so there is "
-                                        "no album playlist to fill from")
-            else:
-                limit = min(max(track_count or 0, len(raw_tracks), 1), _MAX_LIMIT)
-                all_rows, how, problems = self._fetch_album_playlist(audio_pl_id, limit)
-                if track_count and how != "get_playlist" and len(all_rows) > track_count:
-                    all_rows = all_rows[:track_count]
-                report.playlist_rows = [row for row in all_rows
-                                        if _is_valid_id(row.get("videoId"))]
-                tried = f" (after: {'; '.join(problems)})" if problems else ""
-                if how:
-                    report.playlist_note = (
-                        f"{audio_pl_id} read with {how}: {len(all_rows)} track(s), "
-                        f"{len(report.playlist_rows)} with a video ID{tried}")
-                else:
-                    report.playlist_note = (f"{audio_pl_id} could not be read: "
-                                            f"{'; '.join(problems)}")
-
-        # Step 3: strict matching. `claims` maps a missing position to the
-        # playlist video that certainly belongs there.
-        claims: dict[int, tuple[str, str]] = {}
-        if report.playlist_rows:
-            for i in report.missing_slots():
-                match, how = _match_playlist_row(report.slot_titles[i],
-                                                 report.slot_numbers[i],
-                                                 report.playlist_rows)
-                if match is not None:
-                    claims[i] = (str(match["videoId"]), how)
-        title_claims: dict[str, int] = {}
-        all_claims: dict[str, int] = {}
-        for vid, how in claims.values():
-            all_claims[vid] = all_claims.get(vid, 0) + 1
-            if how == "title":
-                title_claims[vid] = title_claims.get(vid, 0) + 1
-        # Drop any claim on a video that is already used or claimed twice.
-        for i, (vid, _how) in claims.items():
-            if vid in used_ids or all_claims[vid] > 1 or title_claims.get(vid, 0) > 1:
-                continue
-            report.slots[i] = vid
-            report.backfilled += 1
-        if report.playlist_rows:
-            report.playlist_note += f"; strict matching filled {report.backfilled}"
+            self._read_album_playlist(report, data.get("audioPlaylistId"), row_count)
+        _fill_strictly(report, used_ids)
         _trace("YouTubeMusic.resolve_album_report",
                f"{sum(v is not None for v in report.slots)} of {len(report.slots)} album rows "
                f"have a video ID ({report.backfilled} filled from the album playlist)")
         self._rebuild_album_rows(report)
         return report
+
+    def _read_album_playlist(self, report: AlbumResolution, audio_pl_id: Any, row_count: int) -> None:
+        """Step 2 of resolve_album_report: read the album's own playlist into report.playlist_rows.
+
+        audio_pl_id is the album page's audioPlaylistId (anything, as
+        YouTube sent it): without a usable one there is nothing to read,
+        which report.playlist_note says. At most max(track count, rows, 1)
+        tracks are asked for; the rows kept are those with a valid video ID.
+        report.playlist_note says how it was read, or why it could not be.
+        Called by: resolve_album_report().
+        """
+        if not (isinstance(audio_pl_id, str)
+                and _RAW_ID_RE.match(re.sub(r"^VL", "", audio_pl_id))):
+            report.playlist_note = ("the album has no audioPlaylistId, so there is "
+                                    "no album playlist to fill from")
+            return
+        track_count = report.track_count
+        limit = min(max(track_count or 0, row_count, 1), _MAX_LIMIT)
+        all_rows, how, problems = self._fetch_album_playlist(audio_pl_id, limit)
+        if track_count and how != "get_playlist" and len(all_rows) > track_count:
+            all_rows = all_rows[:track_count]
+        report.playlist_rows = [row for row in all_rows
+                                if _is_valid_id(row.get("videoId"))]
+        tried = f" (after: {'; '.join(problems)})" if problems else ""
+        if how:
+            report.playlist_note = (
+                f"{audio_pl_id} read with {how}: {len(all_rows)} track(s), "
+                f"{len(report.playlist_rows)} with a video ID{tried}")
+        else:
+            report.playlist_note = (f"{audio_pl_id} could not be read: "
+                                    f"{'; '.join(problems)}")
 
     def _fetch_album_playlist(self, playlist_id: str,
                               limit: int) -> tuple[list[dict[str, Any]], str, list[str]]:
@@ -724,7 +792,7 @@ class YouTubeMusic:
         first one that returns any rows wins. `how` names it; `problems` lists
         what failed before it.
 
-        Called by: YouTubeMusic.resolve_album_report().
+        Called by: YouTubeMusic._read_album_playlist().
         """
         problems: list[str] = []
         try:

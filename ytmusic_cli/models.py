@@ -128,9 +128,8 @@ class AlbumResolution:
     def missing_slots(self) -> list[int]:
         """Positions (0-based) that still have no video ID.
 
-        Called by: 6 functions, e.g. AlbumResolution.needs_fill(),
-        YouTubeMusic.fill_from_other_versions(),
-        YouTubeMusic.resolve_album_report().
+        Called by: 9 functions, e.g. AlbumResolution.needs_fill(),
+        YouTubeMusic.fill_from_other_versions(), _fill_strictly().
         """
         return [i for i, vid in enumerate(self.slots) if vid is None]
 
