@@ -202,7 +202,8 @@ class YouTubeMusic:
                         finally:
                             reserved = False
                     return result
-            assert last_exc is not None
+            if last_exc is None:              # a real check: `python -O` would drop an assert
+                raise YTMusicWrapperError(f"{name} failed without an error to report (a bug).")
             if _is_transient(last_exc):
                 raise YTMusicWrapperError(
                     f"{name} failed after {_MAX_ATTEMPTS} attempts: "

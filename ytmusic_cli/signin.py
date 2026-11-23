@@ -859,7 +859,9 @@ def _ytmusic_login_headers(text: str) -> dict[str, str]:
             "This login has no YouTube sign-in cookie (SAPISID), so YouTube Music would "
             f"treat it as signed out. It may have expired: sign in again with `{PROG} cookies login`.")
     stamp = str(int(time.time()))
-    digest = hashlib.sha1(f"{stamp} {sapisid} {_YTM_ORIGIN}".encode()).hexdigest()
+    # SHA-1 is what Google's SAPISIDHASH format requires; it signs nothing of ours.
+    # usedforsecurity=False says so, so Pythons in FIPS mode allow it too.
+    digest = hashlib.sha1(f"{stamp} {sapisid} {_YTM_ORIGIN}".encode(), usedforsecurity=False).hexdigest()
     _trace("_ytmusic_login_headers", f"login headers made from {len(cookies)} YouTube cookies")
     return {
         "accept": "*/*",

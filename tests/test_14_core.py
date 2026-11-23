@@ -24,6 +24,11 @@ What it checks:
      library when you downloaded them before (14.1.2)
  13. a library record whose file is gone is removed, and that is said once,
      safely (14.1.3)
+ 14. the playing file is found fast, with the same answers; one shared
+     library record per folder, re-read when the file changes, even with a
+     coarse clock (14.2.1)
+ 15. code that must survive `python -O` (no assert) and SHA-1 marked as not
+     for security (14.2.1)
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import ast
@@ -552,6 +557,75 @@ check("... the record is gone from the index file; the other record is untouched
 check("a file that is still there: returned, nothing said",
       _index13.lookup("KEPTTRACK01") == _kept and len(ui13.said) == 1, str(ui13.said))
 set_ui(TerminalUI())
+
+print("14. finding the playing file: fast, same answers, one shared record (14.2.1)")
+import time  # noqa: E402
+from ytmusic_cli.storage import LibraryIndex  # noqa: E402
+lib_root = _home / "Music14"
+(lib_root / "A").mkdir(parents=True)
+song = lib_root / "A" / "t.m4a"
+song.write_bytes(b"x")
+other = lib_root / "A" / "u.m4a"
+other.write_bytes(b"y")
+LibraryIndex(lib_root).record("AAAAAAAAAAA", song, artist="a", album="b", title="t")
+link = _home / "link14.m4a"
+link.symlink_to(song)
+index = LibraryIndex(lib_root)
+check("the exact path mpv plays is found", index.lookup_by_path(song) == "AAAAAAAAAAA")
+check("... and through a link, or another spelling of the path (the full search still runs)",
+      index.lookup_by_path(link) == "AAAAAAAAAAA"
+      and index.lookup_by_path(Path(str(lib_root / "A" / ".." / "A" / "t.m4a"))) == "AAAAAAAAAAA")
+check("a file that is not in the library is not claimed", index.lookup_by_path(other) is None)
+check("LibraryIndex.shared() keeps one record per library folder",
+      LibraryIndex.shared(lib_root) is LibraryIndex.shared(Path(str(lib_root) + "/")) is not None)
+shared = LibraryIndex.shared(lib_root)
+shared.lookup("AAAAAAAAAAA")                                   # read once
+LibraryIndex(lib_root).record("BBBBBBBBBBB", other, artist="a", album="b", title="u")
+check("the shared record sees a download another process recorded", shared.lookup("BBBBBBBBBBB") == other)
+# A coarse clock: the next save keeps the same size and the same modification
+# time (as on FAT/exFAT); only the file's identity changes. It must be seen.
+before = os.stat(shared.index_path)
+text = shared.index_path.read_text(encoding="utf-8")
+swapped = text.replace('"title": "u"', '"title": "v"')
+assert len(swapped) == len(text)
+tmp_index = shared.index_path.with_suffix(".tmp14")
+tmp_index.write_text(swapped, encoding="utf-8")
+os.utime(tmp_index, ns=(before.st_atime_ns, before.st_mtime_ns))
+os.replace(tmp_index, shared.index_path)
+after = os.stat(shared.index_path)
+check("a save with the same size and time (a coarse clock) is still noticed (the file's identity changed)",
+      (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+      and (shared.entry("BBBBBBBBBBB") or {}).get("title") == "v")
+big_root = _home / "Music14big"
+big_root.mkdir()
+big = LibraryIndex(big_root)
+for i in range(2000):
+    f = big_root / f"{i:05d}.m4a"
+    f.write_bytes(b"x")
+    big._data[f"C{i:010d}"] = {
+        "path": str(f), "artist": "", "album": "", "title": "", "downloaded_at": i}
+with big._lock:
+    big._save_locked()
+last = big_root / "01999.m4a"
+start = time.perf_counter()
+for _ in range(20):
+    found = LibraryIndex.shared(big_root).lookup_by_path(last)
+per_call = (time.perf_counter() - start) / 20 * 1000
+check("with 2,000 downloads, finding the playing file takes under 10 ms (was ~50 ms)",
+      found == "C0000001999" and per_call < 10, f"{per_call:.1f} ms, found {found}")
+
+print("15. survives `python -O`; SHA-1 marked as not for security (14.2.1)")
+asserts, sha = [], []
+for folder in ("ytmusic_cli", "ytmusic_gui"):
+    for path in sorted((PROJECT / folder).glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Assert):
+                asserts.append(f"{folder}/{path.name}:{node.lineno}")
+            if (isinstance(node, ast.Call) and getattr(node.func, "attr", "") in ("sha1", "md5")
+                    and not any(k.arg == "usedforsecurity" for k in node.keywords)):
+                sha.append(f"{folder}/{path.name}:{node.lineno}")
+check("no assert in the program's code (python -O would drop the check)", not asserts, ", ".join(asserts))
+check("every SHA-1/MD5 says usedforsecurity=False (they only fill a protocol field)", not sha, ", ".join(sha))
 
 print("10. no terminal reads outside ui.py")
 offenders = []

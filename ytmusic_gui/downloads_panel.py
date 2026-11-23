@@ -63,6 +63,7 @@ class DownloadsPanel(QWidget):
         self._client: Optional[services.YouTubeMusic] = None
         self._questions: list[services.DownloadQuestion] = []
         self._again = False                   # a refresh was asked while the poller was busy
+        self._shown: tuple = ()               # the questions the list shows now (show_status)
 
         self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
         self.kind = QComboBox()
@@ -175,19 +176,28 @@ class DownloadsPanel(QWidget):
         text = "\n".join(status.summary + ([""] + status.recent if status.recent else []))
         if self.state.toPlainText() != text:            # do not reset the scroll position for nothing
             self.state.setPlainText(text)
-        selected = self._selected_id()
         self._questions = status.questions
+        count = len(status.questions)
+        shown = tuple((question.id, question.text) for question in status.questions)
+        if shown != self._shown:                       # re-drawn only when the questions changed (14.2.1)
+            self._shown = shown
+            self._show_questions(status.questions)
+        self.waiting_heading.setText(f"Waiting for your answer: {count or 'none'}")
+        self.waiting_changed.emit(count)
+        self._update_buttons()
+
+    def _show_questions(self, questions: list[services.DownloadQuestion]) -> None:
+        """Fill the question list, keeping the selected question and the scroll position."""
+        selected = self._selected_id()
+        scroll = self.questions.verticalScrollBar().value()
         self.questions.clear()
-        for question in status.questions:
+        for question in questions:
             item = QListWidgetItem(question.text)
             item.setData(Qt.ItemDataRole.UserRole, question.id)
             self.questions.addItem(item)
             if selected is not None and question.id == selected:
                 self.questions.setCurrentItem(item)
-        count = len(status.questions)
-        self.waiting_heading.setText(f"Waiting for your answer: {count or 'none'}")
-        self.waiting_changed.emit(count)
-        self._update_buttons()
+        self.questions.verticalScrollBar().setValue(scroll)
 
     def _selected_id(self) -> object:
         """The downloader's ID of the selected question, or None."""

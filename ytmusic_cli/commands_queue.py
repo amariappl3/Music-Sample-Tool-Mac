@@ -76,7 +76,7 @@ def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]
     try:
         vid: Optional[str] = extract_id(path)
     except YTMusicWrapperError:
-        vid = LibraryIndex(root).lookup_by_path(Path(path))
+        vid = LibraryIndex.shared(root).lookup_by_path(Path(path))   # asked every refresh: kept in memory
     if vid is None:
         return None
     if 0 <= pos < len(entries) and entries[pos].video_id == vid:

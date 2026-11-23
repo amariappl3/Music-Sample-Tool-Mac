@@ -471,6 +471,28 @@ class LibraryIndex:
     Stored in <library>/.yt-index.json. It lets `play` and the queue use a
     local file instead of streaming.
     """
+    # One shared index per library folder (shared()); _SHARED_LOCK guards the dict.
+    _SHARED: "dict[str, LibraryIndex]" = {}
+    _SHARED_LOCK = threading.Lock()
+
+    @classmethod
+    def shared(cls, root: Path) -> "LibraryIndex":
+        """The one LibraryIndex this process keeps for `root` (made on first use).
+
+        For code that asks again and again (the window's queue refresh, every
+        3 seconds): the index is read once and then only when the file
+        changed on disk (_load_locked compares _file_stamp), instead of being
+        read anew on every call (~15 ms at 5,000 downloads). Its methods take
+        its own lock, so threads may share it (14.2.1).
+        Called by: _playing_queue_index().
+        """
+        key = os.path.abspath(root)
+        with cls._SHARED_LOCK:
+            index = cls._SHARED.get(key)
+            if index is None:
+                index = cls._SHARED[key] = cls(Path(key))
+            return index
+
     def __init__(self, root: Path) -> None:
         """Set up paths; the file is read on first use, not here.
 
@@ -485,18 +507,22 @@ class LibraryIndex:
         # (modification time, size) of the index file when it was last read
         # or written. The background downloader lives for minutes, so it
         # re-reads the file when another copy of the tool has changed it.
-        self._stamp: Optional[tuple[int, int]] = None
+        self._stamp: Optional[tuple[int, int, int]] = None
 
-    def _file_stamp(self) -> Optional[tuple[int, int]]:
-        """(modification time, size) of the index file, or None if it is missing.
+    def _file_stamp(self) -> Optional[tuple[int, int, int]]:
+        """(file identity, modification time, size) of the index file, or None if it is missing.
 
+        Every save writes a new file and renames it into place, so the file
+        identity (inode) changes on each save. That catches a change even on
+        a drive whose clock is coarse (FAT and exFAT keep 2-second times, so
+        two saves of the same size could look alike by time and size alone).
         Called by: LibraryIndex._load_locked(), LibraryIndex._save_locked().
         """
         try:
             st = os.stat(self.index_path)
         except OSError:
             return None
-        return (st.st_mtime_ns, st.st_size)
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
 
     def _inside_root(self, path: Path) -> bool:
         """True if `path` is inside the library (guards a hand-edited index).
@@ -604,6 +630,11 @@ class LibraryIndex:
     def lookup_by_path(self, path: Path) -> Optional[str]:
         """The reverse lookup: which video ID does this file belong to?
 
+        Fast path (14.2.1): mpv plays the very path text the index holds, so
+        the stored texts are compared first, in memory, and only that one
+        file is checked on disk. Only when no text matches (a link, another
+        spelling of the path) is every file resolved, as before. At 5,000
+        downloads that took ~110 ms per call; it ran on every queue refresh.
         Called by: _cmd_queue(), _playing_queue_index().
         """
         try:
@@ -612,6 +643,14 @@ class LibraryIndex:
             return None
         with self._lock:
             self._load_locked()
+            wanted = str(path)
+            for vid, entry in self._data.items():
+                if entry["path"] == wanted:
+                    try:
+                        if Path(entry["path"]).resolve(strict=True) == resolved:
+                            return vid
+                    except (OSError, RuntimeError):
+                        pass
             for vid, entry in self._data.items():
                 try:
                     if Path(entry["path"]).resolve(strict=True) == resolved:

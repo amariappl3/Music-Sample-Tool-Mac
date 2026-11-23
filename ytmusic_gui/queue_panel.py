@@ -56,6 +56,9 @@ class QueuePanel(QWidget):
         self._root: Optional[Path] = None
         self._entries: list[services.QueueEntry] = []
         self._again = False                   # a refresh was asked while the poller was busy
+        # What the list shows now (entries and the playing one): a refresh that
+        # finds the same skips redrawing (show_state).
+        self._shown: Optional[tuple] = None
 
         self.heading = plain_label("Queue", stretch=True)
         self.entries = HintList(_EMPTY_HINT)
@@ -159,8 +162,19 @@ class QueuePanel(QWidget):
             self.refresh()
 
     def show_state(self, state: services.QueueState) -> None:
-        """Show `state`, keeping the selection on the same track where possible."""
+        """Show `state`, keeping the selection on the same track where possible.
+
+        The queue is re-read every 3 seconds, and usually nothing changed:
+        then the list is left as it is (redrawing 1,000 rows took ~35 ms, and
+        it scrolled you back to the top every time). When it did change, the
+        scroll position is kept (14.2.1).
+        """
+        shown = (tuple((e.video_id, e.label(), e.source) for e in state.entries), state.playing_index)
+        if shown == self._shown:
+            return
+        self._shown = shown
         selected = self._selected_entry()
+        scroll = self.entries.verticalScrollBar().value()
         self._entries = state.entries
         self.entries.clear()
         for number, entry in enumerate(state.entries, 1):
@@ -175,6 +189,7 @@ class QueuePanel(QWidget):
             self.entries.addItem(item)
             if selected is not None and entry.video_id == selected:
                 self.entries.setCurrentItem(item)
+        self.entries.verticalScrollBar().setValue(scroll)   # clamped by Qt if the list got shorter
         self.heading.setText(f"Queue: {len(state.entries)} track(s)"
                              + ("" if state.playing_index is None
                                 else f", playing entry {state.playing_index + 1}"))
@@ -206,7 +221,8 @@ class QueuePanel(QWidget):
         start = max(self.entries.currentRow(), 0) + 1
 
         def done(result: object) -> None:
-            assert isinstance(result, services.QueueStartResult)
+            if not isinstance(result, services.QueueStartResult):   # a real check (python -O drops asserts)
+                raise TypeError(f"expected a QueueStartResult, got {type(result).__name__}")
             if result.login_retry:
                 self._report("The player was started again with your saved login; it keeps "
                              "that login until it is stopped.", False)
@@ -246,7 +262,8 @@ class QueuePanel(QWidget):
             return services.queue_remove(root, number)
 
         def done(result: object) -> None:
-            assert isinstance(result, services.QueueRemoveResult)
+            if not isinstance(result, services.QueueRemoveResult):   # a real check (python -O drops asserts)
+                raise TypeError(f"expected a QueueRemoveResult, got {type(result).__name__}")
             self._report(f"Removed {result.removed.label()}. Queue now has {result.total}.", False)
 
         self._run(work, done, "Remove")
@@ -262,7 +279,8 @@ class QueuePanel(QWidget):
             return
 
         def done(result: object) -> None:
-            assert isinstance(result, services.QueueClearResult)
+            if not isinstance(result, services.QueueClearResult):   # a real check (python -O drops asserts)
+                raise TypeError(f"expected a QueueClearResult, got {type(result).__name__}")
             kept = f"; kept {result.kept.label()} (playing now)" if result.kept else ""
             self._report(f"Cleared {result.removed_count} track(s){kept}.", False)
             if result.mpv_action == "error":

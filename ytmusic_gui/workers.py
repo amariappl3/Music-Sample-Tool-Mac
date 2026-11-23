@@ -134,7 +134,7 @@ class JobRunner(QObject):
             if 0 <= ticket < self._cancel_below:
                 # Dropped by Esc before it started: work() never runs.
                 outcome: tuple = ("cancelled", f"{CANCELLED}: {label or 'a job'} (it had not started).")
-                self._finished.emit(on_error, outcome + (ticket, discard))
+                self._finished.emit(on_error, outcome + (ticket, discard, label))
                 continue
             self.job_started.emit(label)
             try:
@@ -153,9 +153,9 @@ class JobRunner(QObject):
             if outcome[0] == "ok":
                 # The result travels with on_error too: if Esc comes while it
                 # is on its way, _deliver may hand on_error the cancel message.
-                self._finished.emit((on_done, on_error, label), outcome + (ticket, discard))
+                self._finished.emit((on_done, on_error), outcome + (ticket, discard, label))
             else:
-                self._finished.emit(callback, outcome + (ticket, discard))
+                self._finished.emit(callback, outcome + (ticket, discard, label))
 
     @Slot(object, object)
     def _deliver(self, callback: Any, outcome: tuple) -> None:
@@ -163,11 +163,13 @@ class JobRunner(QObject):
 
         A read-only job whose result arrives after Esc (discard_on_esc) gets
         the cancel message instead of its result: Esc said "never mind".
+        A callback that raises is a bug: it is reported through `problem`
+        (the window's log) as well as printed, never lost (14.2.1).
         """
         self._pending -= 1
-        kind, value, ticket, discard = outcome
+        kind, value, ticket, discard, label = outcome
         if kind == "ok":
-            on_done, on_error, label = callback
+            on_done, on_error = callback
             if discard and 0 <= ticket < self._cancel_below:
                 kind, value, callback = "cancelled", f"{CANCELLED}: {label or 'a job'} (its result was ignored).", on_error
             else:
@@ -180,6 +182,13 @@ class JobRunner(QObject):
                 callback(value, kind == "bug")
             else:
                 self.problem.emit(value, kind == "bug")
+        except Exception as exc:  # noqa: BLE001 - a bug in a handler: shown in the window AND printed in full
+            # Without this, Qt would only print the traceback to a terminal, which
+            # a window started from the desktop does not have (14.2.1).
+            traceback.print_exc(file=sys.stderr)
+            self.problem.emit(f"Showing the result of {label or 'a job'} failed unexpectedly "
+                              f"({type(exc).__name__}: {_clamp_text(str(exc), 300)}). "
+                              "The details are in the terminal.", True)
         finally:
             if self._pending == 0:
                 self.busy_changed.emit(False)

@@ -859,7 +859,76 @@ QTest.keyClick(win, Qt.Key.Key_2, Qt.KeyboardModifier.ControlModifier)
 check("Ctrl+2 opens Downloads", wait_until(lambda: win.pages.currentIndex() == 1))
 win.hide()
 
-print("14. closing")
+print("14. bugs in result handlers are shown; lists keep their place (14.2.1)")
+before_log = win.log.toPlainText()
+def broken_handler(value):
+    raise KeyError("a bug in a result handler")
+win.work.submit(lambda: 42, broken_handler, None, "Demo job")
+check("a bug in a result handler is reported in the window's log (not only in a terminal)",
+      wait_until(lambda: "Showing the result of Demo job failed unexpectedly (KeyError"
+                 in win.log.toPlainText()[len(before_log):]))
+ran_after = []
+win.work.submit(lambda: 7, ran_after.append, None, "Next job")
+check("... and the next job still runs", wait_until(lambda: ran_after == [7]) and not win.work.busy)
+def broken_error_handler(message, bug):
+    raise ValueError("a bug in an error handler")
+def failing():
+    raise YTMusicWrapperError("expected problem")
+win.work.submit(failing, None, broken_error_handler, "Failing job")
+check("a bug in an error handler is reported too",
+      wait_until(lambda: "Showing the result of Failing job failed unexpectedly (ValueError"
+                 in win.log.toPlainText()))
+many = [QueueEntry(video_id=f"Q{i:010d}", title=f"Track {i}", artist="Band", target="x", source="remote")
+        for i in range(400)]
+win.show()                                       # scrolling needs a list on screen
+# The pages' own 3-second refreshes would load the test's stand-in queue and
+# questions in the middle of these checks: paused here, restarted after.
+win.queue._timer.stop()
+win.downloads._timer.stop()
+win.sidebar.select(0)
+q = win.queue
+q.show_state(services.QueueState(list(many), 3))
+app.processEvents()
+first_item = q.entries.item(0)
+q.entries.verticalScrollBar().setValue(q.entries.verticalScrollBar().maximum() // 2)
+middle = q.entries.verticalScrollBar().value()
+q.show_state(services.QueueState(list(many), 3))
+wait_until(lambda: False, 0.2)                   # let Qt lay the list out again
+check("an unchanged queue is not redrawn on refresh (same rows, same place)",
+      q.entries.item(0) is first_item and q.entries.verticalScrollBar().value() == middle and middle > 0,
+      f"scroll {middle} -> {q.entries.verticalScrollBar().value()}")
+q.show_state(services.QueueState(list(many), 4))
+wait_until(lambda: False, 0.2)
+check("a changed queue is redrawn, at the same scroll position",
+      q.entries.item(0) is not first_item and q.entries.verticalScrollBar().value() == middle
+      and q.entries.item(4).font().bold() and not q.entries.item(3).font().bold())
+q.show_state(services.QueueState(many[:5], 0))
+check("a shorter queue still shows (scroll position clamped)", q.entries.count() == 5)
+d = win.downloads
+win.sidebar.select(1)
+questions = [services.DownloadQuestion(i, "exists", f"Question {i}", [("skip", "Do nothing")], False, {"id": i})
+             for i in range(60)]
+d.show_status(services.DownloadStatus(True, ["Background downloader: running"], [], list(questions)))
+app.processEvents()
+first_question = d.questions.item(0)
+d.questions.verticalScrollBar().setValue(d.questions.verticalScrollBar().maximum())
+bottom = d.questions.verticalScrollBar().value()
+d.show_status(services.DownloadStatus(True, ["Background downloader: running"], [], list(questions)))
+wait_until(lambda: False, 0.2)
+check("unchanged download questions are not redrawn (same rows, same place)",
+      d.questions.item(0) is first_question and d.questions.verticalScrollBar().value() == bottom and bottom > 0,
+      f"scroll {bottom} -> {d.questions.verticalScrollBar().value()}")
+d.show_status(services.DownloadStatus(True, ["Background downloader: running"], [], questions[1:]))
+check("an answered question disappears; the count follows",
+      d.questions.count() == 59 and win.sidebar.text(1) == "Downloads (59)")
+d.show_status(services.DownloadStatus(True, ["Background downloader: running"], [], []))
+check("no questions: the list empties and the count goes", d.questions.count() == 0
+      and win.sidebar.text(1) == "Downloads")
+win.queue._timer.start(3000)
+win.downloads._timer.start(3000)
+win.hide()
+
+print("15. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))
 t.start()
