@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""14.3.0.py — starts the YouTube Music CLI.
+"""14.3.1.py — starts the YouTube Music CLI.
 
 Run it the same way as before:
-    python 14.3.0.py <command> ...        (python 14.3.0.py --help)
+    python 14.3.1.py <command> ...        (python 14.3.1.py --help)
 
 All of the program is in the ytmusic_cli folder next to this file. Keep the
 two together. To read the code, start at ytmusic_cli/__init__.py (the module
 map and the full guide) or ytmusic_cli/cli.py (main()).
 
-The window (`python 14.3.0.py gui`) is in the ytmusic_gui folder, also next
+The window (`python 14.3.1.py gui`) is in the ytmusic_gui folder, also next
 to this file; it needs PySide6 (see requirements.in).
 
 This file does one thing before loading that code: it makes sure no other
@@ -147,10 +147,10 @@ def _check_package() -> None:
     """
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 14.3.0.py.")
+                 "Keep the ytmusic_cli folder next to 14.3.1.py.")
     if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 14.3.0 download.")
+                 "Copy the whole ytmusic_cli folder from the 14.3.1 download.")
     if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
         _check_folder(_GUI_PACKAGE)
 

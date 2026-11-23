@@ -7,7 +7,7 @@
 #   After upgrading something:         python tools/lock_dependencies.py
 ytmusicapi
 yt-dlp[default]
-# The window (`python 14.3.0.py gui`). Essentials is the part of Qt it uses
+# The window (`python 14.3.1.py gui`). Essentials is the part of Qt it uses
 # (widgets), without the large add-ons. The command line works without it.
 PySide6-Essentials
 # On a Mac (14.1.3_Mac): psutil finds lost mpv players (Linux reads /proc instead),
