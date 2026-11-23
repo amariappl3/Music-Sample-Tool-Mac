@@ -575,6 +575,27 @@ class MpvSession:
             return float(value) if isinstance(value, (int, float)) and value >= 0 else None
         return seconds(played), seconds(length)
 
+    def seek_to(self, seconds: float) -> float:
+        """Jump to `seconds` into the current track; returns where it jumped to (seconds).
+
+        The time is kept inside the track: at most 1 second before its end,
+        because a jump to the very end would start the next track. mpv's own
+        answer is checked, so a stream that cannot be jumped in says so.
+        Raises YTMusicWrapperError when the length is unknown (a live stream,
+        or between tracks) or mpv refuses.
+        Called by: player_seek() (the window's progress slider).
+        """
+        _played, length = self.progress()
+        if length is None:
+            raise YTMusicWrapperError("This track's length is not known (a live stream, or "
+                                      "between tracks), so it cannot be jumped in.")
+        target = max(0.0, min(float(seconds), length - 1.0))
+        reply = self._send(["seek", target, "absolute"])
+        if reply.get("error") != "success":
+            raise YTMusicWrapperError("mpv could not jump in this track: "
+                                      + _clamp_text(str(reply.get("error")), 80))
+        return target
+
     def back(self) -> bool:
         """Go to the previous playlist entry. False if already at the first one.
 

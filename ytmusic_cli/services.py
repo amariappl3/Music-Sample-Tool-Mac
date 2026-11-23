@@ -7,9 +7,11 @@ window never has to know which module holds what.
 
     start-up      startup(outdir), make_client(...), library_root(outdir)
     searching     search(yt, words, kind, limit), did_you_mean(yt, words, kind)
+                  in_library(yt, results) (14.2.0: which are downloaded)
     playing       play_result(yt, result), PlayOutcome
     the player    player_status(), player_skip(), player_back(),
-                  player_pause(mode), player_quit(), PlayerStatus
+                  player_pause(mode), player_seek(seconds) (14.2.0),
+                  player_quit(), PlayerStatus
     the queue     queue_add(...), queue_state(root), queue_remove(root, n),
                   queue_clear(root, all), start_queue(root, start), and their
                   result classes
@@ -57,7 +59,7 @@ from .ui import TerminalUI, get_ui, set_ui
 from .ytmusic_api import YouTubeMusic
 from .commands_player import (
     _json_text, PlayerStatus, PlayOutcome, play_target, playable_target, player_back, player_pause,
-    player_quit, player_skip, player_status,
+    player_quit, player_seek, player_skip, player_status,
 )
 from .commands_queue import (
     QueueAddResult, QueueClearResult, QueueRemoveResult, QueueStartResult, QueueState,
@@ -88,7 +90,8 @@ __all__ = [
     "TerminalUI", "get_ui", "set_ui",
     "startup", "make_client", "library_root", "search", "did_you_mean",
     "play_result", "PlayOutcome",
-    "PlayerStatus", "player_status", "player_skip", "player_back", "player_pause", "player_quit",
+    "PlayerStatus", "player_status", "player_skip", "player_back", "player_pause", "player_seek",
+    "player_quit", "in_library",
     "QueueAddResult", "QueueState", "QueueRemoveResult", "QueueClearResult", "QueueStartResult",
     "queue_add", "queue_state", "queue_remove", "queue_clear", "start_queue",
     "DownloadQuestion", "DownloadStatus", "start_download", "download_status",
@@ -152,6 +155,18 @@ def search(yt: YouTubeMusic, words: str, kind: Optional[str] = None,
     Called by: the window's search box.
     """
     return yt.search(words, kind=kind, limit=limit)
+
+
+def in_library(yt: YouTubeMusic, results: list[SearchResult]) -> set[str]:
+    """The IDs of the songs and videos in `results` you have downloaded (their file is there).
+
+    Only the library index and one file check per song are read (no
+    network). A record whose file is gone is removed and said, as
+    everywhere (LibraryIndex.lookup).
+    Called by: the window's search results (the "In library" mark, 14.2.0).
+    """
+    return {result.id for result in results
+            if result.type in ("song", "video") and yt.library.lookup(result.id) is not None}
 
 
 def did_you_mean(yt: YouTubeMusic, words: str, kind: Optional[str] = None,

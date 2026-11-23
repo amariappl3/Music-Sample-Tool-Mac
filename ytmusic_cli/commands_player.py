@@ -6,7 +6,7 @@ right login: play_target() (anonymous first; your saved login only after a
 sign-in error, and only for a new mpv that streams).
 
 The player itself is reached through small functions that return data
-(player_status, player_skip, player_back, player_pause, player_quit). The
+(player_status, player_skip, player_back, player_pause, player_seek, player_quit). The
 commands print what they return; the window (ytmusic_gui) shows it. Both
 reach them through ytmusic_cli/services.py.
 """
@@ -15,6 +15,7 @@ reach them through ytmusic_cli/services.py.
 import argparse
 import contextlib
 import json
+import math
 import os
 import sys
 import time
@@ -150,6 +151,26 @@ def player_pause(mode: str = "toggle") -> Optional[bool]:
         was_paused = session.paused()
         (session.pause_off if was_paused else session.pause_on)()
         return not was_paused
+    finally:
+        session.close()
+
+
+def player_seek(seconds: float) -> Optional[float]:
+    """Jump to `seconds` into the current track (14.2.0). Returns where it jumped to, None if no mpv runs.
+
+    `seconds` must be a finite number, 0 or more; it is kept inside the
+    track (MpvSession.seek_to). Raises YTMusicWrapperError when the track
+    cannot be jumped in.
+    Called by: the window's progress slider (PlayerBar).
+    """
+    if (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
+            or not math.isfinite(seconds) or seconds < 0):
+        raise YTMusicWrapperError("A time to jump to must be a number of seconds, 0 or more.")
+    session = MpvSession.reconnect()
+    if session is None:
+        return None
+    try:
+        return session.seek_to(float(seconds))
     finally:
         session.close()
 
