@@ -34,6 +34,42 @@ SAFETY RULES KEPT HERE
       Keychain: a plain-text "keyring" some other library installed is
       refused (keychain_backend_ok).
 
+PLANNED, NOT IMPLEMENTED: WHO IS ON THE OTHER END OF A SOCKET (14.2.1 audit, fix 7)
+    The gap: hardening._peer_credentials_ok() asks Linux (SO_PEERCRED)
+    which account runs the program on the other end of the mpv and
+    downloader sockets. macOS has no SO_PEERCRED, so on a Mac the check
+    says "yes" without asking. What still protects it: the sockets are in
+    the private temp folder (0700, user_temp_dir), and the side that
+    connects checks the socket file is yours (S_ISSOCK, st_uid).
+
+    Where the code would go: one function here, called from
+    hardening._peer_credentials_ok() when IS_MAC (that check would then
+    hold on both systems; no caller changes):
+
+        def peer_uid(sock) -> Optional[int]
+            The account (uid) of the program on the other end of a local
+            socket, from macOS; None when macOS does not say.
+
+    What macOS provides (<sys/un.h>, <sys/ucred.h>):
+        SOL_LOCAL = 0, LOCAL_PEERCRED = 0x001     (Python names neither)
+        struct xucred {                            76 bytes
+            u_int  cr_version;     offset 0   must be XUCRED_VERSION (0)
+            uid_t  cr_uid;         offset 4   the account to compare with os.getuid()
+            short  cr_ngroups;     offset 8   (+2 bytes padding)
+            gid_t  cr_groups[16];  offset 12  (not needed)
+        };
+    The read would be:  data = sock.getsockopt(0, 0x001, 76)
+                        version, uid = struct.unpack_from("=II", data)
+    then: version == 0 and len(data) >= 8, else "macOS did not say" (None).
+
+    The open decision, for when it is tested on a real Mac: when macOS does
+    not answer, refuse the connection (safer; a mistake in the layout above
+    would stop the Mac version from reaching mpv until fixed) or allow it
+    with a trace line (today's behaviour, logged). Ways to try it before it
+    decides anything are listed in the 14.2.1 notes: a read-only report in
+    tests/test_14_macos.py's live section, an opt-in switch, or a "shadow"
+    check that only logs a mismatch.
+
 This module imports only from constants.py, so every other module may use it.
 """
 

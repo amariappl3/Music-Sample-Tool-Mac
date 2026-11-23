@@ -220,6 +220,10 @@ def _safe_socket_path(path: Path) -> bool:
 def _peer_credentials_ok(sock: socket.socket) -> bool:
     """True if the process on the other end of the socket runs as us (Linux).
 
+    On a Mac there is no SO_PEERCRED, so this says True without asking. The
+    planned Mac version (LOCAL_PEERCRED) is described, not yet implemented,
+    in ytmusic_cli/macos.py, "PLANNED, NOT IMPLEMENTED".
+
     Called by: MpvSession._connect(), _dl_connect(), DownloaderSession._handle().
     """
     if not hasattr(socket, "SO_PEERCRED"):
