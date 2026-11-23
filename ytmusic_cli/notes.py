@@ -168,6 +168,7 @@ class NotesStore:
     """
 
     def __init__(self, folder: Optional[Path] = None) -> None:
+        """A store for notes.json in `folder` (None: the settings folder, looked up at each use)."""
         self._folder = folder
         # The last file read: (device, inode, size, modified time) -> its notes. Selecting a
         # row reads the notes; this skips parsing the file again when it has not changed.
