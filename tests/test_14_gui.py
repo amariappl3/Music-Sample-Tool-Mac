@@ -376,10 +376,18 @@ check("after answering, the list and the sidebar's count update",
       wait_until(lambda: win.sidebar.text(1) == "Downloads" and win.downloads.questions.count() == 0))
 answer_next_dialog(click_no)
 win.downloads.stop_button.click()
+# No: nothing may run. Give a wrongly started stop time to show up before saying so.
+no_did_nothing = not wait_until(lambda: CALLS.count("stop downloader") > 0, 0.3)
 answer_next_dialog(click_yes)
 win.downloads.stop_button.click()
+# The stop runs on the work thread first; its "Stopping." reaches the log a moment
+# later, through a Qt signal. Wait for both together: checking the log only once,
+# right after the stop ran, lost that race on a real display (14.2.0, check U3).
 check("Stop downloader asks first; No does nothing, Yes stops it",
-      wait_until(lambda: CALLS.count("stop downloader") == 1) and "Stopping." in win.log.toPlainText())
+      no_did_nothing and wait_until(lambda: CALLS.count("stop downloader") == 1
+                                    and "Stopping." in win.log.toPlainText()),
+      f"after No: {'nothing ran' if no_did_nothing else 'a stop ran'}; stops: "
+      f"{CALLS.count('stop downloader')}; 'Stopping.' in the log: {'Stopping.' in win.log.toPlainText()}")
 
 print("8. the Logins tab (14.0.1)")
 logins = win.logins
