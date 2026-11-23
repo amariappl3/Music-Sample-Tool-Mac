@@ -672,6 +672,12 @@ CHANGES IN 14.2.1 (over 14.2.0) — audit fixes; offline YouTube tests
     - FIX  A bug in one of the window's result handlers was printed only to
            a terminal the window may not have. Now it is also reported in
            the window's log (workers.JobRunner).
+    - FIX  A proxy or firewall refusing the connection ("Tunnel connection
+           failed: 403 Forbidden") was sorted as YouTube asking for a
+           sign-in, so a login was offered for a network problem, and the
+           stress check H15 passed without reaching YouTube. Such refusals
+           are now a network problem (login_errors._NETWORK_FIRST), and H15
+           warns "could not reach YouTube".
     - SEC  No assert in the program's code (python -O removes them):
            explicit checks in ytmusic_api._call and the queue panel.
     - SEC  SHA-1 for Google's sign-in header says usedforsecurity=False (it

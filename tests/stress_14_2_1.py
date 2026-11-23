@@ -1323,6 +1323,11 @@ try:
                 check(canary_label, True, "", took)
             elif all(kind == "could not run" for _url, kind, _said in answers):
                 result("WARN", canary_label, f"the check could not run: {answers[0][2][:300]}", took)
+            elif all(kind == "other" and _classify_error(said)[1].startswith("a network problem")
+                     for _url, kind, said in answers):
+                # Not a pass: YouTube was never reached, so its wording was not tested (14.2.1).
+                result("WARN", canary_label, "could not reach YouTube, so this tested nothing "
+                       f"(check the internet connection, a proxy or a firewall): {answers[0][2][:300]}", took)
             else:
                 summary = "; ".join(f"{url[-11:]} {kind}" + (f" ({said[:80]})" if said else "")
                                     for url, kind, said in answers)

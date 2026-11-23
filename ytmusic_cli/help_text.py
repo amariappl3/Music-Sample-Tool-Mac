@@ -1041,6 +1041,11 @@ mpv ignores my mpv.conf        YTMUSIC_MPV_NO_CONFIG or YTMUSIC_STRICT is
   and similar headings         your Firefox login, 3 to skip. An age check
                                only passes if that account is accepted as
                                an adult. See `help security`.
+"a network problem: a proxy    something between you and YouTube (a
+  or firewall refused the      proxy, a firewall, a work or school network)
+  connection (not YouTube)"    blocked it. A login cannot help, so none is
+                               offered: check the connection, or try
+                               another network.
 "AcoustID key file ignored"    the key file is a symlink, not yours, not a
                                regular file, or outside your home and runtime
                                folders (e.g. in /tmp). The message names the

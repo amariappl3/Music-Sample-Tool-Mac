@@ -514,6 +514,14 @@ WORDINGS = [
     ("other", "ERROR: unable to download video data: HTTP Error 429: Too Many Requests"),
     ("other", "ERROR: Postprocessing: audio conversion failed: Conversion failed!"),
     ("other", _ToolMessage("Cookie file not found: sign in to.txt (403)")),
+    # A proxy or firewall refusing the connection: a network problem, even with "403" in it (14.2.1).
+    ("other", "ERROR: [youtube] abc: Unable to download API page: ('Unable to connect to proxy', "
+              "OSError('Tunnel connection failed: 403 Forbidden'))"),
+    ("other", "ERROR: Unable to download webpage: <urlopen error Tunnel connection failed: 403 Forbidden>"),
+    ("other", "ERROR: [youtube] abc: Unable to download API page: ProxyError: HTTPSConnectionPool(host="
+              "'www.youtube.com', port=443): Max retries exceeded"),
+    ("other", "ERROR: [youtube] abc: curl: (56) CONNECT tunnel failed, response 403"),
+    ("other", "ERROR: unable to download video data: HTTP Error 407: Proxy Authentication Required"),
     ("unknown", "ERROR: [youtube] abc: Something new happened on YouTube's side"),
     ("unknown", "KeyError: 'formats'"),
     ("unknown", "yt-dlp failed without saying why"),

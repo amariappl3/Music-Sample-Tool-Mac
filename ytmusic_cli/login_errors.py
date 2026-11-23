@@ -49,12 +49,28 @@ _fallback_open_failed = False
 #            may have broken. It is reported LOUDLY (_warn_unrecognised) and
 #            then treated like a sign-in error, so you are still offered your
 #            login, in case it was a reworded sign-in message.
-# Both tables are checked in order (first match wins, case ignored):
-# _LOGIN_ERRORS first, so "Video unavailable ... sign in to confirm you're
-# not a bot" counts as a sign-in error.
+# The tables are checked in order (first match wins, case ignored):
+# _NETWORK_FIRST, then _LOGIN_ERRORS, then _OTHER_ERRORS. _LOGIN_ERRORS comes
+# before _OTHER_ERRORS, so "Video unavailable ... sign in to confirm you're
+# not a bot" counts as a sign-in error. _NETWORK_FIRST comes before both: a
+# proxy or firewall that refuses the connection also says "403" ("Tunnel
+# connection failed: 403 Forbidden"), and that is no reason to offer a login
+# (14.2.1; before, it was sorted as YouTube asking for a sign-in).
 # tests/test_14_logins.py (section 8) holds real error wordings that must
 # keep sorting correctly; with --network, the stress test (H15) checks that
 # a real age-restricted video still gives a wording found here.
+
+# Connection refusals that are not YouTube's: a proxy or firewall in between
+# said no. Checked before _LOGIN_ERRORS because these texts can contain "403".
+# The wordings: requests/urllib3 ("Unable to connect to proxy", "ProxyError",
+# "Tunnel connection failed: 403 Forbidden"), Python's urllib (the same tunnel
+# text) and curl ("CONNECT tunnel failed, response 403"); 407 is a proxy that
+# wants its own password. Each entry: (regular expression, what went wrong).
+_NETWORK_FIRST: tuple[tuple[str, str], ...] = (
+    (r"unable to connect to proxy|proxy ?error|tunnel connection failed|connect tunnel failed"
+     r"|proxy authentication required|\b407\b",
+     "a network problem: a proxy or firewall refused the connection (not YouTube)"),
+)
 
 # Errors where signing in can help. Each entry: (regular expression, the
 # reason the question shows, a note on when a login really helps, or "").
@@ -128,6 +144,9 @@ def _classify_error(message: str) -> tuple[str, str, str]:
     text = str(message or "")
     if not text.strip():
         return "other", "no error was given", ""
+    for pattern, reason in _NETWORK_FIRST:
+        if re.search(pattern, text, re.IGNORECASE):
+            return "other", reason, ""
     for pattern, reason, note in _LOGIN_ERRORS:
         if re.search(pattern, text, re.IGNORECASE):
             return "login", reason, note
