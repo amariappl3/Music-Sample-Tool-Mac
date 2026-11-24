@@ -1,5 +1,5 @@
 """
-14.4.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.4.2 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
@@ -9,12 +9,12 @@ HOW TO RUN (macOS package)
         ./ytmusic gui
     The launcher creates a private, verified environment before starting.
     For the first start, use: bash "Start YTMusic Tool.command".
-    Developers can run python 14.4.1.py <command> ... from app/ after
+    Developers can run python 14.4.2.py <command> ... from app/ after
     installing the pinned dependencies, but the safety checks refuse code
     or libraries that another account could change. Keep this file and the
     ytmusic_cli/ and ytmusic_gui/ folders together.
 
-MODULE MAP (14.4.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.4.2)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds one related job. Lower modules never import higher
     ones (one exception, marked where it happens). cli.py loads the modules
     of a command only when that command runs.
@@ -382,7 +382,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.4.1.py queue play
+        YTMUSIC_TRACE=1 python 14.4.2.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -690,6 +690,37 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.4.2 (over 14.4.1) — lower sample rates and mono, for small files on purpose
+    - NEW  --sample-rate / --default-sample-rate also take 32k, 22.05k and
+           16k (m4a, mp3, flac, wav; opus stays at 48 kHz). The window's
+           sample-rate box offers them too.
+    - NEW  --channels / --default-channels: auto (as sent), stereo or mono
+           (every format but best), saved per format like the quality; a
+           Channels box on the Downloads page. m4a and opus with a channel
+           choice are re-encoded by the tool itself, as with a bitrate.
+    - SEC  Settings that cannot make the file asked for are refused, never
+           lowered quietly by ffmpeg: below 32 kHz mp3 goes up to 160k; m4a
+           (AAC) up to 6 x the rate per channel (16k mono: 96k). The check
+           (constants.encoding_problem) runs on the command line, in the
+           window, in the background downloader and again just before
+           yt-dlp runs, and the message names the limit.
+    - CHG  Saving a quality, rate or channels that no longer fits the other
+           saved settings of that format says so at once (Note: ...), instead
+           of every later download being refused without warning.
+    - CHG  Downloads go to the background downloader as "add4" (a 14.4.1
+           downloader still running is named, with what to do).
+    - TST  test_14_core section 24 (tables, limits, plans, the background
+           downloader's checks, saved defaults, the clash note); the window's
+           Channels box; real conversions checked with ffprobe (rate and
+           channel count of each format, the refused pairing).
+    - FIX  Mac: `help` described 14.3.2's quality choices and lacked the
+           sample-rate and notes-bundle lines (missed in 14.4.1); its Mac
+           page wrongly said tests/test_14_macos.py is not in the package
+           (the launcher selfcheck runs it and checks macOS itself).
+    - CHG  14.4.1.py is now 14.4.2.py; tests/stress_14_4_1.py and
+           tests/test_14_4_1.py are now tests/stress_14_4_2.py and
+           tests/test_14_4_2.py.
 
 CHANGES IN 14.4.1 (over 14.4.0) — quality and sample rate; notes: pop-out, outside editor, archival copies, bundles; review of 14.4.0
     - NEW  More quality choices, always applied: m4a 64k-256k, mp3 64k-320k,
@@ -1659,4 +1690,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.4.1"
+__version__ = "14.4.2"

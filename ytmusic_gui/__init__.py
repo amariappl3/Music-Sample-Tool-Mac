@@ -3,7 +3,7 @@
 HOW TO RUN
     Package users: ./ytmusic gui, or double-click YTMusic Tool.app. The
     launcher supplies a private, verified PySide6 installation. Developers
-    running 14.4.1.py directly need the pinned dependencies and trusted Python.
+    running 14.4.2.py directly need the pinned dependencies and trusted Python.
 
 THE WINDOW (14.3.2)
     A sidebar of five pages, the message log under them, the player bar at
@@ -93,7 +93,7 @@ SAFETY
       in a dialog, and the opened copy is deleted as soon as mpv has its
       own (commands_player.play_target, commands_queue.start_queue_with_login).
     - The window's code is checked at start like the rest of the program
-      (14.4.1.py, _check_package), and PySide6 like every library.
+      (14.4.2.py, _check_package), and PySide6 like every library.
     - It refuses to run as root or through sudo, and only one window opens
       at a time: a lock (window.lock, 0600, no symlinks) in your private
       runtime folder that ends with the process (launch.py).
