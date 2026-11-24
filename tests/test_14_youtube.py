@@ -670,9 +670,14 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
             stream["format_bit_rate"] = (found.get("format") or {}).get("bit_rate")
             return stream
 
-        def near(rate: object, kbps: int) -> bool:
-            """A lossy encoder's bitrate: within 30% of the target (a 2-second tone)."""
-            return rate is not None and 0.7 * kbps * 1000 <= int(rate) <= 1.3 * kbps * 1000
+        def near(rate: object, kbps: int, low: float = 0.7) -> bool:
+            """A lossy encoder's bitrate: within 30% of the target (a 2-second tone).
+
+            Opus is variable-bitrate by default: on simple sound it uses well under its
+            target (newer libopus more so), so for opus only the upper bound is tight
+            (low=0.5); the 48k/128k comparison below proves the bitrate is applied.
+            """
+            return rate is not None and low * kbps * 1000 <= int(rate) <= 1.3 * kbps * 1000
 
         for fmt, quality, wanted in (("mp3", "128k", {"bit_rate": "128000"}), ("mp3", "320k", {"bit_rate": "320000"}),
                                      ("mp3", "64k", {"bit_rate": "64000"}),
@@ -697,6 +702,7 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
         opus_tone = _home / "rich.webm"
         subprocess.run([FFMPEG, "-nostdin", "-v", "error", "-y", "-i", str(rich), "-c:a", "libopus", "-b:a", "160k",
                         str(opus_tone)], capture_output=True, timeout=60)
+        own_rates: dict = {}
         for source, fmt, quality, kbps in ((rich, "m4a", "64k", 64), (rich, "m4a", "256k", 256),
                                            (opus_tone, "opus", "48k", 48), (opus_tone, "opus", "128k", 128),
                                            (rich, "opus", "32k", 32)):
@@ -706,13 +712,18 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
                                                            artist="Art Ä", title="Tit")
             stream = stream_of(path) if ok else {}
             kept = sorted(p.name for p in staging.iterdir())
+            measured = stream.get("bit_rate") or stream.get("format_bit_rate")
+            own_rates[(fmt, quality, source.suffix)] = int(measured) if measured else 0
             check(f"--format {fmt} --quality {quality} from a {source.suffix} stream: really about {quality}, "
                   "alone in the staging folder",
-                  ok and path.suffix == f".{fmt}" and near(stream.get("bit_rate") or stream.get("format_bit_rate"), kbps)
+                  ok and path.suffix == f".{fmt}" and near(measured, kbps, 0.5 if fmt == "opus" else 0.7)
                   and kept == [path.name], f"{msg} {stream} {kept}")
             if ok and fmt == "m4a":
                 check(f"... its tags survive the re-encode ({quality})", tags_of(path).get("artist") == "Art Ä",
                       str(tags_of(path)))
+        low_opus, high_opus = own_rates.get(("opus", "48k", ".webm"), 0), own_rates.get(("opus", "128k", ".webm"), 0)
+        check("... an Opus stream re-encoded at 48k and at 128k really differs (not copied as it is)",
+              low_opus > 0 and high_opus > 1.4 * low_opus, f"48k: {low_opus}, 128k: {high_opus}")
         junk_dir = _home / "stage-junk"
         junk_dir.mkdir()
         junk = junk_dir / "junk [AAAAAAAAAAA].webm"
