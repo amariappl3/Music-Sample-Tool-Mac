@@ -842,8 +842,7 @@ def _ytmusic_login_headers(text: str) -> dict[str, str]:
     sign-in cookie (SAPISID), e.g. it expired.
     Called by: _album_report() (commands_queue).
     """
-    from .cookie_files import _cookie_location
-    from .hardening import _read_small_file
+    from .cookie_files import _cookie_file_bytes, _cookie_location
     from .keyring_logins import _delete_unlocked_copy
     opened = _open_login(text) if text.lower().startswith(_KEYRING_PREFIX) else None
     try:
@@ -852,7 +851,9 @@ def _ytmusic_login_headers(text: str) -> dict[str, str]:
             raise YTMusicWrapperError(
                 "A browser's own cookies are not used for album lookups. Sign in with "
                 f"`{PROG} cookies login` (or the window's Logins tab) and save the login.")
-        data = _read_small_file(Path(location[1]), _COOKIE_MAX_BYTES, require_owner=True)
+        # 14.4.1: a saved profile is encrypted; this decrypts it (14.4.0 read the encrypted bytes,
+        # found no sign-in cookie, and wrongly said the login had expired).
+        data = _cookie_file_bytes(location[1])
     finally:
         if opened is not None:
             _delete_unlocked_copy(opened)

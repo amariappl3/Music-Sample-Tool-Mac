@@ -183,8 +183,11 @@ services.stop_downloader = lambda: (CALLS.append("stop downloader"), "Stopping."
 services.login_overview = lambda: ["Cookie folder: /x", f"Saved logins: {', '.join(STATE['saved'])}"]
 services.login_choices = lambda: [("none (no login)", "none"), ("saved login 'yt' (keyring)", "keyring:yt"),
                                   ("browser: firefox", "firefox")]
+STATE["legacy"] = []
 services.login_settings = lambda: services.LoginSettings(STATE["keep"], STATE["user_browsers"],
-                                                         STATE["auth"], list(STATE["saved"]), ["main"])
+                                                         STATE["auth"], list(STATE["saved"]), ["main"],
+                                                         list(STATE["legacy"]))
+services.login_encrypt_old = lambda: (CALLS.append(("encrypt old",)), STATE["legacy"].clear(), 0)[2]
 services.login_import = lambda path, name=None, force=False, use_for=None: CALLS.append(
     ("import", path, name, force, use_for))
 services.login_folder = lambda path=None: CALLS.append(("folder", path))
@@ -756,6 +759,18 @@ answer_next_dialog(lambda dialog: dialog.accept())       # pick the first (only)
 answer_next_dialog(click_yes)
 logins.remove_button.click()
 check("cookies remove NAME (asks first)", wait_until(lambda: ("remove profile", "main") in CALLS))
+# 14.4.1: older plain profiles get an "Encrypt older profiles" button, on only when there are some.
+check("no older plain profiles: 'Encrypt older profiles' is off", not logins.encrypt_old_button.isEnabled())
+STATE["legacy"] = ["old1", "old2"]
+logins.refresh()
+check("... older plain profiles: it is on", wait_until(lambda: logins.encrypt_old_button.isEnabled()))
+answer_next_dialog(click_no)
+logins.encrypt_old_button.click()
+check("... it asks first; No does nothing", not wait_until(lambda: ("encrypt old",) in CALLS, 1.0))
+answer_next_dialog(click_yes)
+logins.encrypt_old_button.click()
+check("... Yes runs cookies encrypt-old, and the button goes off afterwards",
+      wait_until(lambda: ("encrypt old",) in CALLS) and wait_until(lambda: not logins.encrypt_old_button.isEnabled()))
 def settings_ok(dialog):
     dialog.outdir.setText(str(_home / "Music2"))
     dialog.tracker.setChecked(False)

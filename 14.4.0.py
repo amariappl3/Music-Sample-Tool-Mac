@@ -51,8 +51,8 @@ def _others_can_write(st: os.stat_result) -> bool:
             import grp
             import pwd
             me = pwd.getpwuid(os.getuid())
-            private = (not any(member != me.pw_name for member in grp.getgrgid(st.st_gid).gr_mem)
-                       and not any(acct.pw_gid == st.st_gid and acct.pw_uid != me.pw_uid
+            private = (not any(member not in (me.pw_name, "root") for member in grp.getgrgid(st.st_gid).gr_mem)
+                       and not any(acct.pw_gid == st.st_gid and acct.pw_uid not in (me.pw_uid, 0)
                                    for acct in pwd.getpwall()))
         except (ImportError, KeyError, OSError):
             private = False

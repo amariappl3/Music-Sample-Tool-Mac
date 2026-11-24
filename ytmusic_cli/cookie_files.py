@@ -421,6 +421,20 @@ def _list_profiles(folder: Path) -> list[str]:
     return sorted(names)
 
 
+def _legacy_profiles(folder: Path) -> list[str]:
+    """The names of older unencrypted profiles (NAME.txt) in `folder`, sorted (14.4.1).
+
+    14.4.0 stopped using them (saved profiles are encrypted now);
+    `cookies encrypt-old` turns them into encrypted ones.
+    Called by: _cookies_status_lines(), _cookies_encrypt_old(), services.login_settings().
+    """
+    if not folder.is_dir():
+        return []
+    return sorted(entry.stem for entry in folder.iterdir()
+                  if entry.suffix == ".txt" and _PROFILE_NAME_RE.match(entry.stem)
+                  and entry.is_file() and not entry.is_symlink())
+
+
 def _parse_cookie_source(text: str) -> tuple[str, str]:
     """Sort user text into (kind, value): ('off', ''), ('browser', name),
     ('keyring', name), ('profile', name) or ('file', path). Raises
@@ -605,15 +619,33 @@ def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> 
         if base is None:
             raise YTMusicWrapperError("No private folder is available for a cookie copy.")
         folder = _ensure_private_dir(base / "cookies")
-    data = _read_small_file(Path(src), _COOKIE_MAX_BYTES * 2, require_owner=True)
-    if data is None:
-        raise YTMusicWrapperError("The cookie file could not be read for the copy.")
-    if Path(src).suffix == ".enc":
-        from .keyring_logins import _open_cookie_profile
-        data = _open_cookie_profile(data, Path(src).stem)
+    data = _cookie_file_bytes(src)
     dest = folder / name
     _atomic_write_private(dest, data)
     return dest
+
+
+def _cookie_file_bytes(src: str) -> bytes:
+    """The Netscape text of a cookie file: a saved profile (.enc) is decrypted (password asked).
+
+    The one way the tool reads a cookie file's contents (14.4.1), so every
+    use of a saved profile decrypts it: the yt-dlp and mpv copies
+    (_private_cookie_copy) and album-lookup sign-in (signin). A plain
+    cookies.txt keeps its 1 MB limit; an encrypted profile may be up to
+    twice that before decrypting, and no more than 1 MB after.
+    Raises YTMusicWrapperError when it cannot be read or opened.
+    Called by: _private_cookie_copy(), signin._ytmusic_login_headers().
+    """
+    path = Path(src)
+    data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True)
+    if data is None:
+        raise YTMusicWrapperError("The cookie file could not be read (missing, not yours, or too big).")
+    if path.suffix == ".enc":
+        from .keyring_logins import _open_cookie_profile
+        return _open_cookie_profile(data, path.stem)
+    if len(data) > _COOKIE_MAX_BYTES:
+        raise YTMusicWrapperError("The cookie file is larger than 1 MB.")
+    return data
 
 
 @contextlib.contextmanager

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import (
-    _BROWSERS, _COOKIE_MAX_BYTES, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, _TRUSTED_GPG_DIRS, PROG,
+    _aes, _BROWSERS, _COOKIE_MAX_BYTES, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, _TRUSTED_GPG_DIRS, PROG,
     YTMusicWrapperError,
 )
 from .hardening import _clamp_text, _ensure_private_dir, _private_state_dir, _resolve_tool, _trace
@@ -441,7 +441,7 @@ def _seal_cookie_profile(data: bytes, name: str) -> bytes:
 
     Called by: _cookies_import() (cookies_command).
     """
-    from Cryptodome.Cipher import AES
+    AES = _aes()                      # checked before it is loaded (constants._aes)
     from .macos import keychain_store
     password = _ask_new_password()
     key_id = secrets.token_hex(8)
@@ -465,7 +465,7 @@ def _open_cookie_profile(sealed: bytes, name: str) -> bytes:
 
     Called by: _private_cookie_copy() (cookie_files).
     """
-    from Cryptodome.Cipher import AES
+    AES = _aes()                      # checked before it is loaded (constants._aes)
     from .macos import keychain_lookup
     key_id = _cookie_profile_key_id(sealed)
     if not key_id:
@@ -541,7 +541,13 @@ def _gpg_base(home: Path) -> list[str]:
     --batch/--no-tty  never stop to ask on the terminal
     Called by: _gpg(), _gpg_cached_decrypt(), _saved_login_salt().
     """
-    return [_resolve_tool("gpg", _gpg_tool_paths("gpg")), "--homedir", str(home),
+    try:
+        gpg = _resolve_tool("gpg", _gpg_tool_paths("gpg"))
+    except YTMusicWrapperError:
+        # 14.4.1: the launcher only warns when GPG is missing; the features that need it say how to get it.
+        raise YTMusicWrapperError("Saved logins and saved cookie profiles are encrypted with GPG (GNU "
+                                  "Privacy Guard), which was not found. To use them, install Homebrew (brew.sh), then run: brew install gnupg") from None
+    return [gpg, "--homedir", str(home),
             "--batch", "--quiet", "--no-tty", "--no-options"]
 
 

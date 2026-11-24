@@ -91,6 +91,9 @@ class LoginsPanel(QWidget):
         self.folder_change_button = QPushButton("Change ...")
         self.folder_default_button = QPushButton("Default")
         self.remove_button = QPushButton("Remove a profile ...")
+        self.encrypt_old_button = QPushButton("Encrypt older profiles ...")
+        self.encrypt_old_button.setToolTip("Profiles saved before 14.4.0 are plain text and no longer used: "
+                                           "encrypt them with your password (the plain copies are then deleted)")
         folder_row = QWidget()
         folder_layout = QHBoxLayout(folder_row)
         for widget in (self.folder_label, self.folder_change_button, self.folder_default_button):
@@ -100,7 +103,8 @@ class LoginsPanel(QWidget):
         for label, row_widget in (("cookies import:", self.import_button),
                                   ("Name (--name):", self.import_name), ("", self.import_force),
                                   ("Default for (--for):", self.import_for),
-                                  ("cookies folder:", folder_row), ("cookies remove:", self.remove_button)):
+                                  ("cookies folder:", folder_row), ("cookies remove:", self.remove_button),
+                                  ("cookies encrypt-old:", self.encrypt_old_button)):
             self.profiles.add_row(label, row_widget)
 
         use_row = QHBoxLayout()
@@ -148,6 +152,7 @@ class LoginsPanel(QWidget):
         self.folder_default_button.clicked.connect(lambda: self._run(
             lambda: services.login_folder("default"), "Profile folder"))
         self.remove_button.clicked.connect(self.remove_profile)
+        self.encrypt_old_button.clicked.connect(self.encrypt_old)
 
     # ---- showing the state ------------------------------------------------
 
@@ -178,6 +183,7 @@ class LoginsPanel(QWidget):
         self.auth_label.setText("Auth file for album lookups: " + (settings.auth_file or "none"))
         self.auth_forget_button.setEnabled(settings.auth_file is not None)
         self.remove_button.setEnabled(bool(settings.profiles))
+        self.encrypt_old_button.setEnabled(bool(settings.legacy))   # on only when there are some
         folder = next((line for line in lines if line.startswith("Cookie folder:")), "")
         self.folder_label.setText("Profile folder: " + folder.removeprefix("Cookie folder:").strip())
         self.choices_loaded.emit(choices)
@@ -283,6 +289,14 @@ class LoginsPanel(QWidget):
                                                 str(Path.home()))
         if path:
             self._run(lambda: services.login_folder(path), "Profile folder")
+
+    def encrypt_old(self) -> None:
+        """`cookies encrypt-old`: confirm, then encrypt the older plain profiles (the password is asked)."""
+        names = self._settings.legacy if self._settings is not None else []
+        if names and ask_yes_no(self, "Encrypt older profiles",
+                                "Encrypt these profiles with your password: " + ", ".join(names)
+                                + "? Each plain copy is deleted only after its encrypted copy opens."):
+            self._run(services.login_encrypt_old, "Encrypt older profiles")
 
     def remove_profile(self) -> None:
         """`cookies remove NAME`: pick a saved profile, confirm, delete it."""

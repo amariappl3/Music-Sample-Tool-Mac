@@ -352,7 +352,9 @@ def _safe_executable(path: Path) -> bool:
 
     A tool is executed after this check, so both the file and the folders that
     name it must be regular, owned by root or this account, and not writable
-    by another account. Symlinks are refused to avoid a time-of-check race.
+    by another account (_others_can_write: a group private to you is fine).
+    A symlinked file is refused; a symlinked folder on the way is refused too
+    (lstat), so the path checked is the path run.
     Called by: _resolve_tool().
     """
     if not path.is_absolute():
@@ -368,7 +370,9 @@ def _safe_executable(path: Path) -> bool:
                 return False
         elif not stat.S_ISDIR(st.st_mode):
             return False
-        if st.st_uid not in (0, os.getuid()) or st.st_mode & 0o022:
+        # Group-writable is fine for a group private to you (Ubuntu's normal setup, where the
+        # tool's own ffmpeg/mpv folders are 775); _others_can_write is the one rule for this.
+        if st.st_uid not in (0, os.getuid()) or _others_can_write(st):
             return False
         if current == current.parent:
             return True

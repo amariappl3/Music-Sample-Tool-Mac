@@ -71,14 +71,14 @@ from .commands_queue import (
     queue_add, queue_clear, queue_remove, queue_shuffle, queue_state, start_queue_with_login,
 )
 from .cookie_files import (
-    _contexts_for, _cookie_folder, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
+    _contexts_for, _cookie_folder, _legacy_profiles, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
     _store_cookie_default, saved_download_format, saved_download_quality, saved_sample_rate,
     store_download_format, store_download_quality, store_sample_rate,
 )
 from .keyring_logins import _keep_saved_login_enabled, _sweep_dead_owners
 from .signin import _resolve_login, _user_browsers_allowed
 from .cookies_command import (
-    _cookies_folder, _cookies_import, _cookies_keep, _cookies_login, _cookies_logout,
+    _cookies_encrypt_old, _cookies_folder, _cookies_import, _cookies_keep, _cookies_login, _cookies_logout,
     _cookies_remove, _cookies_status_lines, _cookies_user_browsers, _keep_self_test, _login_options,
 )
 from .help_text import _help_text, HELP_TOPICS
@@ -474,12 +474,14 @@ class LoginSettings:
         auth_file      the auth file for album lookups, or None
         saved_logins   the names of the logins saved in the keyring
         profiles       the names of the saved cookie profiles (`cookies import`)
+        legacy         older unencrypted profiles not used any more (`cookies encrypt-old`)
     """
     keep: bool
     user_browsers: bool
     auth_file: Optional[str]
     saved_logins: list[str]
     profiles: list[str] = field(default_factory=list)
+    legacy: list[str] = field(default_factory=list)
 
 
 def login_settings() -> LoginSettings:
@@ -487,9 +489,10 @@ def login_settings() -> LoginSettings:
 
     Called by: the window's Logins tab.
     """
+    folder = _cookie_folder(create=False)
     return LoginSettings(_keep_saved_login_enabled(), _user_browsers_allowed(),
                          _saved_auth_file(), _keyring_names(_load_cookie_config()),
-                         _list_profiles(_cookie_folder(create=False)))
+                         _list_profiles(folder), _legacy_profiles(folder))
 
 
 def login_overview() -> list[str]:
@@ -582,6 +585,14 @@ def login_import(path: str, name: Optional[str] = None, *, force: bool = False,
     _cookies_import(argparse.Namespace(path=_strip_control(path).strip(),
                                        name=(_strip_control(name).strip() or None) if name else None,
                                        force=force, use_for=use_for))
+
+
+def login_encrypt_old() -> int:
+    """`cookies encrypt-old`: encrypt the older plain profiles (password asked); 0 when all were done.
+
+    Messages (and each failure) go to the log. Called by: the window's Logins tab.
+    """
+    return _cookies_encrypt_old(argparse.Namespace())
 
 
 def login_folder(path: Optional[str] = None) -> None:

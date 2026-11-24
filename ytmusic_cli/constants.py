@@ -37,6 +37,8 @@ _LIBRARY_GROUPS: dict[str, tuple[str, ...]] = {
     "yt_dlp": ("yt_dlp", "yt_dlp_ejs", "requests", "urllib3", "certifi", "idna", "charset_normalizer",
                "websockets", "brotli", "mutagen", "Cryptodome"),
     "acoustid": ("acoustid", "audioread"),
+    # The Mac's encrypted cookie profiles (14.4.0, AES-GCM); also used by yt-dlp.
+    "Cryptodome": ("Cryptodome",),
     # The window (ytmusic_gui) only; the command line never loads it.
     "PySide6": ("PySide6", "shiboken6"),
 }
@@ -165,6 +167,25 @@ def _yt_dlp_installed() -> bool:
 
 
 @functools.lru_cache(maxsize=1)
+def _aes() -> Any:
+    """pycryptodomex's AES (Cryptodome.Cipher.AES), imported on first use (14.4.1).
+
+    Checked like every library before it is loaded: refused if another
+    account could change its files. Raises YTMusicWrapperError with what to
+    do if it is not installed (the packaged tool always has it).
+    Called by: keyring_logins._seal_cookie_profile(), _open_cookie_profile().
+    """
+    _check_libraries_for("Cryptodome")
+    try:
+        from Cryptodome.Cipher import AES
+    except ImportError:
+        raise YTMusicWrapperError("Saved cookie profiles need the pycryptodomex library, which is not "
+                                  "installed. Start the tool with ./ytmusic (its launcher installs it), "
+                                  "or run: pip install pycryptodomex") from None
+    return AES
+
+
+@functools.lru_cache(maxsize=1)
 def _acoustid() -> Any:
     """The optional acoustid module (fingerprint checks), imported on first use; None if missing.
 
@@ -207,7 +228,9 @@ def _others_can_write(st: os.stat_result) -> bool:
     is private to the current user: no other member, and no other account
     has it as its primary group. (Ubuntu gives each user such a group and
     creates files group-writable, so a plain 0o020 test would refuse a
-    normal setup.)
+    normal setup.) root is not counted as another member: it can change
+    anything anyway (a Mac's admin group lists root and you, and Homebrew's
+    folders are group-writable by it).
 
     Called by: _load_tracker(), _untrusted_config().
     """
@@ -219,9 +242,9 @@ def _others_can_write(st: os.stat_result) -> bool:
         import grp
         import pwd
         me = pwd.getpwuid(os.getuid())
-        if any(member != me.pw_name for member in grp.getgrgid(st.st_gid).gr_mem):
+        if any(member not in (me.pw_name, "root") for member in grp.getgrgid(st.st_gid).gr_mem):
             return True
-        return any(acct.pw_gid == st.st_gid and acct.pw_uid != me.pw_uid
+        return any(acct.pw_gid == st.st_gid and acct.pw_uid not in (me.pw_uid, 0)
                    for acct in pwd.getpwall())
     except (ImportError, KeyError, OSError):
         return True

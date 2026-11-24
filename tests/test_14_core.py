@@ -1343,7 +1343,7 @@ finally:
     else:
         os.environ["XDG_RUNTIME_DIR"] = saved_rt
 
-print("21. external tool locations and script interpreters (14.4.0)")
+print("22. external tool locations and script interpreters (14.4.0)")
 tool_dir = Path(tempfile.mkdtemp(prefix=".tool-path-", dir=PROJECT))
 tool = tool_dir / "safe-tool"
 link = tool_dir / "tool-link"
@@ -1360,6 +1360,112 @@ finally:
     link.unlink(missing_ok=True)
     tool.unlink(missing_ok=True)
     tool_dir.rmdir()
+
+print("23. 14.4.1: tool folders, encrypted profiles everywhere, older profiles encrypted")
+import grp as _grp  # noqa: E402
+import pwd as _pwd  # noqa: E402
+from ytmusic_cli import cookies_command, hardening, keyring_logins  # noqa: E402
+# Under your home folder, not /tmp: every folder up to / is checked, and /tmp is anyone's.
+mine = os.getuid()
+_me = _pwd.getpwuid(mine)
+upg_root = Path(tempfile.mkdtemp(prefix=".t14-upg-", dir=_me.pw_dir))   # the account's real home (HOME is a test folder)
+tool_dir = upg_root / "env" / "bin"
+tool_dir.mkdir(parents=True)
+tool = tool_dir / "faketool"
+tool.write_bytes(b"\x7fELF-not-really")
+private_group = (not any(m not in (_me.pw_name, "root") for m in _grp.getgrgid(_me.pw_gid).gr_mem)
+                 and not any(a.pw_gid == _me.pw_gid and a.pw_uid not in (mine, 0) for a in _pwd.getpwall()))
+for folder in (upg_root, upg_root / "env", tool_dir):
+    os.chmod(folder, 0o775)
+os.chmod(tool, 0o775)
+if private_group and mine != 0:
+    walk = []
+    for part in (tool, *tool.parents):
+        st_part = part.lstat()
+        walk.append(f"{part}:{oct(st_part.st_mode)}:{st_part.st_uid}")
+    check("a tool in folders writable only by you and your private group is accepted (Ubuntu's normal 775)",
+          hardening._safe_executable(tool), " ".join(walk))
+else:
+    print("  SKIP  private-group tool check (this account has no private group, or is root)")
+os.chmod(tool_dir, 0o777)
+check("... a folder anyone can write is still refused", not hardening._safe_executable(tool))
+os.chmod(tool_dir, 0o755)
+link = tool_dir / "linked"
+link.symlink_to(tool)
+check("... and a symlinked tool is still refused", not hardening._safe_executable(link))
+_shutil.rmtree(upg_root)
+real_resolve = keyring_logins._resolve_tool
+keyring_logins._resolve_tool = lambda *a, **k: (_ for _ in ()).throw(services.YTMusicWrapperError("not found"))
+try:
+    try:
+        keyring_logins._gpg_base(_home)
+        check("without GPG, the encrypted features say how to install it", False)
+    except services.YTMusicWrapperError as exc:
+        check("without GPG, the encrypted features say how to install it",
+              "GPG" in str(exc) and "install" in str(exc), str(exc))
+finally:
+    keyring_logins._resolve_tool = real_resolve
+
+from ytmusic_cli import macos as _macos  # noqa: E402
+_KEYCHAIN: dict = {}
+_saved_keychain = (_macos.keychain_store, _macos.keychain_lookup, _macos.keychain_delete)
+_macos.keychain_store = lambda key, value: _KEYCHAIN.__setitem__(key, value)   # a stand-in Keychain
+_macos.keychain_lookup = lambda key: _KEYCHAIN.get(key)
+_macos.keychain_delete = lambda key: _KEYCHAIN.pop(key, None)
+real_ask, real_new = keyring_logins._ask_password, keyring_logins._ask_new_password
+keyring_logins._ask_password = lambda prompt: "test password 14.4.1"
+keyring_logins._ask_new_password = lambda: "test password 14.4.1"
+try:
+    folder = cookie_files._cookie_folder(create=True)
+    plain_cookies = (b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSAPISID\tSECRETVALUE\n"
+                     b".youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\tabc\n")
+    (folder / "old1.txt").write_bytes(plain_cookies)
+    os.chmod(folder / "old1.txt", 0o600)
+    (folder / "broken.txt").write_bytes(b"not a cookie file")
+    os.chmod(folder / "broken.txt", 0o600)
+    check("older plain profiles are listed (status and the Logins button use this)",
+          cookie_files._legacy_profiles(folder) == ["broken", "old1"])
+    lines = "\n".join(cookies_command._cookies_status_lines())
+    check("... and status names the command that encrypts them", "cookies encrypt-old" in lines)
+    recorder = Recorder()
+    set_ui(recorder)
+    code = cookies_command._cookies_encrypt_old(argparse.Namespace())
+    set_ui(TerminalUI())
+    sealed_bytes = (folder / "old1.enc").read_bytes() if (folder / "old1.enc").exists() else b""
+    check("encrypt-old: a good profile is encrypted (no cookie value in it) and opens to the same cookies",
+          b"SECRETVALUE" not in sealed_bytes and sealed_bytes != b"" and keyring_logins._open_cookie_profile(sealed_bytes, 'old1') == plain_cookies,
+          str(recorder.said)[-300:])
+    check("... its plain copy is deleted only after that", not (folder / "old1.txt").exists())
+    check("... a broken one is named, left as it was, and the command reports a failure (1)",
+          code == 1 and (folder / "broken.txt").read_bytes() == b"not a cookie file"
+          and any("broken" in text and error for text, error in recorder.said), str(recorder.said))
+    (folder / "old1.txt").write_bytes(plain_cookies)
+    os.chmod(folder / "old1.txt", 0o600)
+    set_ui(recorder)
+    cookies_command._cookies_encrypt_old(argparse.Namespace())
+    set_ui(TerminalUI())
+    check("... a plain copy whose encrypted profile already exists is left alone (never overwritten)",
+          (folder / "old1.txt").exists() and (folder / "old1.enc").read_bytes() == sealed_bytes)
+    (folder / "old1.txt").unlink()
+    (folder / "broken.txt").unlink()
+    check("a saved profile is decrypted for every use: the bytes album lookups sign in with",
+          cookie_files._cookie_file_bytes(str(folder / "old1.enc")) == plain_cookies)
+    from ytmusic_cli import signin as _signin  # noqa: E402
+    headers = _signin._ytmusic_login_headers("old1")
+    check("... album-lookup sign-in works with an encrypted profile (14.4.0 said 'expired')",
+          headers.get("authorization", "").startswith("SAPISIDHASH "), str(headers)[:120])
+    big = _home / "big.txt"
+    big.write_bytes(b"# Netscape HTTP Cookie File\n" + b"x" * (1024 * 1024 + 10))
+    os.chmod(big, 0o600)
+    try:
+        cookie_files._cookie_file_bytes(str(big))
+        check("a plain cookies.txt over 1 MB is still refused", False)
+    except services.YTMusicWrapperError:
+        check("a plain cookies.txt over 1 MB is still refused", True)
+finally:
+    keyring_logins._ask_password, keyring_logins._ask_new_password = real_ask, real_new
+    keyring_logins._clear_session_password()
+    _macos.keychain_store, _macos.keychain_lookup, _macos.keychain_delete = _saved_keychain
 
 print("10. no terminal reads outside ui.py")
 offenders = []

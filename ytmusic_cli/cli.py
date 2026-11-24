@@ -569,6 +569,8 @@ def _build_parser() -> argparse.ArgumentParser:
     cf = cksub.add_parser("folder", help="Show or change the folder for saved profiles")
     cf.add_argument("path", nargs="?",
                     help="New folder inside your home folder, or 'default' (no argument: show it)")
+    cksub.add_parser("encrypt-old", help="Encrypt older unencrypted profiles (NAME.txt) with your password, "
+                                         "then delete the plain copies (14.4.1)")
     cr = cksub.add_parser("remove", help="Delete a saved profile")
     cr.add_argument("name", help="Profile name")
     cr.add_argument("--yes", action="store_true", help="Delete without asking")

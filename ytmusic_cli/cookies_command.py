@@ -21,11 +21,11 @@ from .constants import (
     _BROWSERS, _COOKIE_CONTEXTS, _COOKIE_MAX_BYTES, _PROFILE_NAME_RE, PROG, YTMusicWrapperError,
 )
 from .ui import get_ui
-from .hardening import _ensure_private_dir, _read_small_file
+from .hardening import _clamp_text, _ensure_private_dir, _read_small_file
 from .cookie_files import (
     _atomic_write_private, _checked_cookie_file, _checked_cookie_folder, _contexts_for,
     _cookie_defaults, _cookie_folder, _cookie_question, _describe_cookie_text, _keyring_names,
-    _KEYRING_PREFIX, _list_profiles, _load_cookie_config, _saved_auth_file, _save_cookie_config,
+    _KEYRING_PREFIX, _legacy_profiles, _list_profiles, _load_cookie_config, _saved_auth_file, _save_cookie_config,
     _store_auth_file, _store_cookie_default,
 )
 from .keyring_logins import (
@@ -57,6 +57,7 @@ def _cmd_cookies(args: argparse.Namespace, use_json: bool) -> int:
         "user-browsers": _cookies_user_browsers,
         "keep": _cookies_keep,
         "auth": _cookies_auth,
+        "encrypt-old": _cookies_encrypt_old,
     }
     action = getattr(args, "cookies_cmd", None) or "status"
     return actions[action](args)
@@ -88,11 +89,10 @@ def _cookies_status_lines() -> list[str]:
         lines.append("Saved profiles:")
         for name in names:
             lines.append(f"  {name:<20} AES-GCM encrypted; Keychain key")
-    legacy = sorted(p.stem for p in folder.glob("*.txt")
-                    if p.is_file() and not p.is_symlink() and _PROFILE_NAME_RE.match(p.stem))
+    legacy = _legacy_profiles(folder)
     if legacy:
-        lines.append("WARNING: older unencrypted profiles remain: " + ", ".join(legacy))
-        lines.append("Re-import each original cookies.txt with the same profile name, then delete the old .txt file.")
+        lines.append("WARNING: older unencrypted profiles are not used any more: " + ", ".join(legacy))
+        lines.append(f"Encrypt them (then the plain copies are deleted): {PROG} cookies encrypt-old")
     cfg = _load_cookie_config()
     saved = _keyring_names(cfg)
     lines.append("Saved logins (keyring, encrypted): " + (", ".join(saved) if saved else
@@ -162,6 +162,80 @@ def _cookies_import(args: argparse.Namespace) -> int:
     if args.use_for:
         get_ui().say(_store_cookie_default(name, _contexts_for(args.use_for)))
     return 0
+
+
+def _wipe_and_delete(path: Path) -> None:
+    """Overwrite a plain cookie file with zeros, then delete it.
+
+    Best effort: on SSDs and copy-on-write file systems the old blocks can
+    survive until reused, so this lowers, not removes, the chance of the
+    cookies being read back from the disk. Called by: _encrypt_old_profile().
+    """
+    fd = os.open(path, os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        size = os.fstat(fd).st_size
+        os.write(fd, bytes(size))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    path.unlink()
+
+
+def _encrypt_old_profile(folder: Path, name: str) -> None:
+    """Encrypt one NAME.txt profile into NAME.enc, prove it opens, then wipe and delete NAME.txt.
+
+    Nothing is deleted unless the encrypted profile was written and opened
+    back to exactly the same cookies. Raises YTMusicWrapperError with what
+    went wrong (the .txt is then left as it was).
+    Called by: _cookies_encrypt_old().
+    """
+    plain = folder / f"{name}.txt"
+    dest = folder / f"{name}.enc"
+    if os.path.lexists(dest):
+        raise YTMusicWrapperError(f"an encrypted profile '{name}' already exists; the .txt was left "
+                                  f"as it is (delete it yourself if it is the same login)")
+    source, _total, _ours = _checked_cookie_file(str(plain), f"Profile '{name}'")
+    data = _read_small_file(Path(source), _COOKIE_MAX_BYTES, require_owner=True)
+    if data is None:
+        raise YTMusicWrapperError("it could not be read")
+    from .keyring_logins import (
+        _cookie_profile_key_id, _discard_cookie_profile_key, _open_cookie_profile, _seal_cookie_profile)
+    sealed = _seal_cookie_profile(data, name)
+    key_id = _cookie_profile_key_id(sealed)
+    try:
+        if _open_cookie_profile(sealed, name) != data:       # proved: it opens to exactly the same text
+            raise YTMusicWrapperError("the encrypted copy did not open to the same cookies")
+        _atomic_write_private(dest, sealed)
+    except Exception:
+        _discard_cookie_profile_key(name, key_id)
+        raise
+    _wipe_and_delete(plain)
+
+
+def _cookies_encrypt_old(args: argparse.Namespace) -> int:
+    """`cookies encrypt-old`: encrypt every older plain NAME.txt profile with your password (14.4.1).
+
+    14.4.0 encrypts saved profiles and stopped using the plain ones. This
+    keeps your old profiles: each is checked, encrypted, proved to open to
+    the same cookies, and only then is the plain copy overwritten and
+    deleted. Profiles that fail are named and left as they were.
+    Returns 0 when every one was done, else 1. Called by: _cmd_cookies(), services.
+    """
+    folder = _cookie_folder(create=False)
+    legacy = _legacy_profiles(folder)
+    if not legacy:
+        get_ui().say("There are no older unencrypted profiles.")
+        return 0
+    failed = 0
+    for name in legacy:
+        try:
+            _encrypt_old_profile(folder, name)
+        except (OSError, YTMusicWrapperError) as exc:
+            failed += 1
+            get_ui().say(f"'{name}' not encrypted: {_clamp_text(str(exc), 300)}", error=True)
+            continue
+        get_ui().say(f"'{name}' is encrypted now; its plain copy was overwritten and deleted.")
+    return 1 if failed else 0
 
 
 def _cookies_use(args: argparse.Namespace) -> int:
