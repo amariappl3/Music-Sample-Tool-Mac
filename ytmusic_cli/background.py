@@ -25,7 +25,7 @@ from .constants import (
     _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
     _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
     _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
-    FALLBACK_ARTIST, YTMusicWrapperError, quality_problem, sample_rate_problem,
+    FALLBACK_ARTIST, YTMusicWrapperError, encoding_problem,
 )
 from .hardening import (
     _clamp_text, _env_flag, _is_valid_id, _new_staging_dir, _peer_credentials_ok,
@@ -124,6 +124,7 @@ _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
     "audio_quality": str,        # 14.3.2; an older client sends none: "auto"
     "sample_rate": str,          # 14.4.1; an older client sends none: "auto"
+    "channels": str,             # 14.4.2; an older client sends none: "auto"
 }
 
 
@@ -159,12 +160,13 @@ def _task_from_dict(data: Any) -> TrackTask:
         raise YTMusicWrapperError("a track's link does not match its video ID")
     if values["audio_format"] not in AUDIO_FORMATS:
         raise YTMusicWrapperError("a track has an unknown audio format")
-    values["audio_quality"] = values["audio_quality"] or "auto"
-    if quality_problem(values["audio_format"], values["audio_quality"]):
-        raise YTMusicWrapperError("a track has an audio quality its format cannot take")
-    values["sample_rate"] = values["sample_rate"] or "auto"
-    if sample_rate_problem(values["audio_format"], values["sample_rate"]):
-        raise YTMusicWrapperError("a track has a sample rate its format cannot take")
+    for key in ("audio_quality", "sample_rate", "channels"):
+        values[key] = values[key] or "auto"
+    # Every setting must suit the format, and they must suit each other (14.4.2).
+    problem = encoding_problem(values["audio_format"], values["audio_quality"],
+                               values["sample_rate"], values["channels"])
+    if problem:
+        raise YTMusicWrapperError("a track's encoding settings cannot be used: " + _clamp_text(problem, 160))
     for key in ("title", "artist", "album"):
         values[key] = _clamp_text(values[key])
     source = values["cookie_source"]
@@ -947,11 +949,11 @@ class DownloaderSession:
             if not isinstance(request, dict):
                 raise ValueError("request is not an object")
             op = request.get("op")
-            # "add2" (14.3.2) and "add3" (14.4.1): the same as "add"; tracks may carry
-            # audio_quality (add2) and sample_rate (add3). Clients send the newest, so a
-            # downloader started by an OLDER version answers "unknown request" instead
-            # of quietly ignoring a setting.
-            if op in ("add", "add2", "add3"):
+            # "add2" (14.3.2), "add3" (14.4.1) and "add4" (14.4.2): the same as "add";
+            # tracks may carry audio_quality (add2), sample_rate (add3) and channels
+            # (add4). Clients send the newest, so a downloader started by an OLDER
+            # version answers "unknown request" instead of quietly ignoring a setting.
+            if op in ("add", "add2", "add3", "add4"):
                 reply = self.add_job(request)
             elif op == "status":
                 reply = self.status()

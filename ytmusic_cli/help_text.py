@@ -311,6 +311,7 @@ WINDOW
 DOWNLOAD
     {prog} download TARGET [--kind song|album|playlist] [--index N]
                [--format m4a|mp3|opus|flac|wav|best] [--quality Q]
+               [--sample-rate R] [--channels auto|stereo|mono]
                [--parallel N] [--video]
                [--limit N] [--skip-existing | --no-skip-existing] [--yes]
                [--wait] [-q | --quiet] [--cookies SOURCE]
@@ -320,7 +321,8 @@ DOWNLOAD
                                  questions and the latest reports
     {prog} download --stop       end the background downloader
     {prog} download --default-format FORMAT [--default-quality Q]
-                                 the format (and its quality) every later
+               [--default-sample-rate R] [--default-channels CH]
+                                 the format (and its settings) every later
                                  download uses
 
 NOTES (your own notes on songs, albums, playlists and artists)
@@ -328,6 +330,12 @@ NOTES (your own notes on songs, albums, playlists and artists)
     {prog} note TARGET TEXT ...       save TEXT as its note
     {prog} note TARGET --clear        delete it
     {prog} note --list                every note, newest first
+    {prog} note --copies none|file|tags|both
+                                      archival copies with each downloaded
+                                      song: a .note.txt, its comment tag
+    {prog} note --export FILE.zip [TARGET ...] [--no-audio]
+    {prog} note --import FILE.zip [--replace] [--no-audio]
+                                      a bundle: the notes and their tracks
 
 COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
     {prog} cookies [status]                  folder, profiles, defaults
@@ -355,14 +363,22 @@ WHAT THE OPTIONS MEAN
                       compressed.
     --default-format F  (download) save F as the default for later downloads;
                       alone it only saves it.
-    --quality Q       (download) for this download only: mp3 128k, 192k,
-                      256k or 320k; flac and wav 16bit or 24bit; auto (every
-                      format; m4a, opus and best have only auto: YouTube's
-                      own stream, untouched). Without it: the quality saved
-                      for that format (auto if none). A higher setting is
-                      bigger, never better than YouTube's audio.
+    --quality Q       (download) for this download only: m4a 64k-256k,
+                      mp3 64k-320k, opus 32k-160k; flac and wav 16bit or
+                      24bit; auto (YouTube's own stream where it already is
+                      the format). Without it: the quality saved for that
+                      format, else a balance of sound and size (m4a 128k,
+                      mp3 192k, opus 96k, flac/wav 16bit). Higher is bigger,
+                      never better than YouTube's audio; lower saves space.
+    --sample-rate R   (download) auto (as YouTube sends it, 48 kHz), 48k,
+                      44.1k (CD's, for older players), or lower for smaller
+                      files: 32k, 22.05k (speech), 16k (phone). Opus: auto.
+    --channels CH     (download) auto (as YouTube sends it, stereo),
+                      stereo, or mono (one channel: smaller).
     --default-quality Q (download) save Q for the format in use (--format,
                       or your default); alone it only saves it.
+    --default-sample-rate R (download) the same, for the sample rate.
+    --default-channels CH (download) the same, for the channels.
     --limit N         how many results to fetch, or playlist tracks to take.
     --use-last        reuse the results of your last `search`.
     --from-cache      same, and --index must refer to that saved list.
@@ -537,17 +553,29 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
     TARGET is a search phrase, an ID, or a URL. Files are saved as
     <library>/<Artist>/<Album>/<title> [<id>].<ext>.
 
-FORMAT AND QUALITY (14.3.2)
+FORMAT, QUALITY, SAMPLE RATE AND CHANNELS (14.3.2; more in 14.4.1, 14.4.2)
     --format picks the file type; --quality how it is encoded:
-        mp3          auto (about 128 kbps), 128k, 192k, 256k, 320k
-        flac, wav    auto (flac 24-bit, wav 16-bit), 16bit, 24bit
-        m4a, opus    auto only: YouTube's stream is kept as it is when it
-                     is already AAC or Opus, so a bitrate would not apply
-        best         auto only: whatever YouTube sends
-    Each format keeps its own saved quality (--default-quality, or Make
-    default on the window's Downloads page). The sample rate stays as
-    YouTube sends it (48 kHz). YouTube's audio is about 128-160 kbps,
-    compressed: a higher setting gives a bigger file, never more detail.
+        m4a      64k 96k 128k* 160k 192k 256k, or auto
+        mp3      64k 96k 128k 160k 192k* 256k 320k, or auto
+        opus     32k 48k 64k 96k* 128k 160k, or auto
+        flac     16bit* 24bit, or auto (24-bit)
+        wav      16bit* 24bit, or auto (16-bit)
+        best     auto only: whatever YouTube sends, not converted
+    * the built-in default: a balance of sound and size. "auto" keeps
+    YouTube's own stream where it already is the format (m4a, opus). A
+    bitrate is always applied: when YouTube's stream is already AAC or
+    Opus, the tool re-encodes it itself. --sample-rate: auto (as YouTube
+    sends it, 48 kHz), 48k, 44.1k, 32k, 22.05k or 16k; opus is always
+    48 kHz. --channels: auto (as sent, stereo), stereo or mono.
+    Low settings are for small files on purpose: 22.05k or 16k with mono
+    suits speech (talks, audiobooks); music loses its highs. Below 32k,
+    mp3 can go up to 160k; m4a up to 6 x the rate per channel (16k mono:
+    96k). A higher bitrate there is refused, not quietly lowered.
+    Each format keeps its own saved quality, sample rate and channels
+    (--default-quality, --default-sample-rate, --default-channels, or Make
+    default on the window's Downloads page). YouTube's audio is about
+    128-160 kbps, compressed: a higher setting gives a bigger file, never
+    more detail; a lower one saves space and loses a little.
 
 BACKGROUND DOWNLOADS
     `download` hands its tracks to a small background downloader (it is
@@ -1023,10 +1051,10 @@ QUICK SETTINGS
 ON A MAC (14.4.1_Mac; program version 14.4.1)
 
 This Mac package was built and checked on Linux by simulating macOS. It
-has not been run on a real Mac yet. The referenced tests/test_14_macos.py
-file is not included in this package, so there is no real-Mac self-test
-for its platform-specific protections yet. The launcher selfcheck and
-stress tests do not replace that missing real-Mac check.
+has not been run on a real Mac yet. On your Mac, `./ytmusic launcher
+selfcheck` runs the stress suite, which includes tests/test_14_macos.py:
+there it checks macOS itself (Keychain, signatures, the private folder)
+instead of a simulation. Report anything it says failed.
 
 SET UP (one time)
     Use the package launcher, which supplies a private, verified setup:

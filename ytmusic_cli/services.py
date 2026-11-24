@@ -48,8 +48,8 @@ from typing import Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, AUDIO_FORMATS,
-    AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DOWNLOAD_KINDS, YTMusicWrapperError, quality_problem,
-    sample_rate_problem,
+    AUDIO_CHANNELS, AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DOWNLOAD_KINDS, YTMusicWrapperError,
+    encoding_problem, quality_problem, sample_rate_problem,
 )
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _strip_control, _validate_mpv_ytdl_options, _ytdlp_isolated,
@@ -72,8 +72,8 @@ from .commands_queue import (
 )
 from .cookie_files import (
     _contexts_for, _cookie_folder, _legacy_profiles, _list_profiles, _parse_cookie_source, _keyring_names, _load_cookie_config, _saved_auth_file, _store_auth_file,
-    _store_cookie_default, saved_download_format, saved_download_quality, saved_sample_rate,
-    store_download_format, store_download_quality, store_sample_rate,
+    _store_cookie_default, saved_channels, saved_download_format, saved_download_quality, saved_sample_rate,
+    saved_settings_problem, store_channels, store_download_format, store_download_quality, store_sample_rate,
 )
 from .keyring_logins import _keep_saved_login_enabled, _sweep_dead_owners
 from .signin import _resolve_login, _user_browsers_allowed
@@ -110,7 +110,8 @@ __all__ = [
     "download_format_default", "set_download_format_default", "download_quality_default",
     "set_download_quality_default", "AUDIO_QUALITIES", "quality_problem",
     "download_sample_rate_default", "set_download_sample_rate_default", "AUDIO_SAMPLE_RATES",
-    "sample_rate_problem",
+    "sample_rate_problem", "download_channels_default", "set_download_channels_default", "AUDIO_CHANNELS",
+    "encoding_problem", "download_defaults_problem",
     "Note", "NoteChanged", "note_key_for", "note_key_for_listing", "note_get", "note_set", "notes_file",
     "BundleReport", "notes_copies_choice", "set_notes_copies", "notes_update_copies", "notes_export", "notes_import",
     "login_import", "login_folder", "login_remove_profile",
@@ -351,9 +352,28 @@ def set_download_sample_rate_default(audio_format: str, rate: str) -> str:
     return store_sample_rate(audio_format, rate)
 
 
+def download_channels_default(audio_format: str) -> str:
+    """The channels `audio_format` downloads use unless chosen for a single download (14.4.2)."""
+    return saved_channels(audio_format)
+
+
+def set_download_channels_default(audio_format: str, channels: str) -> str:
+    """`download --format F --default-channels C`: save C for F's later downloads; returns what to say."""
+    return store_channels(audio_format, channels)
+
+
+def download_defaults_problem(audio_format: str) -> Optional[str]:
+    """Why `audio_format`'s saved quality, sample rate and channels do not fit together, or None (14.4.2).
+
+    Called by: the window's Downloads page, after Make default.
+    """
+    return saved_settings_problem(audio_format)
+
+
 def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
                    audio_format: Optional[str] = None, audio_quality: Optional[str] = None,
-                   sample_rate: Optional[str] = None, index: int = 1, limit: int = 100,
+                   sample_rate: Optional[str] = None, channels: Optional[str] = None,
+                   index: int = 1, limit: int = 100,
                    album_fill: Optional[str] = None, video: bool = False,
                    skip_existing: bool = True, never_ask: bool = False,
                    login: Optional[str] = None) -> list[str]:
@@ -364,6 +384,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         audio_format   one of AUDIO_FORMATS; None: the saved default   --format
         audio_quality  one of AUDIO_QUALITIES[format]; None: saved     --quality
         sample_rate    one of AUDIO_SAMPLE_RATES[format]; None: saved  --sample-rate
+        channels       one of AUDIO_CHANNELS[format]; None: saved      --channels
         index          which search result (song search)             --index
         limit          most tracks of a playlist                     --limit
         album_fill     how to fill album gaps (None: ask)            --album-fill
@@ -390,7 +411,8 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         raise YTMusicWrapperError(f"Choose a format from: {', '.join(AUDIO_FORMATS)}.")
     audio_quality = audio_quality or saved_download_quality(audio_format)
     sample_rate = sample_rate or saved_sample_rate(audio_format)
-    problem = quality_problem(audio_format, audio_quality) or sample_rate_problem(audio_format, sample_rate)
+    channels = channels or saved_channels(audio_format)
+    problem = encoding_problem(audio_format, audio_quality, sample_rate, channels)
     if problem:
         raise YTMusicWrapperError(problem)
     if album_fill is not None and album_fill not in _ALBUM_FILL_MODES:
@@ -405,7 +427,8 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         album_map=plan.album_map, track_number_map=plan.track_number_map,
         track_total=plan.track_total, skip_existing=skip_existing, keep_video=video,
         cookie_source=_resolve_login("download", chosen),
-        verify_sidecar=bool(_acoustid_api_key()), audio_quality=audio_quality, sample_rate=sample_rate)
+        verify_sidecar=bool(_acoustid_api_key()), audio_quality=audio_quality, sample_rate=sample_rate,
+        channels=channels)
     reply = _send_download(tasks, kind, plan.track_total if kind == "album" else None,
                            yes=never_ask)
     return _queued_lines(reply)

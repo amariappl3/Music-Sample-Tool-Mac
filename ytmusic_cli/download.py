@@ -26,7 +26,7 @@ from typing import Any, Optional
 from .constants import (
     _AUDIO_EXTS, _FFMPEG_TIMEOUT, _MAX_PARALLEL, _MIN_MPV_VERSION, _MIN_YTDLP_VERSION, _RAW_ID_RE, _TRUSTED_FFMPEG,
     _TRUSTED_MPV, _UNSAFE_FS_CHARS, _yt_dlp, BASE_URL, FALLBACK_ALBUM,
-    FALLBACK_ARTIST, SAMPLE_RATE_HZ, YTMusicWrapperError, quality_problem, sample_rate_problem,
+    CHANNEL_COUNT, FALLBACK_ARTIST, SAMPLE_RATE_HZ, YTMusicWrapperError, encoding_problem,
 )
 from .hardening import (
     _clamp_text, _ensure_not_symlink, _env_flag, _is_valid_id, _new_staging_dir, _resolve_tool,
@@ -149,7 +149,7 @@ def _check_mpv_version() -> None:
 
 
 def _run_ytdlp(url: str, outdir: Path, audio_format: str, *,
-               audio_quality: str = "auto", sample_rate: str = "auto",
+               audio_quality: str = "auto", sample_rate: str = "auto", channels: str = "auto",
                keep_video: bool = False, cookie_source: Optional[str] = None,
                artist: str = "", album: str = "", title: str = "",
                track_number: Optional[int] = None,
@@ -171,7 +171,7 @@ def _run_ytdlp(url: str, outdir: Path, audio_format: str, *,
                 else f"browser {chosen[1]}" if chosen[0] == "browser"
                 else "a private copy of a cookie file"))
             return _download_once(url, outdir, audio_format, audio_quality=audio_quality,
-                                  sample_rate=sample_rate,
+                                  sample_rate=sample_rate, channels=channels,
                                   keep_video=keep_video, chosen=chosen, artist=artist, album=album,
                                   title=title, track_number=track_number,
                                   track_total=track_total)
@@ -208,29 +208,33 @@ class _EncodingPlan:
     own_args: tuple[str, ...] = ()
 
 
-def _encoding_plan(audio_format: str, audio_quality: str, sample_rate: str = "auto") -> _EncodingPlan:
-    """The encoding for --format/--quality/--sample-rate; every option is from a fixed table.
+def _encoding_plan(audio_format: str, audio_quality: str, sample_rate: str = "auto",
+                   channels: str = "auto") -> _EncodingPlan:
+    """The encoding for --format/--quality/--sample-rate/--channels; every option is from a fixed table.
 
     mp3, flac and wav: yt-dlp always converts, so its own options are used.
-    m4a and opus with a bitrate or a sample rate: yt-dlp would copy a stream
+    m4a and opus with a bitrate, a sample rate or channels: yt-dlp would copy a stream
     that is already AAC or Opus and silently ignore them, so the tool
     re-encodes itself (_reencode). "auto" everywhere: what yt-dlp does.
     A pairing the checks refuse raises YTMusicWrapperError (they ran before,
     so this is only a second guard). Called by: _download_once().
     """
-    problem = quality_problem(audio_format, audio_quality) or sample_rate_problem(audio_format, sample_rate)
+    problem = encoding_problem(audio_format, audio_quality, sample_rate, channels)
     if problem:
         raise YTMusicWrapperError(problem)
-    rate_args = ("-ar", SAMPLE_RATE_HZ[sample_rate]) if sample_rate != "auto" else ()
+    # The sample rate and the channels ("shape" of the sound), each only when asked for.
+    shape_args: tuple[str, ...] = ("-ar", SAMPLE_RATE_HZ[sample_rate]) if sample_rate != "auto" else ()
+    if channels != "auto":                               # 14.4.2: "-ac 1" (mono) or "-ac 2" (stereo)
+        shape_args += ("-ac", CHANNEL_COUNT[channels])
     if audio_format in _OWN_ENCODERS:
-        if audio_quality == "auto" and not rate_args:
+        if audio_quality == "auto" and not shape_args:
             return _EncodingPlan()
         bitrate = ("-b:a", audio_quality) if audio_quality != "auto" else ()
-        return _EncodingPlan(own=True, own_args=("-c:a", _OWN_ENCODERS[audio_format], *bitrate, *rate_args))
+        return _EncodingPlan(own=True, own_args=("-c:a", _OWN_ENCODERS[audio_format], *bitrate, *shape_args))
     if audio_quality.endswith("k"):                      # mp3: "192k" -> "192", yt-dlp's kbps
-        return _EncodingPlan(extract_quality=audio_quality[:-1], extract_args=rate_args)
+        return _EncodingPlan(extract_quality=audio_quality[:-1], extract_args=shape_args)
     depth = tuple(_BIT_DEPTH_ARGS.get((audio_format, audio_quality), ()))
-    return _EncodingPlan(extract_args=depth + rate_args)
+    return _EncodingPlan(extract_args=depth + shape_args)
 
 
 def _reencode(source: Path, audio_format: str, args: tuple[str, ...]) -> Path:
@@ -275,6 +279,7 @@ def _reencode(source: Path, audio_format: str, args: tuple[str, ...]) -> Path:
 def _download_once(url: str, outdir: Path, audio_format: str, *,
                    audio_quality: str = "auto",
                    sample_rate: str = "auto",
+                   channels: str = "auto",
                    keep_video: bool = False,
                    chosen: Optional[tuple[str, str]] = None,
                    artist: str = "", album: str = "", title: str = "",
@@ -286,6 +291,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
         audio_format           one of AUDIO_FORMATS (--format)
         audio_quality          one of AUDIO_QUALITIES[audio_format] (--quality)
         sample_rate            one of AUDIO_SAMPLE_RATES[audio_format] (--sample-rate)
+        channels               one of AUDIO_CHANNELS[audio_format] (--channels)
         keep_video             True for --video
         chosen                 ("browser", name), ("file", private copy) or None
         artist album title     tags to write, plus track_number/track_total
@@ -322,7 +328,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
         ydl_opts["format"] = "bestaudio/best"
         if audio_format != "best":
             try:
-                plan = _encoding_plan(audio_format, audio_quality, sample_rate)
+                plan = _encoding_plan(audio_format, audio_quality, sample_rate, channels)
             except YTMusicWrapperError as exc:
                 return False, Path(), _ToolMessage(str(exc)), {}
             if not plan.own:                      # yt-dlp converts (else _reencode does, below)
@@ -391,7 +397,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                 inside = False
             if not inside:
                 return False, Path(), _ToolMessage("refusing a file outside the staging folder"), {}
-            if plan.own:                          # 14.4.1: the bitrate / sample rate, always applied
+            if plan.own:                          # 14.4.1: bitrate, sample rate, channels: always applied
                 final_path = _reencode(final_path, audio_format, plan.own_args)
             return True, final_path, "ok", info
     except YTMusicWrapperError as exc:            # this tool's own checks (yt-dlp too old, ...)
@@ -407,7 +413,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
 
 
 def _download_one(url: str, outdir: Path, audio_format: str, *,
-                  audio_quality: str = "auto", sample_rate: str = "auto",
+                  audio_quality: str = "auto", sample_rate: str = "auto", channels: str = "auto",
                   keep_video: bool = False, cookie_source: Optional[str] = None,
                   artist: str = "", album: str = "", title: str = "",
                   track_number: Optional[int] = None,
@@ -429,7 +435,8 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     except OSError as exc:
         return False, Path(), _ToolMessage(f"cannot create {outdir}: {exc}"), {}
     ok, path, msg, info = _run_ytdlp(
-        url, outdir, audio_format, audio_quality=audio_quality, sample_rate=sample_rate, keep_video=keep_video,
+        url, outdir, audio_format, audio_quality=audio_quality, sample_rate=sample_rate,
+        channels=channels, keep_video=keep_video,
         cookie_source=cookie_source,
         artist=artist, album=album, title=title,
         track_number=track_number, track_total=track_total,
@@ -453,7 +460,8 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
                + "; retrying once")
         print(f"  [login] retrying with {which}, as you allowed...", file=sys.stderr)
         ok, path, msg, info = _run_ytdlp(
-            url, outdir, audio_format, audio_quality=audio_quality, sample_rate=sample_rate, keep_video=keep_video,
+            url, outdir, audio_format, audio_quality=audio_quality, sample_rate=sample_rate,
+            channels=channels, keep_video=keep_video,
             cookie_source=fallback,
             artist=artist, album=album, title=title,
             track_number=track_number, track_total=track_total,
@@ -519,7 +527,7 @@ class TrackTask:
         artist, album             as YouTube Music names them ("" if unknown)
         track_number, track_total the album's numbering (None for a single song)
         number, total             this track's place in its command ("[i/N]")
-        audio_format, audio_quality, sample_rate, keep_video, cookie_source, skip_existing
+        audio_format, audio_quality, sample_rate, channels, keep_video, cookie_source, skip_existing
                                   the options of the `download` command
         library_root              the library folder, as text
         verify_sidecar            True when an AcoustID key is configured
@@ -541,6 +549,7 @@ class TrackTask:
     library_root: str = ""
     audio_quality: str = "auto"
     sample_rate: str = "auto"
+    channels: str = "auto"
     skip_existing: bool = True
     verify_sidecar: bool = False
 
@@ -571,7 +580,7 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
                  track_total: Optional[int] = None, skip_existing: bool = True,
                  keep_video: bool = False, cookie_source: Optional[str] = None,
                  verify_sidecar: bool = False, audio_quality: str = "auto",
-                 sample_rate: str = "auto") -> list[TrackTask]:
+                 sample_rate: str = "auto", channels: str = "auto") -> list[TrackTask]:
     """Turn the (video_id, url, title) list and its lookup tables into TrackTasks.
 
     One TrackTask per track, in order. A track gets a track total only when
@@ -592,7 +601,7 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
             track_number=number,
             track_total=track_total if number is not None else None,
             number=i, total=len(tracks), audio_format=audio_format, audio_quality=audio_quality,
-            sample_rate=sample_rate,
+            sample_rate=sample_rate, channels=channels,
             keep_video=keep_video, cookie_source=cookie_source,
             library_root=str(library_root), skip_existing=skip_existing,
             verify_sidecar=verify_sidecar,
@@ -770,7 +779,7 @@ def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
     _trace("_download_to_staging", f"track {task.number} of {task.total}: downloading")
     ok, produced, msg, _info = _download_one(
         task.url, staging, task.audio_format, audio_quality=task.audio_quality,
-        sample_rate=task.sample_rate, keep_video=task.keep_video,
+        sample_rate=task.sample_rate, channels=task.channels, keep_video=task.keep_video,
         cookie_source=cookie_source,
         artist=names.artist, album=names.album, title=names.title,
         track_number=names.track_number, track_total=names.track_total,
@@ -915,7 +924,8 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
                     show_progress: bool = True,
                     assume_yes: bool = False,
                     audio_quality: str = "auto",
-                    sample_rate: str = "auto") -> list[tuple[str, bool, str]]:
+                    sample_rate: str = "auto",
+                    channels: str = "auto") -> list[tuple[str, bool, str]]:
     """Download a list of tracks in THIS terminal and wait. One result per track.
 
     This is `download --wait`. Without --wait the same work is done by the
@@ -941,6 +951,7 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
         track_total=track_total, skip_existing=skip_existing,
         keep_video=keep_video, cookie_source=cookie_source,
         verify_sidecar=verify_sidecar, audio_quality=audio_quality, sample_rate=sample_rate,
+        channels=channels,
     )
 
     def _run_safe(task: TrackTask) -> tuple[str, bool, str]:

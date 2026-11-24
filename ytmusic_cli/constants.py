@@ -350,21 +350,49 @@ DEFAULT_AUDIO_QUALITIES: dict[str, str] = {
 # Every quality any format takes (for --quality's own check; the pairing with
 # the format is checked by quality_problem()).
 ALL_AUDIO_QUALITIES = tuple(dict.fromkeys(q for qs in AUDIO_QUALITIES.values() for q in qs))
-# The sample rate (--sample-rate, 14.4.1). "auto" keeps what YouTube sends
-# (48 kHz, sometimes 44.1); 44.1k is CD's, for older players. Opus always
-# plays at 48 kHz, so it has no choice; "best" is never converted.
+# The sample rate (--sample-rate, 14.4.1; the lower ones in 14.4.2). "auto"
+# keeps what YouTube sends (48 kHz, sometimes 44.1); 44.1k is CD's, for older
+# players. The lower rates make smaller files on purpose: 32k sounds dull,
+# 22.05k is fine for speech and loses music's highs, 16k is phone quality.
+# Opus always plays at 48 kHz, so it has no choice; "best" is never converted.
+_CONVERTED_RATES = ("auto", "48k", "44.1k", "32k", "22.05k", "16k")
 AUDIO_SAMPLE_RATES: dict[str, tuple[str, ...]] = {
-    "m4a": ("auto", "44.1k", "48k"),
-    "mp3": ("auto", "44.1k", "48k"),
+    "m4a": _CONVERTED_RATES,
+    "mp3": _CONVERTED_RATES,
     "opus": ("auto",),
-    "flac": ("auto", "44.1k", "48k"),
-    "wav": ("auto", "44.1k", "48k"),
+    "flac": _CONVERTED_RATES,
+    "wav": _CONVERTED_RATES,
     "best": ("auto",),
 }
 DEFAULT_SAMPLE_RATE = "auto"
-ALL_SAMPLE_RATES = ("auto", "44.1k", "48k")
+ALL_SAMPLE_RATES = _CONVERTED_RATES
 # The number ffmpeg takes for each choice (fixed: nothing typed reaches ffmpeg).
-SAMPLE_RATE_HZ = {"44.1k": "44100", "48k": "48000"}
+SAMPLE_RATE_HZ = {"48k": "48000", "44.1k": "44100", "32k": "32000", "22.05k": "22050", "16k": "16000"}
+# The channels (--channels, 14.4.2). "auto" keeps what YouTube sends (almost
+# always stereo); "mono" mixes both sides into one, which roughly halves the
+# size of lossless files and lets a low bitrate sound cleaner. "best" is
+# never converted, so it has no choice.
+_CONVERTED_CHANNELS = ("auto", "stereo", "mono")
+AUDIO_CHANNELS: dict[str, tuple[str, ...]] = {
+    "m4a": _CONVERTED_CHANNELS,
+    "mp3": _CONVERTED_CHANNELS,
+    "opus": _CONVERTED_CHANNELS,
+    "flac": _CONVERTED_CHANNELS,
+    "wav": _CONVERTED_CHANNELS,
+    "best": ("auto",),
+}
+DEFAULT_CHANNELS = "auto"
+ALL_CHANNELS = _CONVERTED_CHANNELS
+# The number ffmpeg takes for each choice (fixed, like SAMPLE_RATE_HZ).
+CHANNEL_COUNT = {"stereo": "2", "mono": "1"}
+# The highest bitrate (kbps) the encoders can really give, where it is lower
+# than the choices in AUDIO_QUALITIES (14.4.2). Above it ffmpeg quietly lowers
+# the bitrate, so encoding_problem() refuses the pairing instead.
+#   mp3 below 32 kHz (MPEG-2 audio): at most 160 kbps, mono or stereo.
+#   AAC (m4a): at most 6144 bits per 1024 samples per channel, so
+#   6 x the sample rate in kHz per channel (16 kHz mono: 96 kbps).
+_MP3_LOW_RATE_MAX_KBPS = 160
+_AAC_BITS_PER_SAMPLE_PER_CHANNEL = 6
 
 
 def default_quality(audio_format: str) -> str:
@@ -375,8 +403,7 @@ def default_quality(audio_format: str) -> str:
 def quality_problem(audio_format: str, quality: str) -> Optional[str]:
     """Why `quality` does not go with `audio_format` (a sentence), or None when it does.
 
-    Called by: _cmd_download(), services.start_download(), _task_from_dict(),
-    cookie_files.store_download_quality().
+    Called by: encoding_problem(), cookie_files._PER_FORMAT_SETTINGS (saved defaults).
     """
     allowed = AUDIO_QUALITIES.get(audio_format)
     if allowed is None:
@@ -400,6 +427,62 @@ def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
                 if len(allowed) > 1 else f"{audio_format} keeps its own sample rate (only 'auto').")
     return None
 
+
+
+def channels_problem(audio_format: str, channels: str) -> Optional[str]:
+    """Why `channels` does not go with `audio_format` (a sentence), or None when it does (14.4.2).
+
+    Called by: the same places as quality_problem().
+    """
+    allowed = AUDIO_CHANNELS.get(audio_format)
+    if allowed is None:
+        return f"Choose a format from: {', '.join(AUDIO_FORMATS)}."
+    if channels not in allowed:
+        return (f"{audio_format} can be saved as: {', '.join(allowed)} (not {channels!r})."
+                if len(allowed) > 1 else f"{audio_format} keeps its own channels (only 'auto').")
+    return None
+
+
+def _max_kbps(audio_format: str, rate: str, channels: str) -> Optional[int]:
+    """The highest bitrate `audio_format` can give at this sample rate and channels, or None (no lower limit).
+
+    "auto" rate is YouTube's (44.1 or 48 kHz, where no limit is reached);
+    "auto" channels count as stereo (YouTube's audio almost always is).
+    Called by: encoding_problem().
+    """
+    if rate == "auto":
+        return None
+    hz = int(SAMPLE_RATE_HZ[rate])
+    if audio_format == "mp3" and hz < 32000:
+        return _MP3_LOW_RATE_MAX_KBPS
+    if audio_format == "m4a":
+        count = int(CHANNEL_COUNT.get(channels, "2"))
+        return _AAC_BITS_PER_SAMPLE_PER_CHANNEL * hz * count // 1000
+    return None
+
+
+def encoding_problem(audio_format: str, quality: str, rate: str, channels: str = "auto") -> Optional[str]:
+    """Why these settings cannot make a file together (a sentence), or None when they can (14.4.2).
+
+    Each setting must suit the format (quality_problem, sample_rate_problem,
+    channels_problem), and the bitrate must be one the encoder can really
+    give at that sample rate (_max_kbps): otherwise ffmpeg would quietly
+    make a different file than the one asked for.
+    Called by: _cmd_download(), services.start_download(), _task_from_dict(),
+    download._encoding_plan().
+    """
+    problem = (quality_problem(audio_format, quality) or sample_rate_problem(audio_format, rate)
+               or channels_problem(audio_format, channels))
+    if problem:
+        return problem
+    if quality.endswith("k"):
+        limit = _max_kbps(audio_format, rate, channels)
+        if limit is not None and int(quality[:-1]) > limit:
+            setup = f"{audio_format} at {rate}" + (f" {channels}" if channels != "auto" else "")
+            fixes = ("a lower quality, a higher sample rate or stereo" if audio_format == "m4a" and channels == "mono"
+                     else "a lower quality or a higher sample rate")
+            return f"{setup} can go up to {limit}k, so {quality} cannot be made. Choose {fixes}."
+    return None
 
 _BROWSERS = (
     "brave", "chrome", "chromium", "edge", "firefox",

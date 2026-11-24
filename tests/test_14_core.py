@@ -261,7 +261,7 @@ def fake_request(payload, *, start):
     SENT.append((payload, start))
     if payload["op"] == "status":
         return STATUS
-    if payload["op"] == "add3":                     # 14.4.1: "add" plus quality and sample rate
+    if payload["op"] == "add4":                     # 14.4.2: "add" plus quality, sample rate, channels
         return {"ok": True, "job": 5, "tracks": len(payload["tasks"]), "placed": [1, 0], "held": 0}
     if payload["op"] == "answer":
         return {"ok": True, "saved": payload["apply_all"]}
@@ -293,7 +293,7 @@ yt = type("YT", (), {"library_root": _home})()
 lines = services.start_download(yt, "song words", "song", audio_format="opus")  # type: ignore[arg-type]
 added = SENT[-1][0]
 check("start_download queues the tracks with the background downloader (starting it)",
-      added["op"] == "add3" and SENT[-1][1] is True and added["mode"] == "park"
+      added["op"] == "add4" and SENT[-1][1] is True and added["mode"] == "park"
       and TrackTask(**added["tasks"][0]).audio_format == "opus"
       and added["tasks"][0]["audio_quality"] == "96k" and added["tasks"][0]["sample_rate"] == "auto",
       repr(added)[:200])
@@ -1466,6 +1466,143 @@ finally:
     keyring_logins._ask_password, keyring_logins._ask_new_password = real_ask, real_new
     keyring_logins._clear_session_password()
     _macos.keychain_store, _macos.keychain_lookup, _macos.keychain_delete = _saved_keychain
+
+print("24. 14.4.2: lower sample rates and mono, on purpose; impossible pairings refused, never lowered quietly")
+from ytmusic_cli.constants import (  # noqa: E402
+    AUDIO_CHANNELS, SAMPLE_RATE_HZ, channels_problem, encoding_problem,
+)
+check("m4a, mp3, flac and wav offer 48k, 44.1k, 32k, 22.05k and 16k; opus and best only auto",
+      all(AUDIO_SAMPLE_RATES[f] == ("auto", "48k", "44.1k", "32k", "22.05k", "16k") for f in ("m4a", "mp3", "flac", "wav"))
+      and AUDIO_SAMPLE_RATES["opus"] == AUDIO_SAMPLE_RATES["best"] == ("auto",)
+      and set(SAMPLE_RATE_HZ) == set(AUDIO_SAMPLE_RATES["mp3"]) - {"auto"}
+      and all(v.isdigit() for v in SAMPLE_RATE_HZ.values()))
+check("every format but best offers auto, stereo and mono; best only auto; the same formats everywhere",
+      all(AUDIO_CHANNELS[f] == ("auto", "stereo", "mono") for f in AUDIO_FORMATS if f != "best")
+      and AUDIO_CHANNELS["best"] == ("auto",) and set(AUDIO_CHANNELS) == set(AUDIO_FORMATS)
+      and channels_problem("best", "mono") and channels_problem("mp3", "surround")
+      and channels_problem("aiff", "mono"))
+for args, ok in ((("mp3", "160k", "16k", "mono"), True), (("mp3", "192k", "22.05k"), False),
+                 (("mp3", "320k", "32k"), True), (("mp3", "auto", "16k", "mono"), True),
+                 (("m4a", "96k", "16k", "mono"), True), (("m4a", "128k", "16k", "mono"), False),
+                 (("m4a", "192k", "16k"), True), (("m4a", "256k", "16k", "stereo"), False),
+                 (("m4a", "256k", "22.05k"), True), (("m4a", "160k", "22.05k", "mono"), False),
+                 (("m4a", "256k", "48k", "mono"), True), (("opus", "160k", "auto", "mono"), True),
+                 (("opus", "32k", "16k"), False), (("flac", "24bit", "16k", "mono"), True),
+                 (("wav", "16bit", "22.05k", "mono"), True), (("best", "auto", "auto", "mono"), False)):
+    found = encoding_problem(*args)
+    check(f"{'allowed' if ok else 'refused'}: {' '.join(args)}", (found is None) == ok, str(found))
+found = encoding_problem("m4a", "128k", "16k", "mono") or ""
+check("a refusal says the limit and what to change", "96k" in found and "stereo" in found, found)
+check("mp3: rate and channels go to yt-dlp's conversion (-ar 16000 -ac 1)",
+      download._encoding_plan("mp3", "64k", "16k", "mono") == download._EncodingPlan(
+          extract_quality="64", extract_args=("-ar", "16000", "-ac", "1")))
+check("flac: bit depth, then rate, then channels",
+      download._encoding_plan("flac", "16bit", "22.05k", "stereo").extract_args
+      == ("-sample_fmt", "s16", "-ar", "22050", "-ac", "2"))
+check("m4a/opus at auto quality but mono: the tool re-encodes (yt-dlp would copy and ignore it)",
+      download._encoding_plan("m4a", "auto", "auto", "mono").own_args == ("-c:a", "aac", "-ac", "1")
+      and download._encoding_plan("opus", "32k", "auto", "mono").own_args
+      == ("-c:a", "libopus", "-b:a", "32k", "-ac", "1"))
+try:
+    download._encoding_plan("mp3", "320k", "16k")
+    check("an impossible pairing is refused again just before yt-dlp runs", False)
+except services.YTMusicWrapperError as exc:
+    check("an impossible pairing is refused again just before yt-dlp runs", "160k" in str(exc), str(exc))
+task = download.TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
+                          title="t", audio_format="mp3", audio_quality="96k", sample_rate="22.05k",
+                          channels="mono")
+got = background._task_from_dict(asdict(task))
+check("the background downloader takes channels and a low rate",
+      got.channels == "mono" and got.sample_rate == "22.05k")
+old = asdict(task)
+old.pop("channels")
+check("... a track sent without channels (an older client) gets 'auto'",
+      background._task_from_dict(old).channels == "auto"
+      and background._task_from_dict(dict(asdict(task), channels=None)).channels == "auto")
+for field, bad in (("channels", "surround"), ("channels", 1), ("channels", ["mono"]),
+                   ("audio_quality", "256k"), ("sample_rate", "8k")):
+    try:
+        background._task_from_dict(dict(asdict(task), **{field: bad}))
+        check(f"... refused: {field}={bad!r}", False)
+    except services.YTMusicWrapperError:
+        check(f"... refused: {field}={bad!r}", True)
+parsed = parser.parse_args(["download", "x", "--format", "mp3", "--sample-rate", "22.05k", "--channels", "MONO"])
+check("`download --sample-rate 22.05k --channels mono` is parsed (case forgiven)",
+      parsed.sample_rate == "22.05k" and parsed.channels == "mono" and parsed.default_channels is None)
+for bad in (["--channels", "5.1"], ["--sample-rate", "22k"], ["--default-channels", "left"]):
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            parser.parse_args(["download", "x", *bad])
+        check(f"refused by the parser: {bad}", False)
+    except SystemExit:
+        check(f"refused by the parser: {bad}", True)
+check("with nothing saved: channels auto for every format",
+      all(cookie_files.saved_channels(f) == "auto" for f in AUDIO_FORMATS))
+cookie_files.store_download_format("mp3")
+out, err = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    code = commands_download._cmd_download(parser.parse_args(
+        ["download", "--default-sample-rate", "16k", "--default-channels", "mono"]), False)
+check("`download --default-sample-rate 16k --default-channels mono` saves both for the default format",
+      code == 0 and cookie_files.saved_sample_rate("mp3") == "16k" and cookie_files.saved_channels("mp3") == "mono"
+      and cookie_files.saved_channels("flac") == "auto", out.getvalue())
+check("... and warns that the saved 192k no longer fits 16k (never a silent refusal later)",
+      "do not fit together" in err.getvalue() and "160k" in err.getvalue(), err.getvalue())
+try:
+    commands_download._cmd_download(parser.parse_args(["download", "x"]), False)
+    check("a download with the clashing saved settings is refused before anything starts", False)
+except services.YTMusicWrapperError as exc:
+    check("a download with the clashing saved settings is refused before anything starts", "160k" in str(exc))
+out, err = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    code = commands_download._cmd_download(parser.parse_args(["download", "--default-quality", "96k"]), False)
+check("saving a fitting quality clears the warning", code == 0 and not err.getvalue()
+      and cookie_files.saved_settings_problem("mp3") is None, err.getvalue())
+try:
+    commands_download._cmd_download(parser.parse_args(["download", "x", "--quality", "320k"]), False)
+    check("a download whose quality the saved rate cannot take is refused before anything starts", False)
+except services.YTMusicWrapperError as exc:
+    check("a download whose quality the saved rate cannot take is refused before anything starts",
+          "160k" in str(exc), str(exc))
+try:
+    cookie_files.store_channels("best", "mono")
+    check("best cannot keep a saved channel choice", False)
+except services.YTMusicWrapperError:
+    check("best cannot keep a saved channel choice", True)
+real_collect = services._collect_download
+one_song = commands_download.DownloadPlan(tracks=[("AAAAAAAAAAA", "https://x/a", "A")])
+services._collect_download = lambda yt, target, kind, **kw: (yt, one_song)
+lines = services.start_download(yt, "song words", "song")  # type: ignore[arg-type]
+sent = SENT[-1][0]["tasks"][0]
+check("services.start_download uses the saved rate and channels",
+      SENT[-1][0]["op"] == "add4" and sent["sample_rate"] == "16k" and sent["channels"] == "mono"
+      and sent["audio_quality"] == "96k" and sent["audio_format"] == "mp3", repr(sent)[:200])
+lines = services.start_download(yt, "song words", "song", channels="stereo",  # type: ignore[arg-type]
+                                sample_rate="auto")
+sent = SENT[-1][0]["tasks"][0]
+check("... a choice for one download wins", sent["channels"] == "stereo" and sent["sample_rate"] == "auto")
+try:
+    services.start_download(yt, "x", "song", audio_format="m4a", audio_quality="256k",  # type: ignore[arg-type]
+                            sample_rate="16k", channels="mono")
+    check("services.start_download refuses an impossible pairing", False)
+except services.YTMusicWrapperError as exc:
+    check("services.start_download refuses an impossible pairing", "96k" in str(exc), str(exc))
+services._collect_download = real_collect
+cfg = cookie_files._load_cookie_config()
+cfg["download_channels"] = {"mp3": "surround"}
+cookie_files._save_cookie_config(cfg)
+recorder = Recorder()
+set_ui(recorder)
+check("a damaged saved channel choice is ignored with a warning (auto instead)",
+      cookie_files.saved_channels("mp3") == "auto" and any(error for _t, error in recorder.said))
+set_ui(TerminalUI())
+cookie_files.store_channels("mp3", "auto")
+cookie_files.store_sample_rate("mp3", "auto")
+cookie_files.store_download_quality("mp3", "192k")
+cookie_files.store_download_format("m4a")
+check("... and the built-in defaults leave a clean file",
+      all(k not in cookie_files._load_cookie_config()
+          for k in ("download_channels", "download_sample_rate", "download_quality")))
 
 print("10. no terminal reads outside ui.py")
 offenders = []

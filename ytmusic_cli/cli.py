@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _MAX_INDEX, _MAX_LIMIT,
-    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, ALL_SAMPLE_RATES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
+    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, ALL_CHANNELS, ALL_SAMPLE_RATES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
     YTMusicWrapperError,
 )
 from .hardening import (
@@ -169,13 +169,24 @@ def _audio_quality_arg(value: str) -> str:
 
 
 def _sample_rate_arg(value: str) -> str:
-    """Check --sample-rate / --default-sample-rate (14.4.1): auto, 44.1k or 48k.
+    """Check --sample-rate / --default-sample-rate (14.4.1): auto, 48k, 44.1k, 32k, 22.05k or 16k.
 
     Whether the format takes it is checked by _cmd_download() (sample_rate_problem).
     """
     value = _strip_control(value).strip().lower()
     if value not in ALL_SAMPLE_RATES:
         raise argparse.ArgumentTypeError(f"choose from: {', '.join(ALL_SAMPLE_RATES)}")
+    return value
+
+
+def _channels_arg(value: str) -> str:
+    """Check --channels / --default-channels (14.4.2): auto, stereo or mono.
+
+    Whether the format takes it is checked by _cmd_download() (encoding_problem).
+    """
+    value = _strip_control(value).strip().lower()
+    if value not in ALL_CHANNELS:
+        raise argparse.ArgumentTypeError(f"choose from: {', '.join(ALL_CHANNELS)}")
     return value
 
 
@@ -510,10 +521,16 @@ def _build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--default-quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
                     help="Save QUALITY as the default for the format in use (each format keeps its own)")
     dl.add_argument("--sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
-                    help="Sample rate for this download only: 44.1k or 48k; auto keeps YouTube's "
-                         "(default: your saved one for the format, else auto; opus is always 48k)")
+                    help="Sample rate for this download only: 48k, 44.1k, or lower for smaller files "
+                         "(32k, 22.05k, 16k); auto keeps YouTube's (default: your saved one for the "
+                         "format, else auto; opus is always 48k)")
     dl.add_argument("--default-sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
                     help="Save RATE as the default sample rate for the format in use")
+    dl.add_argument("--channels", type=_channels_arg, default=None, metavar="CH",
+                    help="Channels for this download only: stereo or mono (smaller); auto keeps "
+                         "YouTube's (default: your saved choice for the format, else auto)")
+    dl.add_argument("--default-channels", type=_channels_arg, default=None, metavar="CH",
+                    help="Save CH as the default channels for the format in use")
     dl.add_argument("--default-format", type=_audio_format_arg, default=None, metavar="FORMAT",
                     help="Save FORMAT as the default for every later download "
                          "(alone, it only saves; with a TARGET it also downloads)")

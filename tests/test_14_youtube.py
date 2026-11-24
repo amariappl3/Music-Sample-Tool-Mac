@@ -660,10 +660,10 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
                       done_msg)
         # 14.3.2: --quality, checked in the files themselves (what ffprobe reads from the audio stream).
         def stream_of(path: Path) -> dict:
-            """The first audio stream's codec, sample format, bits and bitrate (ffprobe)."""
+            """The first audio stream's codec, sample format, bits, bitrate, rate and channels (ffprobe)."""
             done = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries",
                                    "stream=codec_name,sample_fmt,bits_per_raw_sample,bits_per_sample,bit_rate,"
-                                   "sample_rate:format=bit_rate", "-of", "json", str(path)],
+                                   "sample_rate,channels:format=bit_rate", "-of", "json", str(path)],
                                   capture_output=True, text=True, timeout=60)
             found = json.loads(done.stdout or "{}")
             stream = dict((found.get("streams") or [{}])[0])
@@ -751,6 +751,30 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
             stream = stream_of(path) if ok else {}
             check(f"--format {fmt} --sample-rate {rate}: the file is {hz} Hz", ok and stream.get("sample_rate") == hz,
                   f"{msg} {stream}")
+        # 14.4.2: the lower sample rates and mono, in the files themselves; m4a and opus at
+        # "auto" quality still re-encode (yt-dlp would copy the stream and ignore them).
+        for fmt, quality, rate, hz, channels, count in (
+                ("mp3", "64k", "16k", "16000", "mono", 1), ("mp3", "160k", "22.05k", "22050", "stereo", 2),
+                ("m4a", "auto", "22.05k", "22050", "mono", 1), ("m4a", "96k", "16k", "16000", "mono", 1),
+                ("flac", "16bit", "32k", "32000", "mono", 1), ("wav", "16bit", "16k", "16000", "stereo", 2),
+                ("opus", "auto", "auto", "48000", "mono", 1), ("opus", "32k", "auto", "48000", "mono", 1)):
+            staging = _home / f"stage-shape-{fmt}-{quality}-{rate}-{channels}"
+            staging.mkdir()
+            ok, path, msg, _info = download._download_once(tone.as_uri(), staging, fmt, audio_quality=quality,
+                                                           sample_rate=rate, channels=channels)
+            stream = stream_of(path) if ok else {}
+            kept = sorted(p.name for p in staging.iterdir())
+            check(f"--format {fmt} --quality {quality} --sample-rate {rate} --channels {channels}: "
+                  f"{hz} Hz, {count} channel(s), alone in the staging folder",
+                  ok and stream.get("sample_rate") == hz and stream.get("channels") == count
+                  and kept == [path.name], f"{msg} {stream} {kept}")
+        stereo, mono = (next((_home / f"stage-shape-{n}").iterdir()).stat().st_size
+                        for n in ("wav-16bit-16k-stereo", "flac-16bit-32k-mono"))
+        check("... a mono 32k flac is smaller than a stereo 16k wav", 0 < mono < stereo, f"{mono} {stereo}")
+        ok, _path, msg, _info = download._download_once(tone.as_uri(), _home / "stage-shape-refused", "mp3",
+                                                        audio_quality="320k", sample_rate="16k")
+        check("mp3 320k at 16k is refused with the limit, before anything is downloaded",
+              not ok and "160k" in str(msg) and not any((_home / "stage-shape-refused").glob("*")), str(msg))
         small, big = (_home / "stage-mp3-128k").iterdir(), (_home / "stage-mp3-320k").iterdir()
         check("... and 320k mp3 is bigger than 128k mp3",
               next(small).stat().st_size < next(big).stat().st_size)

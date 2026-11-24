@@ -230,6 +230,13 @@ services.download_sample_rate_default = lambda fmt: STATE["rate"].get(fmt, "auto
 services.set_download_sample_rate_default = lambda fmt, r: (CALLS.append(("default rate", fmt, r)),
                                                             STATE["rate"].update({fmt: r}),
                                                             f"{fmt} downloads now use sample rate {r}.")[2]
+STATE["channels"] = {}
+STATE["clash"] = None
+services.download_channels_default = lambda fmt: STATE["channels"].get(fmt, "auto")
+services.set_download_channels_default = lambda fmt, c: (CALLS.append(("default channels", fmt, c)),
+                                                         STATE["channels"].update({fmt: c}),
+                                                         f"{fmt} downloads now use channels {c}.")[2]
+services.download_defaults_problem = lambda fmt: STATE["clash"]
 services.set_download_quality_default = lambda fmt, q: (CALLS.append(("default quality", fmt, q)),
                                                         STATE["quality"].update({fmt: q}),
                                                         f"{fmt} downloads now use quality {q}.")[2]
@@ -460,8 +467,9 @@ check("Make default with only a quality picked saves it for the default format (
       wait_until(lambda: ("default quality", "flac", "24bit") in CALLS)
       and wait_until(lambda: d.audio_quality.itemText(0) == "Default (24bit)"))
 # 14.4.1: the sample-rate box, the same way.
-check("the sample-rate box offers auto, 44.1k, 48k for flac (default: auto)",
-      [d.sample_rate.itemData(i) for i in range(1, d.sample_rate.count())] == ["auto", "44.1k", "48k"]
+check("the sample-rate box offers auto, 48k, 44.1k and the lower 32k, 22.05k, 16k for flac (default: auto)",
+      [d.sample_rate.itemData(i) for i in range(1, d.sample_rate.count())]
+      == ["auto", "48k", "44.1k", "32k", "22.05k", "16k"]
       and d.sample_rate.itemText(0) == "Default (auto)" and d.sample_rate.isEnabled())
 d.audio_format.setCurrentIndex(d.audio_format.findData("opus"))
 check("... opus is always 48 kHz: the box is off", not d.sample_rate.isEnabled())
@@ -477,6 +485,31 @@ d.default_button.click()
 check("Make default saves a sample rate for the default format",
       wait_until(lambda: ("default rate", "flac", "48k") in CALLS)
       and wait_until(lambda: d.sample_rate.itemText(0) == "Default (48k)"))
+# 14.4.2: the channels box, the same way.
+check("the channels box offers auto, stereo, mono (default: auto)",
+      [d.channels.itemData(i) for i in range(1, d.channels.count())] == ["auto", "stereo", "mono"]
+      and d.channels.itemText(0) == "Default (auto)" and d.channels.isEnabled())
+d.audio_format.setCurrentIndex(d.audio_format.findData("best"))
+check("... best is never converted: the box is off", not d.channels.isEnabled())
+d.audio_format.setCurrentIndex(0)
+d.channels.setCurrentIndex(d.channels.findData("mono"))
+d.sample_rate.setCurrentIndex(d.sample_rate.findData("16k"))
+check("Make default is offered for picked channels", d.default_button.isEnabled())
+d.target.setText("https://music.youtube.com/watch?v=SSSSSSSSSSS")
+d.download_button.click()
+check("picked channels and a low rate go to that download only (with the format shown); the boxes go back",
+      wait_until(lambda: OPTS.get("download", {}).get("channels") == "mono"
+                 and OPTS.get("download", {}).get("sample_rate") == "16k")
+      and wait_until(lambda: ("download", "https://music.youtube.com/watch?v=SSSSSSSSSSS", "song", "flac") in CALLS)
+      and d.channels.currentIndex() == 0 and d.sample_rate.currentIndex() == 0, str(OPTS.get("download")))
+STATE["clash"] = "flac clash for the test."
+d.channels.setCurrentIndex(d.channels.findData("mono"))
+d.default_button.click()
+check("Make default saves channels for the default format, and says when the saved settings clash",
+      wait_until(lambda: ("default channels", "flac", "mono") in CALLS)
+      and wait_until(lambda: d.channels.itemText(0) == "Default (mono)")
+      and wait_until(lambda: "do not fit together yet: flac clash" in win.log.toPlainText()))
+STATE["clash"] = None
 d.target.clear()
 win.search.results.setCurrentRow(2)                     # an artist
 check("Download is off for an artist", not win.search.download_button.isEnabled())
@@ -625,7 +658,8 @@ d.target.setText("some song")
 d.kind.setCurrentIndex(0)
 d.download_button.click()
 check("download: --index, --limit, --album-fill, --video, --no-skip-existing, --yes, --cookies",
-      wait_until(lambda: OPTS.get("download") == {"audio_quality": None, "sample_rate": None, "index": 2,
+      wait_until(lambda: OPTS.get("download") == {"audio_quality": None, "sample_rate": None, "channels": None,
+                                                  "index": 2,
                                                   "limit": 30,
                                                   "album_fill": "playlist",
                                                   "video": True, "skip_existing": False,
