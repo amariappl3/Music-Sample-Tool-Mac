@@ -123,7 +123,7 @@ _TASK_FIELD_TYPES: dict[str, type] = {
 _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
     "audio_quality": str,        # 14.3.2; an older client sends none: "auto"
-    "sample_rate": str,          # 14.3.3; an older client sends none: "auto"
+    "sample_rate": str,          # 14.4.1; an older client sends none: "auto"
 }
 
 
@@ -947,7 +947,7 @@ class DownloaderSession:
             if not isinstance(request, dict):
                 raise ValueError("request is not an object")
             op = request.get("op")
-            # "add2" (14.3.2) and "add3" (14.3.3): the same as "add"; tracks may carry
+            # "add2" (14.3.2) and "add3" (14.4.1): the same as "add"; tracks may carry
             # audio_quality (add2) and sample_rate (add3). Clients send the newest, so a
             # downloader started by an OLDER version answers "unknown request" instead
             # of quietly ignoring a setting.

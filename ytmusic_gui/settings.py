@@ -7,7 +7,7 @@ What the terminal sets with global options, the window keeps between runs:
                      anonymous first means: leave it empty)
     message log      shown or hidden (View > Show message log; 14.2.0)
     theme            light/dark mode and accent colour (View > Theme; 14.2.0)
-    notes editor     the text editor the pop-out notes editor offers (14.3.3;
+    notes editor     the text editor the pop-out notes editor offers (14.4.1;
                      asked the first time the pop-out opens)
 
 They are stored in window.json in your private config folder
@@ -49,7 +49,7 @@ class WindowSettings:
     show_log: bool = True
     theme_mode: str = theme.DEFAULT_MODE        # one of theme.MODES
     theme_accent: str = theme.DEFAULT_ACCENT    # one of theme.ACCENTS
-    notes_editor: Optional[str] = None          # note_editors id; None: not chosen yet (14.3.3)
+    notes_editor: Optional[str] = None          # note_editors id; None: not chosen yet (14.4.1)
 
 
 def _path() -> Path:
@@ -89,7 +89,7 @@ def load() -> WindowSettings:
         settings.auth = clean(raw["auth"])
     if isinstance(raw.get("show_log"), bool):         # absent in 14.1.x files: shown
         settings.show_log = raw["show_log"]
-    editor = raw.get("notes_editor")                   # absent before 14.3.3: not chosen yet
+    editor = raw.get("notes_editor")                   # absent before 14.4.1: not chosen yet
     if isinstance(editor, str) and editor in note_editors.known_editor_ids():
         settings.notes_editor = editor
     elif editor is not None:
@@ -147,7 +147,7 @@ class SettingsDialog(QDialog):
         self.auth = text_box("No auth file (anonymous first)", _MAX_INPUT)
         self.auth.setText(current.auth or "")
         self.auth_button = QPushButton("Choose ...")
-        # 14.3.3: the text editor the pop-out notes editor offers (installed system editors only).
+        # 14.4.1: the text editor the pop-out notes editor offers (installed system editors only).
         self.notes_editor = QComboBox()
         self.notes_editor.setAccessibleName("Text editor for notes")
         self.notes_editor.addItem("Not chosen yet (asked when the pop-out editor opens)", None)
@@ -156,7 +156,7 @@ class SettingsDialog(QDialog):
             self.notes_editor.addItem(label, editor_id)
         found = self.notes_editor.findData(current.notes_editor) if current.notes_editor else 0
         self.notes_editor.setCurrentIndex(max(found, 0))
-        # 14.3.3: archival copies of song notes, kept with the downloaded tracks (note --copies).
+        # 14.4.1: archival copies of song notes, kept with the downloaded tracks (note --copies).
         self.note_copies = QComboBox()
         self.note_copies.setAccessibleName("Archival copies of notes")
         for value, label in (("none", "None (notes stay in the tool only)"),

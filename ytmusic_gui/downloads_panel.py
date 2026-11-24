@@ -100,7 +100,7 @@ class DownloadsPanel(QWidget):
                                       "kbps) only makes the file bigger.")
         self._default_rate: dict[str, str] = {}            # format -> saved sample rate (set_ready())
         self.sample_rate = QComboBox()
-        self.sample_rate.setToolTip("The sample rate (14.3.3): auto keeps YouTube's (48 kHz, sometimes 44.1); "
+        self.sample_rate.setToolTip("The sample rate (14.4.1): auto keeps YouTube's (48 kHz, sometimes 44.1); "
                                     "44.1k suits older players and CDs. Picked here: the next download only "
                                     "(--sample-rate); Make default keeps it for this format. Opus is always "
                                     "48 kHz.")

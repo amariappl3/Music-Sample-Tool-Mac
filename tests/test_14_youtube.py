@@ -687,7 +687,7 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
             stream = stream_of(path) if ok else {}
             good = ok and all(stream.get(k) == v for k, v in wanted.items())
             check(f"--format {fmt} --quality {quality}: the file really is {quality}", good, f"{msg} {stream}")
-        # 14.3.3: m4a and opus bitrates, also when YouTube's stream already IS that codec (the tone is
+        # 14.4.1: m4a and opus bitrates, also when YouTube's stream already IS that codec (the tone is
         # AAC: yt-dlp alone would copy it as it is and ignore the bitrate). The tool re-encodes itself.
         # Stereo noise (a pure tone needs so few bits that an encoder undershoots a high target).
         rich = _home / "rich.m4a"

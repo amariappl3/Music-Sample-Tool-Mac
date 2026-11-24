@@ -189,13 +189,13 @@ _BIT_DEPTH_ARGS: dict[tuple[str, str], list[str]] = {
 }
 
 
-# The encoders the tool runs itself for m4a and opus (14.3.3, _reencode).
+# The encoders the tool runs itself for m4a and opus (14.4.1, _reencode).
 _OWN_ENCODERS = {"m4a": "aac", "opus": "libopus"}
 
 
 @dataclass(frozen=True)
 class _EncodingPlan:
-    """How one download is encoded (14.3.3). Made by _encoding_plan().
+    """How one download is encoded (14.4.1). Made by _encoding_plan().
 
         extract_quality   yt-dlp's preferredquality (kbps as text), or None
         extract_args      extra ffmpeg options for yt-dlp's conversion
@@ -391,7 +391,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                 inside = False
             if not inside:
                 return False, Path(), _ToolMessage("refusing a file outside the staging folder"), {}
-            if plan.own:                          # 14.3.3: the bitrate / sample rate, always applied
+            if plan.own:                          # 14.4.1: the bitrate / sample rate, always applied
                 final_path = _reencode(final_path, audio_format, plan.own_args)
             return True, final_path, "ok", info
     except YTMusicWrapperError as exc:            # this tool's own checks (yt-dlp too old, ...)
@@ -694,7 +694,7 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
 
 
 def _copy_note_to_track(video_id: str, library_root: Path, final_path: Path) -> None:
-    """A song you have a note on was downloaded: write its archival copies, if you keep them (14.3.3).
+    """A song you have a note on was downloaded: write its archival copies, if you keep them (14.4.1).
 
     A copy that cannot be written is said as a warning; the download itself
     has succeeded and stays so. Called by: _download_track().

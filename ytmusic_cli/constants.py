@@ -326,7 +326,7 @@ DOWNLOAD_KINDS = ("song", "album", "playlist")
 AUDIO_FORMATS = ("m4a", "mp3", "opus", "flac", "wav", "best")
 DEFAULT_AUDIO_FORMAT = "m4a"
 # The quality each format can be saved at (--quality; 14.3.2, more choices in
-# 14.3.3). Bitrates are what the encoder aims for, in kilobits per second; flac
+# 14.4.1). Bitrates are what the encoder aims for, in kilobits per second; flac
 # and wav choose the bit depth (16-bit is CD's). "auto" keeps YouTube's own
 # stream where it already is the format (m4a, opus) and otherwise leaves it to
 # ffmpeg's encoder. A bitrate is always applied: when YouTube's stream is
@@ -342,7 +342,7 @@ AUDIO_QUALITIES: dict[str, tuple[str, ...]] = {
     "wav": ("auto", "16bit", "24bit"),
     "best": ("auto",),
 }
-# The built-in default of each format (14.3.3): a balance of sound and size.
+# The built-in default of each format (14.4.1): a balance of sound and size.
 # Your saved default (--default-quality) replaces it.
 DEFAULT_AUDIO_QUALITIES: dict[str, str] = {
     "m4a": "128k", "mp3": "192k", "opus": "96k", "flac": "16bit", "wav": "16bit", "best": "auto",
@@ -350,7 +350,7 @@ DEFAULT_AUDIO_QUALITIES: dict[str, str] = {
 # Every quality any format takes (for --quality's own check; the pairing with
 # the format is checked by quality_problem()).
 ALL_AUDIO_QUALITIES = tuple(dict.fromkeys(q for qs in AUDIO_QUALITIES.values() for q in qs))
-# The sample rate (--sample-rate, 14.3.3). "auto" keeps what YouTube sends
+# The sample rate (--sample-rate, 14.4.1). "auto" keeps what YouTube sends
 # (48 kHz, sometimes 44.1); 44.1k is CD's, for older players. Opus always
 # plays at 48 kHz, so it has no choice; "best" is never converted.
 AUDIO_SAMPLE_RATES: dict[str, tuple[str, ...]] = {
@@ -388,7 +388,7 @@ def quality_problem(audio_format: str, quality: str) -> Optional[str]:
 
 
 def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
-    """Why `rate` does not go with `audio_format` (a sentence), or None when it does (14.3.3).
+    """Why `rate` does not go with `audio_format` (a sentence), or None when it does (14.4.1).
 
     Called by: the same places as quality_problem().
     """

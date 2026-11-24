@@ -266,7 +266,7 @@ def store_download_format(value: str) -> str:
     return f"Downloads now use {value} unless you choose another format for one download."
 
 
-# Settings kept per format (14.3.2 quality, 14.3.3 sample rate): the key in the
+# Settings kept per format (14.3.2 quality, 14.4.1 sample rate): the key in the
 # settings file, what the setting is called, its check and its built-in default.
 _PER_FORMAT_SETTINGS: dict[str, tuple[str, str, Callable[[str, str], Optional[str]], Callable[[str], str]]] = {
     "quality": ("download_quality", "quality", quality_problem, default_quality),
@@ -340,7 +340,7 @@ def store_download_quality(audio_format: str, value: str) -> str:
 
 
 def saved_sample_rate(audio_format: str) -> str:
-    """The sample rate downloads in `audio_format` use when none is given (14.3.3): saved, else "auto".
+    """The sample rate downloads in `audio_format` use when none is given (14.4.1): saved, else "auto".
 
     Called by: _cmd_download(), services.download_sample_rate_default().
     """
@@ -348,7 +348,7 @@ def saved_sample_rate(audio_format: str) -> str:
 
 
 def store_sample_rate(audio_format: str, value: str) -> str:
-    """Save `value` as the default sample rate for `audio_format` (14.3.3); returns what to say.
+    """Save `value` as the default sample rate for `audio_format` (14.4.1); returns what to say.
 
     Called by: _cmd_download() (--default-sample-rate), services.set_download_sample_rate_default().
     """

@@ -261,7 +261,7 @@ def fake_request(payload, *, start):
     SENT.append((payload, start))
     if payload["op"] == "status":
         return STATUS
-    if payload["op"] == "add3":                     # 14.3.3: "add" plus quality and sample rate
+    if payload["op"] == "add3":                     # 14.4.1: "add" plus quality and sample rate
         return {"ok": True, "job": 5, "tracks": len(payload["tasks"]), "placed": [1, 0], "held": 0}
     if payload["op"] == "answer":
         return {"ok": True, "saved": payload["apply_all"]}
@@ -822,7 +822,7 @@ finally:
     services.saved_download_format = real_saved
 cookie_files.store_download_format("m4a")
 
-print("18. download quality and sample rate: per format, checked everywhere (14.3.2, 14.3.3)")
+print("18. download quality and sample rate: per format, checked everywhere (14.3.2, 14.4.1)")
 from dataclasses import asdict  # noqa: E402
 from ytmusic_cli import background, download  # noqa: E402
 from ytmusic_cli.constants import (  # noqa: E402
@@ -1092,7 +1092,7 @@ try:
 finally:
     notes._config_dir = real_dir
 
-print("21. archival copies of notes, and notes bundles (14.3.3)")
+print("21. archival copies of notes, and notes bundles (14.4.1)")
 import json as _json2  # noqa: E402
 import shutil as _shutil  # noqa: E402
 import subprocess as _sp  # noqa: E402
@@ -1272,7 +1272,7 @@ for label, path in (("another kind of zip", fake), ("not a zip at all", zpath.wi
     except services.YTMusicWrapperError:
         check(f"refused: {label}", True)
 
-# Takeover review (14.3.3): damaged zips are refused with a message, sizes are counted as read.
+# Takeover review (14.4.1): damaged zips are refused with a message, sizes are counted as read.
 def damaged(name, manifest_audio, files, flip):
     """A stored (uncompressed) bundle with one byte changed in the member named `flip` (a bad checksum)."""
     path = _home / f"damaged-{name}.zip"

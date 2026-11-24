@@ -459,7 +459,7 @@ d.default_button.click()
 check("Make default with only a quality picked saves it for the default format (flac)",
       wait_until(lambda: ("default quality", "flac", "24bit") in CALLS)
       and wait_until(lambda: d.audio_quality.itemText(0) == "Default (24bit)"))
-# 14.3.3: the sample-rate box, the same way.
+# 14.4.1: the sample-rate box, the same way.
 check("the sample-rate box offers auto, 44.1k, 48k for flac (default: auto)",
       [d.sample_rate.itemData(i) for i in range(1, d.sample_rate.count())] == ["auto", "44.1k", "48k"]
       and d.sample_rate.itemText(0) == "Default (auto)" and d.sample_rate.isEnabled())
@@ -1287,7 +1287,7 @@ try:
         check("... an editor save over the limit is not taken, and says so",
               wait_until(lambda: "Not taken" in nb.state.text()) and nb.text.toPlainText().startswith("edited"),
               nb.state.text())
-        # 14.3.3 (takeover review): a save in the editor after you clicked another item is not lost.
+        # 14.4.1 (takeover review): a save in the editor after you clicked another item is not lost.
         edited_key = nb.current_key()
         path.write_text("short again", encoding="utf-8")
         wait_until(lambda: note_text(edited_key) == "short again")
@@ -1339,7 +1339,7 @@ s.results.setCurrentRow(2)
 check("... fixed: notes are back", nb.text.isEnabled() and nb.text.toPlainText() == "seen live 2019")
 nb.text.setPlainText("typed just before closing")
 
-print("16b. notes: export / import bundles and archival copies in the window (14.3.3)")
+print("16b. notes: export / import bundles and archival copies in the window (14.4.1)")
 from PySide6.QtWidgets import QFileDialog as _QFD, QMessageBox as _QMB  # noqa: E402
 from ytmusic_gui import settings as settings_module  # noqa: E402
 from ytmusic_cli import note_copies as note_copies_module  # noqa: E402

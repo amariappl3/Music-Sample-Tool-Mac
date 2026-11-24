@@ -1,4 +1,4 @@
-"""ytmusic_gui/notes_box.py: NotesBox, your note on what you are looking at (14.3.2; reworked in 14.3.3).
+"""ytmusic_gui/notes_box.py: NotesBox, your note on what you are looking at (14.3.2; reworked in 14.4.1).
 
 It sits at the bottom of the sidebar:
 

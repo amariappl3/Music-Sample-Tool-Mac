@@ -1,4 +1,4 @@
-"""ytmusic_cli/note_copies.py: optional archival copies of your notes, kept with the music (14.3.3).
+"""ytmusic_cli/note_copies.py: optional archival copies of your notes, kept with the music (14.4.1).
 
 Your notes live in notes.json (notes.py). For archiving, a song's note can
 also be kept with its downloaded file, in either or both of two ways, both

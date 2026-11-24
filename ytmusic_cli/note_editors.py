@@ -1,4 +1,4 @@
-"""ytmusic_cli/note_editors.py: opening a note in a basic text editor of your choice (14.3.3).
+"""ytmusic_cli/note_editors.py: opening a note in a basic text editor of your choice (14.4.1).
 
 The window's pop-out notes editor can hand a note to an outside text editor
 (gedit, Kate, Mousepad, TextEdit ...). Which one is your choice, asked the

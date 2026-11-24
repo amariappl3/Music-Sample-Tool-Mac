@@ -169,7 +169,7 @@ def _audio_quality_arg(value: str) -> str:
 
 
 def _sample_rate_arg(value: str) -> str:
-    """Check --sample-rate / --default-sample-rate (14.3.3): auto, 44.1k or 48k.
+    """Check --sample-rate / --default-sample-rate (14.4.1): auto, 44.1k or 48k.
 
     Whether the format takes it is checked by _cmd_download() (sample_rate_problem).
     """

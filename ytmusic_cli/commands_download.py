@@ -160,7 +160,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     kind = args.kind
     # The format (14.3.1): --default-format saves one for later downloads;
     # --format is for this download only; neither: the saved default (else m4a).
-    # The quality (14.3.2) and the sample rate (14.3.3) work the same way, per
+    # The quality (14.3.2) and the sample rate (14.4.1) work the same way, per
     # format: --default-quality / --default-sample-rate save one for the format in
     # use; --quality / --sample-rate are for this download only.
     only_saving = not (target or use_last or from_cache)

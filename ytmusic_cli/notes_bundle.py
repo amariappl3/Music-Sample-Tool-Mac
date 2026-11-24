@@ -1,4 +1,4 @@
-"""ytmusic_cli/notes_bundle.py: notes exported as a bundle, with their tracks, and imported back (14.3.3).
+"""ytmusic_cli/notes_bundle.py: notes exported as a bundle, with their tracks, and imported back (14.4.1).
 
 A bundle is one .zip file you can copy anywhere (another computer, a USB
 stick, a backup):

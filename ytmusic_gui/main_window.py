@@ -124,7 +124,7 @@ class MainWindow(QMainWindow):
         self.browse = BrowsePanel(self.work, self.report)
         self.help = HelpPanel()
         self.notes = NotesBox(self.report, lambda: self._settings.notes_editor, self._save_notes_editor)
-        # Archival copies (14.3.3) are refreshed a few seconds after a note's last save, not at every
+        # Archival copies (14.4.1) are refreshed a few seconds after a note's last save, not at every
         # pause in typing: writing a tag rewrites the whole track file.
         self._library_root: Optional[Path] = None
         self._copies_due: set[str] = set()
@@ -227,7 +227,7 @@ class MainWindow(QMainWindow):
         self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
         self.settings_action.triggered.connect(self.edit_settings)
         file_menu.addSeparator()
-        # 14.3.3: notes as a bundle (a .zip with the notes and their songs' tracks).
+        # 14.4.1: notes as a bundle (a .zip with the notes and their songs' tracks).
         self.export_notes_action = file_menu.addAction("&Export notes ...")
         self.export_notes_action.triggered.connect(self.export_notes)
         self.import_notes_action = file_menu.addAction("&Import notes ...")

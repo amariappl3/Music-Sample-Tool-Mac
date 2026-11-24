@@ -5,7 +5,7 @@
     note TARGET --clear      delete its note
     note --list              every note, newest first
     note --copies none|file|tags|both
-                             archival copies with each downloaded song (14.3.3;
+                             archival copies with each downloaded song (14.4.1;
                              note_copies.py); turning them on writes them for
                              every note now
     note --export FILE.zip [TARGET ...] [--no-audio]
@@ -133,7 +133,7 @@ def _refresh_copies(key: str, args: argparse.Namespace, store: NotesStore) -> No
 
 def _cmd_note_files(args: argparse.Namespace, use_json: bool, store: NotesStore, root: Path,
                     auth_path: Optional[str]) -> int:
-    """--copies, --export and --import (14.3.3). Called by: _cmd_note()."""
+    """--copies, --export and --import (14.4.1). Called by: _cmd_note()."""
     from .commands_player import _print_json
     if args.copies:
         message = store_copies(args.copies)

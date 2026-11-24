@@ -342,7 +342,7 @@ def set_download_quality_default(audio_format: str, quality: str) -> str:
 
 
 def download_sample_rate_default(audio_format: str) -> str:
-    """The sample rate `audio_format` downloads use unless one is chosen for a single download (14.3.3)."""
+    """The sample rate `audio_format` downloads use unless one is chosen for a single download (14.4.1)."""
     return saved_sample_rate(audio_format)
 
 
@@ -928,7 +928,7 @@ def notes_file() -> Path:
     return _NOTES.path
 
 
-# ---- notes: archival copies and bundles (14.3.3) ------------------------------
+# ---- notes: archival copies and bundles (14.4.1) ------------------------------
 
 def notes_copies_choice() -> str:
     """Which archival copies are kept: none, file, tags or both (note_copies.py)."""
