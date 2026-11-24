@@ -337,6 +337,9 @@ COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
     {prog} cookies choose [--for download|mpv|both]
     {prog} cookies folder [PATH | default]
     {prog} cookies remove NAME [--yes]
+    {prog} cookies encrypt-old           encrypt profiles saved before
+                                         14.4.0 (plain NAME.txt), then
+                                         delete the plain copies
     {prog} cookies login                     sign in with a browser
     {prog} cookies logout NAME | --all [--yes]
 
@@ -891,7 +894,8 @@ STEP 1  Export cookies.txt
 STEP 2  Import it
     {prog} cookies import ~/Downloads/cookies.txt --name work --for both
 
-    The file is encrypted with AES-GCM and saved as a private .enc profile; its wrapped key is stored in macOS Keychain.
+    The file is encrypted with AES-GCM and saved as a private .enc profile;
+    its key, locked with your password (GPG), is stored in macOS Keychain.
     Your original file is not deleted. Delete it yourself when done.
 
 STEP 3  Choose a default for each job
@@ -921,8 +925,14 @@ THE COOKIE FOLDER
     be in the runtime folder: saved profiles would vanish at logout.)
     Profiles in an old folder are not moved.
     A saved cookies.txt profile uses AES-GCM as NAME.enc; its wrapped key is
-    in Keychain. Old plaintext .txt profiles are reported by `cookies status`; re-import
-    them under the same name, then delete the old file.
+    in Keychain. Old plaintext .txt profiles (saved before 14.4.0) are
+    reported by `cookies status` and no longer used. This encrypts each
+    with your password, checks that it opens to the same cookies, and only
+    then overwrites and deletes the plain copy (one that fails is named and
+    left as it was):
+        {prog} cookies encrypt-old
+    Saved profiles and logins need GPG (with Homebrew: brew install gnupg);
+    the rest of the tool works without it.
 
 WHAT HAPPENS TO THE COOKIES
     - Each download works on a private copy of the file, deleted when
@@ -957,9 +967,9 @@ WHAT THE TOOL DOES TO PROTECT THEM
       not touched.
     - The auth file's contents are never printed, logged, or handed to
       mpv or yt-dlp. They are sent to YouTube Music over HTTPS only.
-    - Saved cookie files use AES-GCM; the random profile key is wrapped with GPG
-      and stored in macOS Keychain. Encrypted files remain in the private
-      cookie folder (0700; files 0600). Cookie values
+    - Saved cookie files use AES-GCM; the random profile key is wrapped
+      with GPG and stored in macOS Keychain. Encrypted files remain in the
+      private cookie folder (0700; files 0600). Cookie values
       are never printed or logged. Each file is
       checked before every use. yt-dlp and mpv only get a private copy,
       deleted when they finish, so yt-dlp cannot rewrite the file you

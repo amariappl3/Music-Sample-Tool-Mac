@@ -1,6 +1,6 @@
 # Settings for the code checkers the stress test runs (section A).
 # Install them, if you like, with:  pip install ruff mypy
-# (stress_14_3_2.py skips a checker that is not installed).
+# (stress_14_4_0.py skips a checker that is not installed).
 
 [tool.ruff]
 line-length = 120
