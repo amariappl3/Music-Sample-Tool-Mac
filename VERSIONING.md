@@ -10,5 +10,11 @@ file and stress-test names.
 - Increase **PERFORMANCE** only for speed or resource-use improvements that
   do not change behavior. Example: `14.3.2` → `14.3.3`.
 
-The current release is `14.4.0`. This release adds password-encrypted saved
-cookie profiles and shares the session password flow with saved browser logins. On macOS, encrypted browser-login data and wrapped profile keys stay in Keychain. Security features use the minor component; the final component stays zero because this is not a performance-only update.
+The current release is `14.4.1` (`14.4.1_Mac`), the name you gave it. It
+builds on `14.4.0` (password-encrypted saved cookie profiles; on macOS the
+wrapped profile keys and browser-login data stay in Keychain) with more
+download quality and sample-rate choices, the notes pop-out and outside editor,
+archival note copies, note bundles, `cookies encrypt-old`, and fixes found
+reviewing `14.4.0`. By the rule above it is a minor (feature and security)
+release; the last part counts the follow-up release on top of `14.4.0`.
+`ytmusic_cli/__init__.py` has the full change log.

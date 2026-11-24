@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""14.4.0.py — starts the YouTube Music CLI.
+"""14.4.1.py — starts the YouTube Music CLI.
 
 For the packaged tool, start commands through its launcher:
     ./ytmusic <command> ...
@@ -7,7 +7,7 @@ For the packaged tool, start commands through its launcher:
 
 Developers can run this file directly after installing the pinned
 dependencies in a trusted Python environment:
-    python 14.4.0.py <command> ...
+    python 14.4.1.py <command> ...
 
 All of the program is in the ytmusic_cli folder next to this file. Keep the
 two together. To read the code, start at ytmusic_cli/__init__.py (the module
@@ -152,10 +152,10 @@ def _check_package() -> None:
     """
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 14.4.0.py.")
+                 "Keep the ytmusic_cli folder next to 14.4.1.py.")
     if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 14.4.0 download.")
+                 "Copy the whole ytmusic_cli folder from the 14.4.1 download.")
     if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
         _check_folder(_GUI_PACKAGE)
 

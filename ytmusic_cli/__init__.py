@@ -1,5 +1,5 @@
 """
-14.4.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.4.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
@@ -9,12 +9,12 @@ HOW TO RUN (macOS package)
         ./ytmusic gui
     The launcher creates a private, verified environment before starting.
     For the first start, use: bash "Start YTMusic Tool.command".
-    Developers can run python 14.4.0.py <command> ... from app/ after
+    Developers can run python 14.4.1.py <command> ... from app/ after
     installing the pinned dependencies, but the safety checks refuse code
     or libraries that another account could change. Keep this file and the
     ytmusic_cli/ and ytmusic_gui/ folders together.
 
-MODULE MAP (14.4.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.4.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds one related job. Lower modules never import higher
     ones (one exception, marked where it happens). cli.py loads the modules
     of a command only when that command runs.
@@ -378,7 +378,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.4.0.py queue play
+        YTMUSIC_TRACE=1 python 14.4.1.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -686,6 +686,58 @@ password; root-owned browsers only; faster start
            second). The code is no longer recompiled on every run (Python
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
+
+CHANGES IN 14.4.1 (over 14.4.0) — quality and sample rate; notes: pop-out, outside editor, archival copies, bundles; review of 14.4.0
+    - NEW  More quality choices, always applied: m4a 64k-256k, mp3 64k-320k,
+           opus 32k-160k, flac/wav 16bit or 24bit. The built-in default is a
+           balance of sound and size (m4a 128k, mp3 192k, opus 96k, flac and
+           wav 16bit); "auto" keeps YouTube's stream. When YouTube's stream
+           is already AAC or Opus, the tool re-encodes it itself
+           (download._reencode), since yt-dlp would copy it and ignore the
+           bitrate. --sample-rate / --default-sample-rate: auto (as sent,
+           48 kHz), 44.1k or 48k; opus is always 48 kHz. Downloads go to the
+           background downloader as "add3" (a 14.3.x downloader is named).
+    - NEW  Notes box: opening an album, playlist or artist shows that list's
+           note; "Each track" notes the tracks one by one. A note growing past
+           600 characters opens a pop-out editor (also on request). "Open in
+           text editor" hands a private copy to a plain editor you choose the
+           first time (fixed list of installed system programs; change it in
+           Settings); its saves come back into the note, never over a version
+           changed somewhere else, also after you clicked another item or
+           closed the window.
+    - NEW  Archival copies of song notes (off until chosen; note --copies or
+           Settings): a .note.txt beside the downloaded song and/or the note
+           in its comment tag, kept in step on save and on download.
+    - NEW  Export/import bundles: note --export FILE.zip [TARGET ...],
+           note --import FILE.zip [--replace] [--no-audio], and File > Export
+           notes / Import notes: every note plus its songs' tracks. A bundle
+           is read as untrusted: only named audio members, checked names,
+           folders made one at a time and never through a link, sizes counted
+           as read, damaged or password-protected zips refused with a message,
+           a bad note or track skipped and named.
+    - FIX  14.4.0 refused a tool in a group-writable folder anywhere on its
+           path, which is Ubuntu's normal setup (private group, umask 002): the
+           tool's own ffmpeg/mpv/gpg could be refused; a Mac's
+           admin-group Homebrew folders count as safe too. One rule now
+           (_others_can_write: a group private to you is fine; root is not
+           "another account"), also in the entry file.
+    - FIX  Album-lookup sign-in read an encrypted .enc profile's raw bytes and said
+           the login had expired; every use now decrypts (_cookie_file_bytes).
+    - SEC  pycryptodomex (the AES-GCM of saved profiles) is loaded through the
+           same library check as every other library (constants._aes), with a
+           clear message if it is missing instead of a crash.
+    - NEW  cookies encrypt-old (and Logins > Encrypt older profiles): plain
+           NAME.txt profiles from before 14.4.0 are encrypted, proved to open
+           to the same cookies, then overwritten and deleted (a failed one
+           discards its new Keychain key).
+    - CHG  The launcher no longer refuses to start without GPG or secret-tool:
+           it notes what is missing once per start, and saved logins / saved
+           profiles give the install command when used. PATH is not changed.
+           The launcher also removes __pycache__ folders that running Python
+           directly left in app/.
+    - CHG  14.4.0.py is now 14.4.1.py; tests/stress_14_4_0.py and
+           tests/test_14_4_0.py are now tests/stress_14_4_1.py and
+           tests/test_14_4_1.py.
 
 CHANGES IN 14.4.0 (over 14.3.2) — encrypted cookie profiles and shared session password
     - SEC  Imported cookie profiles use AES-GCM. Each random profile key is
@@ -1598,4 +1650,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.4.0"
+__version__ = "14.4.1"

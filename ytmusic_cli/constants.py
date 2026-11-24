@@ -201,8 +201,8 @@ def _acoustid() -> Any:
 
 # The folder this script lives in; yt_tracker.py is looked for from here.
 _PACKAGE_DIR = Path(__file__).resolve().parent   # .../ytmusic_cli (this package)
-_HERE = _PACKAGE_DIR.parent                      # the project folder: 14.4.0.py, Subprocesses/, .venv
-_ENTRY_NAME = "14.4.0.py"                 # the program file in the project folder
+_HERE = _PACKAGE_DIR.parent                      # the project folder: 14.4.1.py, Subprocesses/, .venv
+_ENTRY_NAME = "14.4.1.py"                 # the program file in the project folder
 
 
 def _entry_script() -> Path:
@@ -302,7 +302,7 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "14.4.0"
+__version__ = "14.4.1"
 
 # PROG is how the help text spells the command for the current launcher.
 # The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the
