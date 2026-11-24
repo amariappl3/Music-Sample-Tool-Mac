@@ -29,7 +29,7 @@ from .constants import (
     UntrustedProgramError, YTMusicWrapperError,
 )
 from .ui import get_ui
-from .hardening import _clamp_text, _ensure_private_dir, _trace
+from .hardening import _clamp_text, _ensure_private_dir, _read_small_file, _trace
 from . import macos
 from .cookie_files import (
     _atomic_write_private, _check_cookie_text, _cookie_default, _cookie_defaults,
@@ -570,7 +570,11 @@ def _clear_all_logins() -> list[str]:
     folder = _cookie_folder(create=False)
     for name in _list_profiles(folder):
         with contextlib.suppress(OSError):
-            (folder / f"{name}.txt").unlink()
+            path = folder / f"{name}.enc"
+            from .keyring_logins import _cookie_profile_key_id, _discard_cookie_profile_key
+            data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True) or b""
+            _discard_cookie_profile_key(name, _cookie_profile_key_id(data))
+            path.unlink()
             removed.append(f"cookie profile '{name}'")
     with contextlib.suppress(YTMusicWrapperError, OSError):
         opened = [entry for entry in _unlocked_dir().iterdir()

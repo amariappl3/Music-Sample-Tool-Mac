@@ -29,6 +29,8 @@ What it checks:
      coarse clock (14.2.1)
  15. code that must survive `python -O` (no assert) and SHA-1 marked as not
      for security (14.2.1)
+ 16. external tool paths: no symlink, writable parent, or PATH-based shebang
+     can bypass the fixed-argument subprocess checks (14.4.0)
 Each check prints PASS or FAIL; the exit code is the number of failures.
 """
 import ast
@@ -46,7 +48,7 @@ os.environ.update(HOME=str(_home), XDG_RUNTIME_DIR=str(_home / "run"), XDG_CONFI
 os.environ.pop("MPV_YTDL_COOKIES", None)
 (_home / "run").mkdir(mode=0o700)
 
-from ytmusic_cli import commands_player, commands_queue, services  # noqa: E402
+from ytmusic_cli import commands_player, commands_queue, hardening, services  # noqa: E402
 from ytmusic_cli.models import QueueEntry, SearchResult  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, get_ui, set_ui  # noqa: E402
 
@@ -1070,6 +1072,24 @@ finally:
         os.environ.pop("XDG_RUNTIME_DIR", None)
     else:
         os.environ["XDG_RUNTIME_DIR"] = saved_rt
+
+print("21. external tool locations and script interpreters (14.4.0)")
+tool_dir = Path(tempfile.mkdtemp(prefix=".tool-path-", dir=PROJECT))
+tool = tool_dir / "safe-tool"
+link = tool_dir / "tool-link"
+try:
+    tool.write_text("not a script\n", encoding="utf-8")
+    tool.chmod(0o700)
+    link.symlink_to(tool)
+    check("a private regular tool is accepted and its symlink alias is refused",
+          hardening._safe_executable(tool) and not hardening._safe_executable(link))
+    check("PATH-based and argument-bearing script interpreters are refused",
+          not hardening._safe_script_interpreter(b"#!/usr/bin/env python\n")
+          and not hardening._safe_script_interpreter(b"#!/usr/bin/python3 -O\n"))
+finally:
+    link.unlink(missing_ok=True)
+    tool.unlink(missing_ok=True)
+    tool_dir.rmdir()
 
 print("10. no terminal reads outside ui.py")
 offenders = []

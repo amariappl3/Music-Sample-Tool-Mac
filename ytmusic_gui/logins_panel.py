@@ -72,7 +72,7 @@ class LoginsPanel(QWidget):
                                       "just for this tool")
         self.logout_button = QPushButton("Log out ...")
         self.logout_button.setToolTip("Delete one saved login, or every login this tool keeps (asks twice)")
-        self.keep_box = QCheckBox("Hold a saved login's password for 15 minutes (gpg-agent)")
+        self.keep_box = QCheckBox("Hold terminal login passwords for 15 minutes (gpg-agent)")
         self.keep_test_button = QPushButton("Test")
         self.keep_test_button.setToolTip("Check, step by step, that this works here")
         self.user_browsers_box = QCheckBox("Allow sign-in browsers owned by you, not root (less safe)")

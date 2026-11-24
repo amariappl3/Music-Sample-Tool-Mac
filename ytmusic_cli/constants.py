@@ -180,8 +180,8 @@ def _acoustid() -> Any:
 
 # The folder this script lives in; yt_tracker.py is looked for from here.
 _PACKAGE_DIR = Path(__file__).resolve().parent   # .../ytmusic_cli (this package)
-_HERE = _PACKAGE_DIR.parent                      # the project folder: 14.3.2.py, Subprocesses/, .venv
-_ENTRY_NAME = "14.3.2.py"                 # the program file in the project folder
+_HERE = _PACKAGE_DIR.parent                      # the project folder: 14.4.0.py, Subprocesses/, .venv
+_ENTRY_NAME = "14.4.0.py"                 # the program file in the project folder
 
 
 def _entry_script() -> Path:
@@ -279,9 +279,9 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "14.3.2"
+__version__ = "14.4.0"
 
-# PROG is how the help text spells the command, e.g. "python 14.3.2.py".
+# PROG is how the help text spells the command for the current launcher.
 # The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the
 # command you actually type there; any other value is ignored, because PROG is
 # printed in hints people copy and run.
@@ -382,7 +382,7 @@ _DEFAULT_ACOUSTID_KEY_FILE = Path(
 
 # Saved cookie files (see the "Saved cookie files" block just above
 # _is_transient()). cookies.json and the default cookie folder live in
-# ~/.config/ytmusic-cli. Only plain NAME.txt files whose names match
+# ~/.config/ytmusic-cli. Only encrypted NAME.enc profiles whose names match
 # _PROFILE_NAME_RE count as saved profiles.
 _COOKIE_DEFAULT_FOLDER = "cookies"
 _COOKIE_CONFIG_NAME = "cookies.json"

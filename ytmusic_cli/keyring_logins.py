@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import (
-    _BROWSERS, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, _TRUSTED_GPG_DIRS, PROG,
+    _BROWSERS, _COOKIE_MAX_BYTES, _MAX_PROMPT_INVALID, _PROFILE_NAME_RE, _STATE_DIR_NAME, _TRUSTED_GPG_DIRS, PROG,
     YTMusicWrapperError,
 )
 from .hardening import _clamp_text, _ensure_private_dir, _private_state_dir, _resolve_tool, _trace
@@ -86,6 +86,22 @@ _UNLOCKED_COPIES: list[Path] = []    # opened-login files this command must dele
 # can be deleted later by _sweep_dead_owners().
 _OWNER_LIST_RE = re.compile(r"^\.owner-(\d{1,10})\.list$")
 _OPENED_NAME_RE = re.compile(r"^use-[0-9a-f]{16}\.txt$")
+_COOKIE_PROFILE_MAGIC = b"YTMCOOKIE1"
+_SESSION_PASSWORD: bytearray = bytearray()
+
+
+def _clear_session_password() -> None:
+    """Overwrite the in-process password cache when the app exits or it is wrong.
+
+    Called by: atexit, _ask_new_password(), _open_cookie_profile(),
+    _unlock_keyring_login().
+    """
+    for index in range(len(_SESSION_PASSWORD)):
+        _SESSION_PASSWORD[index] = 0
+    _SESSION_PASSWORD.clear()
+
+
+atexit.register(_clear_session_password)
 
 
 def _unlocked_dir() -> Path:
@@ -355,6 +371,8 @@ def _ask_password(prompt: str) -> str:
 
     Called by: _ask_new_password(), _unlock_keyring_login().
     """
+    if _SESSION_PASSWORD:
+        return _SESSION_PASSWORD.decode("utf-8")
     if not get_ui().interactive():
         raise YTMusicWrapperError(
             "A saved login needs its password, and this is not a terminal. Run the "
@@ -366,6 +384,7 @@ def _ask_password(prompt: str) -> str:
         raise YTMusicWrapperError("No password given; nothing was changed.") from None
     if len(password) > _PASSWORD_MAX:
         raise YTMusicWrapperError("That password is too long.")
+    _SESSION_PASSWORD.extend(password.encode("utf-8"))
     return password
 
 
@@ -374,16 +393,107 @@ def _ask_new_password() -> str:
 
     Called by: _save_keyring_login().
     """
+    if _SESSION_PASSWORD:
+        return _SESSION_PASSWORD.decode("utf-8")
     for _ in range(_PASSWORD_TRIES):
         first = _ask_password(f"New password (at least {_PASSWORD_MIN} characters): ")
         if len(first) < _PASSWORD_MIN:
             get_ui().say(f"Too short: use at least {_PASSWORD_MIN} characters.")
+            _clear_session_password()
             continue
-        if _ask_password("Type it again: ") != first:
+        _clear_session_password()
+        second = _ask_password("Type it again: ")
+        if second != first:
             get_ui().say("The two passwords are different.")
+            _clear_session_password()
             continue
         return first
     raise YTMusicWrapperError("No usable password was given; nothing was saved.")
+
+
+def _cookie_profile_key_id(sealed: bytes) -> Optional[str]:
+    """Return the Keychain key id in a Mac AES-GCM profile header, if valid.
+
+    Called by: _seal_cookie_profile(), _open_cookie_profile(), cookie_files
+    and cookies_command when they validate, replace or remove a profile.
+    """
+    if len(sealed) < len(_COOKIE_PROFILE_MAGIC) + 16 + 12 + 16 or not sealed.startswith(_COOKIE_PROFILE_MAGIC):
+        return None
+    key_id = sealed[len(_COOKIE_PROFILE_MAGIC):len(_COOKIE_PROFILE_MAGIC) + 16]
+    try:
+        return key_id.decode("ascii") if re.fullmatch(rb"[0-9a-f]{16}", key_id) else None
+    except UnicodeDecodeError:
+        return None
+
+
+def _discard_cookie_profile_key(name: str, key_id: Optional[str]) -> None:
+    """Delete one wrapped profile key from Keychain after replacement/removal.
+
+    Called by: _cookies_import(), _cookies_remove() and _clear_all_logins().
+    """
+    if key_id:
+        from .macos import keychain_delete
+        keychain_delete(f"profile:{name}:{key_id}")
+
+
+def _seal_cookie_profile(data: bytes, name: str) -> bytes:
+    """Encrypt one profile with AES-GCM; store its password-wrapped key in Keychain.
+
+    Called by: _cookies_import() (cookies_command).
+    """
+    from Cryptodome.Cipher import AES
+    from .macos import keychain_store
+    password = _ask_new_password()
+    key_id = secrets.token_hex(8)
+    key = secrets.token_bytes(32)
+    nonce = secrets.token_bytes(12)
+    aad = _COOKIE_PROFILE_MAGIC + key_id.encode("ascii")
+    cipher = AES.new(key, AES.MODE_GCM, nonce=nonce, mac_len=16)
+    cipher.update(aad)
+    encrypted, tag = cipher.encrypt_and_digest(data)
+    wrapped = _gpg(["--symmetric", "--armor", "--cipher-algo", "AES256", "--s2k-mode", "3",
+                    "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--output", "-"],
+                   key, password)
+    if wrapped.returncode != 0 or not wrapped.stdout.startswith(b"-----BEGIN PGP MESSAGE-----"):
+        raise YTMusicWrapperError("gpg could not protect the profile key; nothing was saved.")
+    keychain_store(f"profile:{name}:{key_id}", wrapped.stdout)
+    return aad + nonce + tag + encrypted
+
+
+def _open_cookie_profile(sealed: bytes, name: str) -> bytes:
+    """Open a Mac AES-GCM profile using its GPG-wrapped Keychain key.
+
+    Called by: _private_cookie_copy() (cookie_files).
+    """
+    from Cryptodome.Cipher import AES
+    from .macos import keychain_lookup
+    key_id = _cookie_profile_key_id(sealed)
+    if not key_id:
+        raise YTMusicWrapperError("The saved profile is not in the encrypted format; re-import it.")
+    aad = _COOKIE_PROFILE_MAGIC + key_id.encode("ascii")
+    offset = len(aad)
+    nonce, tag, encrypted = sealed[offset:offset + 12], sealed[offset + 12:offset + 28], sealed[offset + 28:]
+    if len(encrypted) > _COOKIE_MAX_BYTES:
+        raise YTMusicWrapperError("The saved profile is larger than 1 MB.")
+    wrapped = keychain_lookup(f"profile:{name}:{key_id}")
+    if wrapped is None:
+        raise YTMusicWrapperError("The profile key is missing from macOS Keychain; the profile cannot be opened.")
+    for _ in range(_PASSWORD_TRIES):
+        password = _ask_password("Password for your saved cookies: ")
+        result = _gpg(["--max-output", "32", "--decrypt", "--output", "-"], wrapped, password)
+        if result.returncode == 0 and len(result.stdout) == 32:
+            try:
+                cipher = AES.new(result.stdout, AES.MODE_GCM, nonce=nonce, mac_len=16)
+                cipher.update(aad)
+                clear = cipher.decrypt_and_verify(encrypted, tag)
+            except (ValueError, KeyError):
+                raise YTMusicWrapperError("The saved profile failed its integrity check.") from None
+            from .cookie_files import _check_cookie_text
+            _check_cookie_text(clear, "The saved cookie profile")
+            return clear
+        _clear_session_password()
+        get_ui().say("Wrong password (or the saved profile is damaged).", error=True)
+    raise YTMusicWrapperError("Three wrong passwords; the saved profile stays locked.")
 
 
 def _gpg_tool_paths(name: str) -> tuple[str, ...]:
@@ -497,7 +607,7 @@ def _gpg_cached_decrypt(sealed: bytes, home: Optional[Path] = None) -> Optional[
     try:
         done = subprocess.run(
             [*base, "--pinentry-mode", "loopback", "--command-fd", str(read_end),
-             "--decrypt", "--output", "-"],
+             "--max-output", str(_COOKIE_MAX_BYTES), "--decrypt", "--output", "-"],
             input=sealed, capture_output=True, pass_fds=(read_end,), timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _trace("_gpg_cached_decrypt", f"gpg failed to run: {exc!r}")
@@ -733,7 +843,8 @@ def _unlock_keyring_login(name: str) -> Path:
                 return _write_unlocked(held)
     for _ in range(_PASSWORD_TRIES):
         password = _ask_password(f"Password for the saved login '{name}': ")
-        opened = _gpg(["--decrypt", "--output", "-"], sealed, password)
+        opened = _gpg(["--max-output", str(_COOKIE_MAX_BYTES), "--decrypt", "--output", "-"],
+                      sealed, password)
         if opened.returncode == 0:
             _check_cookie_text(opened.stdout, f"The saved login '{name}'")
             if salt is not None and _agent_hold_password(salt, password):
@@ -741,6 +852,7 @@ def _unlock_keyring_login(name: str) -> Path:
             _trace("_unlock_keyring_login", "a saved login was opened for this command")
             return _write_unlocked(opened.stdout)
         get_ui().say("Wrong password (or the saved login is damaged).", error=True)
+        _clear_session_password()
     raise YTMusicWrapperError("Three wrong passwords; the saved login stays locked.")
 
 

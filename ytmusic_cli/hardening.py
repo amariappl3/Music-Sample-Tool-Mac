@@ -347,6 +347,52 @@ _RESOLVED_TOOLS: dict[str, str] = {}
 _MPV_YTDL_SUPPORT_CACHE: dict[tuple[str, float], bool] = {}
 
 
+def _safe_executable(path: Path) -> bool:
+    """True when `path` and every parent to / are safe executable locations.
+
+    A tool is executed after this check, so both the file and the folders that
+    name it must be regular, owned by root or this account, and not writable
+    by another account. Symlinks are refused to avoid a time-of-check race.
+    Called by: _resolve_tool().
+    """
+    if not path.is_absolute():
+        return False
+    current = path
+    while True:
+        try:
+            st = current.lstat()
+        except OSError:
+            return False
+        if current == path:
+            if not stat.S_ISREG(st.st_mode):
+                return False
+        elif not stat.S_ISDIR(st.st_mode):
+            return False
+        if st.st_uid not in (0, os.getuid()) or st.st_mode & 0o022:
+            return False
+        if current == current.parent:
+            return True
+        current = current.parent
+
+
+def _safe_script_interpreter(first_line: bytes) -> bool:
+    """True for a direct, trusted interpreter in a tool script's shebang.
+
+    `/usr/bin/env python` is intentionally rejected: it searches PATH, which
+    would let an environment variable select code outside this check. A tool
+    script must name one absolute interpreter and no interpreter arguments.
+    Called by: _resolve_tool().
+    """
+    shebang = first_line[2:].strip()
+    if not shebang or len(shebang) > 127:
+        return False
+    try:
+        words = shebang.decode("utf-8", "strict").split()
+    except UnicodeDecodeError:
+        return False
+    return len(words) == 1 and _safe_executable(Path(words[0]))
+
+
 def _resolve_tool(name: str, allowlist: tuple[str, ...],
                   prefer: tuple[str, ...] = ()) -> str:
     """Find a program (mpv, ffmpeg, yt-dlp, fpcalc) we are willing to run.
@@ -367,30 +413,15 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
         candidates.append(found)
     for cand in candidates:
         p = Path(cand)
-        try:
-            st = p.stat()
-        except OSError:
-            continue
-        if not stat.S_ISREG(st.st_mode):
-            continue
-        if st.st_uid not in (0, os.getuid()):
-            continue
-        if st.st_mode & 0o022:
+        if not _safe_executable(p):
             continue
         try:
             with open(cand, "rb") as fh:
                 first = fh.readline(256)
         except OSError:
             continue
-        # A script names its interpreter on its first line ("#!/usr/bin/python").
-        # Skip the script if that interpreter does not exist.
-        if first.startswith(b"#!"):
-            shebang = first[2:].strip()
-            if len(shebang) > 127:
-                continue
-            interp = shebang.split(b" ", 1)[0].decode("utf-8", "replace")
-            if not Path(interp).exists():
-                continue
+        if first.startswith(b"#!") and not _safe_script_interpreter(first):
+            continue
         _RESOLVED_TOOLS[name] = str(p)
         return str(p)
     # On a Mac the usual source is Homebrew; some programs come in a package

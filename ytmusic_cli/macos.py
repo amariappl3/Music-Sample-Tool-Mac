@@ -34,6 +34,15 @@ SAFETY RULES KEPT HERE
       Keychain: a plain-text "keyring" some other library installed is
       refused (keychain_backend_ok).
 
+COOKIE PROFILE SECURITY (14.4.0)
+    Imported `cookies.txt` profiles use AES-GCM in private `.enc` files. A
+    random profile key is wrapped by the shared AES-256 GPG password and that
+    ciphertext is stored in the macOS Keychain. Browser-login ciphertext is
+    stored there too. Decrypted temporary copies are private and removed when the
+    command or player session ends. The app asks for the password once per
+    GUI session; it does not save it to disk. Older `.txt` profiles remain
+    plaintext until the user re-imports them and removes the old files.
+
 WHO IS ON THE OTHER END OF A SOCKET (14.2.2; fix 7 of the 14.2.1 audit)
     hardening._peer_credentials_ok() asks Linux (SO_PEERCRED) which account
     runs the program on the other end of the mpv and downloader sockets, and

@@ -389,6 +389,29 @@ else:
         removed = macos.keychain_delete(name)
         check("Keychain round trip with a throw-away entry (stored, read, deleted)",
               back == SEALED and removed and macos.keychain_lookup(name) is None)
+        profile_name = f"selftest-profile-{os.getpid()}"
+        sample = (b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t2000000000\tSID\t"
+                  b"mac-profile-cookie-marker\n")
+        old_new, old_ask = keyring_logins._ask_new_password, keyring_logins._ask_password
+        keyring_logins._ask_new_password = lambda: "mac-profile-test-password"
+        keyring_logins._ask_password = lambda _prompt: "mac-profile-test-password"
+        profile_blob = b""
+        try:
+            profile_blob = keyring_logins._seal_cookie_profile(sample, profile_name)
+            profile_opened = keyring_logins._open_cookie_profile(profile_blob, profile_name)
+            check("AES-GCM profile ciphertext hides cookie values and opens with its Keychain key",
+                  b"mac-profile-cookie-marker" not in profile_blob and profile_opened == sample)
+            tampered = profile_blob[:-1] + bytes([profile_blob[-1] ^ 1])
+            try:
+                keyring_logins._open_cookie_profile(tampered, profile_name)
+                tamper_rejected = False
+            except YTMusicWrapperError:
+                tamper_rejected = True
+            check("tampering with an AES-GCM profile is refused", tamper_rejected)
+        finally:
+            keyring_logins._discard_cookie_profile_key(
+                profile_name, keyring_logins._cookie_profile_key_id(profile_blob))
+            keyring_logins._ask_new_password, keyring_logins._ask_password = old_new, old_ask
     # Stage 1 of the peer check: does macOS's LOCAL_PEERCRED answer read as expected?
     # If these fail, the layout in macos.py is wrong for this Mac: do NOT go on to stage 3.
     left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)

@@ -87,12 +87,12 @@ def _cookies_status_lines() -> list[str]:
     else:
         lines.append("Saved profiles:")
         for name in names:
-            try:
-                _path, total, ours = _checked_cookie_file(
-                    str(folder / f"{name}.txt"), f"Profile '{name}'")
-                lines.append(f"  {name:<20} {total} cookies, {ours} for YouTube/Google")
-            except YTMusicWrapperError as exc:
-                lines.append(f"  {name:<20} NOT USABLE: {exc}")
+            lines.append(f"  {name:<20} AES-GCM encrypted; Keychain key")
+    legacy = sorted(p.stem for p in folder.glob("*.txt")
+                    if p.is_file() and not p.is_symlink() and _PROFILE_NAME_RE.match(p.stem))
+    if legacy:
+        lines.append("WARNING: older unencrypted profiles remain: " + ", ".join(legacy))
+        lines.append("Re-import each original cookies.txt with the same profile name, then delete the old .txt file.")
     cfg = _load_cookie_config()
     saved = _keyring_names(cfg)
     lines.append("Saved logins (keyring, encrypted): " + (", ".join(saved) if saved else
@@ -104,8 +104,9 @@ def _cookies_status_lines() -> list[str]:
         lines.append(f"Default for {context:<9}: {_describe_cookie_text(text)}")
     lines.append("Sign-in browsers owned by you (not root): " + ("allowed, with a warning (cookies user-browsers)"
           if _user_browsers_allowed() else "not allowed (root-owned browsers only)"))
-    lines.append("Saved login password: " + ("held by this tool's gpg-agent for 15 minutes (cookies keep)"
-          if _keep_saved_login_enabled() else f"asked every time (set {PROG} cookies keep on to change)"))
+    lines.append("Password handling: held in GUI memory until the window closes; terminal commands ask per run. "
+          + ("gpg-agent terminal keep is on for up to 15 minutes." if _keep_saved_login_enabled()
+             else f"gpg-agent terminal keep is off (set {PROG} cookies keep on to change)."))
     if cfg.get("ask_signin", True) is False:
         lines.append("The \"sign in now?\" question after a sign-in error is off "
                      f"({PROG} cookies login still works, and turns it back on).")
@@ -122,7 +123,7 @@ def _cookies_status_lines() -> list[str]:
 
 
 def _cookies_import(args: argparse.Namespace) -> int:
-    """Copy a checked cookies.txt file into the cookie folder as NAME.txt (0600).
+    """Encrypt a checked cookies.txt file into NAME.enc and store its wrapped key in Keychain.
 
     Your original file is left alone. Called by: _cmd_cookies().
     """
@@ -138,12 +139,23 @@ def _cookies_import(args: argparse.Namespace) -> int:
     data = _read_small_file(Path(source), _COOKIE_MAX_BYTES, require_owner=True)
     if data is None:
         raise YTMusicWrapperError("The cookie file could not be read again for the import.")
-    dest = folder / f"{name}.txt"
+    dest = folder / f"{name}.enc"
     if os.path.lexists(dest) and not args.force:
         raise YTMusicWrapperError(
             f"A profile named '{name}' already exists. Add --force to replace it."
         )
-    _atomic_write_private(dest, data)
+    from .keyring_logins import _cookie_profile_key_id, _discard_cookie_profile_key, _seal_cookie_profile
+    previous = _read_small_file(dest, _COOKIE_MAX_BYTES * 2, require_owner=True) if dest.exists() else None
+    previous_key = _cookie_profile_key_id(previous or b"")
+    sealed = _seal_cookie_profile(data, name)
+    new_key = _cookie_profile_key_id(sealed)
+    try:
+        _atomic_write_private(dest, sealed)
+    except Exception:
+        _discard_cookie_profile_key(name, new_key)
+        raise
+    if previous_key:
+        _discard_cookie_profile_key(name, previous_key)
     get_ui().say(f"Saved profile '{name}' in {folder}: {total} cookies, "
           f"{ours} for YouTube/Google.")
     get_ui().say("Your original file was not deleted. Delete it yourself once you no longer need it.")
@@ -242,7 +254,7 @@ def _cookies_remove(args: argparse.Namespace) -> int:
     if not _PROFILE_NAME_RE.match(name):
         raise YTMusicWrapperError("Profile names use 1-40 letters, digits, _ or -.")
     folder = _cookie_folder(create=False)
-    path = folder / f"{name}.txt"
+    path = folder / f"{name}.enc"
     if not os.path.lexists(path):
         raise YTMusicWrapperError(f"No saved profile named '{name}' in {folder}.")
     if not args.yes:
@@ -252,6 +264,10 @@ def _cookies_remove(args: argparse.Namespace) -> int:
         if answer not in ("y", "yes"):
             get_ui().say("Kept.")
             return 0
+    if path.suffix == ".enc":
+        from .keyring_logins import _cookie_profile_key_id, _discard_cookie_profile_key
+        data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True) or b""
+        _discard_cookie_profile_key(name, _cookie_profile_key_id(data))
     path.unlink()
     cfg = _load_cookie_config()
     defaults = _cookie_defaults(cfg)

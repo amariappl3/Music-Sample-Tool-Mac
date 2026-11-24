@@ -36,7 +36,7 @@ from .ui import get_ui
 # A "cookie source" is one of these, written the same way on the command line
 # and in cookies.json:
 #   a browser name     firefox, chrome ...       yt-dlp reads that browser
-#   a profile name     work                      a NAME.txt in the cookie folder
+#   a profile name     work                      an AES-GCM NAME.enc profile; its wrapped key is in Keychain
 #   a file path        ~/Downloads/cookies.txt   any Netscape cookies.txt file
 #   none               no login (overrides a saved default for one run)
 # Files are only read through _checked_cookie_file(). yt-dlp only ever sees
@@ -132,9 +132,13 @@ def _checked_cookie_file(path_str: str, what: str) -> tuple[str, int, int]:
     """
     # _validate_private_file adds the word "file" itself ("Cookie file ...").
     checked = _validate_private_file(path_str, what.removesuffix(" file"))
-    data = _read_small_file(Path(checked), _COOKIE_MAX_BYTES, require_owner=True)
+    path = Path(checked)
+    data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True)
     if data is None:
         raise YTMusicWrapperError(f"{what} is missing, larger than 1 MB, or unreadable.")
+    if path.suffix == ".enc":
+        from .keyring_logins import _open_cookie_profile
+        data = _open_cookie_profile(data, path.stem)
     total, ours = _check_cookie_text(data, what)
     return checked, total, ours
 
@@ -363,14 +367,14 @@ def _cookie_folder(create: bool = False) -> Path:
 def _list_profiles(folder: Path) -> list[str]:
     """Return the names of the saved profiles in `folder`, sorted.
 
-    A profile is a plain NAME.txt file (not a symlink) whose NAME matches
+    A profile is an encrypted NAME.enc file (not a symlink) whose NAME matches
     _PROFILE_NAME_RE. Called by: _cookies_status(), _cookies_choose().
     """
     if not folder.is_dir():
         return []
     names = [
         entry.stem for entry in folder.iterdir()
-        if entry.suffix == ".txt" and _PROFILE_NAME_RE.match(entry.stem)
+        if entry.suffix == ".enc" and _PROFILE_NAME_RE.match(entry.stem)
         and entry.is_file() and not entry.is_symlink()
     ]
     return sorted(names)
@@ -429,12 +433,17 @@ def _cookie_location(text: str) -> Optional[tuple[str, str]]:
             "its password, when a command or the window needs it and you can answer."
         )
     if kind == "profile":
-        path = _cookie_folder(create=False) / f"{value}.txt"
+        path = _cookie_folder(create=False) / f"{value}.enc"
         if not os.path.lexists(path):
             raise YTMusicWrapperError(
                 f"No saved profile named '{value}'. See `cookies status`."
             )
-        return ("file", _checked_cookie_file(str(path), f"Saved profile '{value}'")[0])
+        checked = _validate_private_file(str(path), f"Saved profile '{value}'")
+        sealed = _read_small_file(Path(checked), _COOKIE_MAX_BYTES * 2, require_owner=True)
+        from .keyring_logins import _cookie_profile_key_id
+        if sealed is None or not _cookie_profile_key_id(sealed):
+            raise YTMusicWrapperError(f"Saved profile '{value}' is missing or damaged; re-import it.")
+        return ("file", checked)
     return ("file", _checked_cookie_file(value, "Cookie file")[0])
 
 
@@ -555,9 +564,12 @@ def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> 
         if base is None:
             raise YTMusicWrapperError("No private folder is available for a cookie copy.")
         folder = _ensure_private_dir(base / "cookies")
-    data = _read_small_file(Path(src), _COOKIE_MAX_BYTES, require_owner=True)
+    data = _read_small_file(Path(src), _COOKIE_MAX_BYTES * 2, require_owner=True)
     if data is None:
         raise YTMusicWrapperError("The cookie file could not be read for the copy.")
+    if Path(src).suffix == ".enc":
+        from .keyring_logins import _open_cookie_profile
+        data = _open_cookie_profile(data, Path(src).stem)
     dest = folder / name
     _atomic_write_private(dest, data)
     return dest

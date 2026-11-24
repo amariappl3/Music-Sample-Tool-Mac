@@ -1,19 +1,23 @@
 """
-14.3.2 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.4.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
-HOW TO RUN
-    python 14.3.2.py <command> ...      (same commands as 12.2.1)
-    python 14.3.2.py gui                (the window; needs PySide6)
-    14.3.2.py is only the starting point; all code is in this folder,
-    ytmusic_cli/, and the window's in ytmusic_gui/. Keep them together.
+HOW TO RUN (macOS package)
+    For everyday use, start from the package folder with:
+        ./ytmusic <command> ...
+        ./ytmusic gui
+    The launcher creates a private, verified environment before starting.
+    For the first start, use: bash "Start YTMusic Tool.command".
+    Developers can run python 14.4.0.py <command> ... from app/ after
+    installing the pinned dependencies, but the safety checks refuse code
+    or libraries that another account could change. Keep this file and the
+    ytmusic_cli/ and ytmusic_gui/ folders together.
 
-MODULE MAP (14.3.2)   (the window, ytmusic_gui, has its own map in its __init__.py)
-    Each module holds whole sections of 12.2.1, with the same numbers and
-    banners, so "section 5c" still means the same code. Lower modules never
-    import higher ones (one exception, marked where it happens). cli.py
-    loads the modules of a command only when that command runs.
+MODULE MAP (14.4.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
+    Each module holds one related job. Lower modules never import higher
+    ones (one exception, marked where it happens). cli.py loads the modules
+    of a command only when that command runs.
 
     file              sections   what it holds
     constants.py      top, 1     fixed limits/names; optional-library loaders
@@ -57,9 +61,11 @@ MODULE MAP (14.3.2)   (the window, ytmusic_gui, has its own map in its __init__.
                                  play, the player and the queue, as data
     cli.py            13, 15     argparse and main()
 
-    The text below is 12.2.1's own guide and change log, kept as it was
-    except where 13.0.0 changed something. "This file" there now means
-    this package; search all of it with:  grep -rn "words" ytmusic_cli/
+    The change log below records older versions; its section numbers and
+    filenames are historical. Some old entries mention requirements.in
+    and requirements.lock; those files are not part of this package. Use
+    the package launcher and current lock files in launcher/lock/ instead.
+    Search the current modules with: rg -n "words" ytmusic_cli/
 
 HOW TO READ THIS FILE
     Everything you need to understand this program is inside this file:
@@ -108,7 +114,7 @@ HOW TO READ THIS FILE
     the calls; the table "WHERE EACH COMMAND IS HANDLED" below tells you
     which function to jump to. To find the code behind a message you saw,
     use the MESSAGE INDEX below, or search this file for a few words of
-    the message (e.g. `grep -rn "not playing audio" ytmusic_cli/`). To watch
+    the message (e.g. `rg -n "not playing audio" ytmusic_cli/`). To watch
     the decisions of a real run as they happen, set YTMUSIC_TRACE=1 (see
     FOLLOWING A RUN LIVE below).
 
@@ -370,7 +376,7 @@ WHERE A SECRET FILE MAY LIVE (--auth, AcoustID key, cookie files)
 
 FOLLOWING A RUN LIVE (YTMUSIC_TRACE=1)
     Run any command with YTMUSIC_TRACE=1 to see each decision it takes:
-        YTMUSIC_TRACE=1 python 14.3.2.py queue play
+        YTMUSIC_TRACE=1 python 14.4.0.py queue play
         [trace] main: command: queue play
         [trace] _cookie_default: saved mpv default: saved profile
         [trace] MpvSession.refresh: the kept-alive mpv answered: reusing it
@@ -679,7 +685,26 @@ password; root-owned browsers only; faster start
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+CHANGES IN 14.4.0 (over 14.3.2) — encrypted cookie profiles and shared session password
+    - SEC  Imported cookie profiles use AES-GCM. Each random profile key is
+           wrapped by the shared AES-256 GPG password and stored in macOS
+           Keychain; encrypted NAME.enc data stays in the private folder.
+           New saved browser logins use the same password; encrypted login
+           data stays in Keychain. The GUI holds the
+           password in memory only until the window closes. Terminal commands
+           ask when needed. No password is written to config files or logs.
+    - SEC  Existing plaintext NAME.txt profiles remain untouched and are
+           called out by `cookies status`. Re-import them under the same name,
+           then remove the old plaintext file. Temporary copies are private
+           and removed when their job ends.
+    - REQ  GNU Privacy Guard (GPG) is required and checked by the launcher;
+           install it with Homebrew. Keep it current with `brew upgrade gnupg`.
+
 CHANGES IN 14.3.2 (over 14.3.1) — download quality; notes on songs, albums, playlists and artists
+    - MAC  The package has not been run on a real Mac. Mac socket peer
+           verification remains warning-only; tests/test_14_macos.py is
+           not included, so this protection is unfinished and needs a
+           real-Mac test before it can refuse an unverified peer.
     - NEW  Download quality (--quality Q, for one download; --default-quality Q
            saves it for the format in use). mp3: 128k, 192k, 256k, 320k; flac
            and wav: 16bit or 24bit; every format: auto (what downloads did
@@ -1571,4 +1596,4 @@ CHANGES IN 11.6.10 (over 11.6.9) — shorter gaps between streamed songs
     - Not used: mpv's own --prefetch-playlist.
 """
 
-__version__ = "14.3.2"
+__version__ = "14.4.0"
