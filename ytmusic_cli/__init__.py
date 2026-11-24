@@ -739,6 +739,11 @@ CHANGES IN 14.4.1 (over 14.4.0) — quality and sample rate; notes: pop-out, out
            profiles give the install command when used. PATH is not changed.
            The launcher also removes __pycache__ folders that running Python
            directly left in app/.
+    - FIX  Without a terminal, the password message names what it is for (14.4.0
+           said "a saved login" also when importing a cookie profile).
+    - TST  12.1.10's test_cookies_1210.py and test_trace_1210.py (broken by
+           14.4.0's encrypted profiles) are retired; their checks run, brought
+           up to date, as tests/test_14_profiles.py and tests/test_14_trace.py.
     - CHG  14.4.0.py is now 14.4.1.py; tests/stress_14_4_0.py and
            tests/test_14_4_0.py are now tests/stress_14_4_1.py and
            tests/test_14_4_1.py.

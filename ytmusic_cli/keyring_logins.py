@@ -375,8 +375,9 @@ def _ask_password(prompt: str) -> str:
         return _SESSION_PASSWORD.decode("utf-8")
     if not get_ui().interactive():
         raise YTMusicWrapperError(
-            "A saved login needs its password, and this is not a terminal. Run the "
-            "command in a terminal, or add --cookies none."
+            "Your password is needed (for a saved login or a saved cookie profile), and "
+            "this is not a terminal. Run the command in a terminal (or use the window), "
+            "or add --cookies none to go without a login."
         )
     try:
         password = get_ui().ask_secret(prompt)

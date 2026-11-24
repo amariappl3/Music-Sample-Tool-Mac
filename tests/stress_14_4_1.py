@@ -63,9 +63,11 @@ SECTIONS (each result line starts with its letter and number)
        (tests/test_14_macos.py: simulated on Linux, live on a Mac); YouTube
        Music, yt-dlp and AcoustID answers replayed offline, damaged answers
        included (tests/test_14_youtube.py; a WARN asks you to refresh the
-       real recordings: python tools/record_fixtures.py); `gui` without a
-       desktop; the window's code checked at start; the command line never
-       loads the window
+       real recordings: python tools/record_fixtures.py); saved cookie
+       profiles, encrypted (tests/test_14_profiles.py) and YTMUSIC_TRACE
+       (tests/test_14_trace.py), both 12.1.10's checks brought up to date;
+       `gui` without a desktop; the window's code checked at start; the
+       command line never loads the window
 
 YOUR POINTS A-D
     The summary ends with a scorecard that adds the sections up under the
@@ -1490,12 +1492,13 @@ try:
                 "test_cookies_129.py": (
                     "_ytdl_options_arg() missing 1 required positional argument: 'private_dir'",
                     "written for 12.1.9, before _ytdl_options_arg() took a folder (12.2.1 crashes here "
-                    "too); test_cookies_1210.py runs the same checks with the new call"),
+                    "too); tests/test_14_profiles.py runs the same checks with the new call"),
             }
+            # test_cookies_1210.py and test_trace_1210.py were retired in 14.4.1: they expect a
+            # plain NAME.txt profile, and since 14.4.0 profiles are encrypted. Their checks run,
+            # brought up to date, as tests/test_14_profiles.py and tests/test_14_trace.py (U).
             suites = [
-                ("test_cookies_1210.py", "patched", None, 600),
                 ("test_login_question.py", "arg", None, 600),
-                ("test_trace_1210.py", "arg", "mpv", 600),
                 ("test_play_false_positive.py", "arg", "mpv", 600),
                 ("test_ytm_12_0_4.py", "arg", "mpv", 900),
             ]
@@ -1581,11 +1584,12 @@ try:
 
     # ====================================================================== U
     if section("U", "14.4.1: the shared core and the window"):
-        # U1-U5: the test files of 14.x, each line "  PASS  ..." / "  FAIL  ...".
+        # U1-U7: the test files of 14.x, each line "PASS ..." / "FAIL ..." (indented or not).
         # test_14_macos.py (14.1.3_Mac) simulates a Mac on Linux and checks macOS itself on a Mac.
         for name, limit in (("test_14_core.py", 300), ("test_14_logins.py", 300),
                             ("test_14_gui.py", 300), ("test_14_macos.py", 300),
-                            ("test_14_youtube.py", 300)):
+                            ("test_14_youtube.py", 300), ("test_14_profiles.py", 600),
+                            ("test_14_trace.py", 600)):
             path = PROJECT / "tests" / name
             if not path.is_file():
                 result("SKIP", f"{name}: not found in tests/")
