@@ -42,6 +42,10 @@ MODULE MAP (14.4.1)   (the window, ytmusic_gui, has its own map in its __init__.
     notes.py          -          your notes on songs, albums, playlists and
                                  artists (notes.json; 14.3.2)
     commands_notes.py -          the `note` command (14.3.2)
+    note_copies.py    -          archival copies of song notes beside the
+                                 music (.note.txt, comment tag; 14.4.1)
+    notes_bundle.py   -          note bundles: export/import a .zip of notes
+                                 and their tracks, read as untrusted (14.4.1)
     note_editors.py   -          opening a note in a text editor you choose
                                  (a fixed list of system programs; 14.3.3)
     tagging.py        7          AcoustID check, the tag and "already
