@@ -1,11 +1,6 @@
 """ytmusic_cli/secret_files.py: where secret files may live and how they are opened.
 
---auth files, the AcoustID key (and finding it), and the checks that a
-secret file is private to you before it is read.
-
-Sections in this file (same numbers as in 12.2.1):
-    2. ACOUSTID KEY LOOKUP
-    5b. SECRET FILES (where --auth, the AcoustID key and cookie files may live)
+Overview: Beginner Guide, chapter "ytmusic_cli/secret_files.py".
 """
 
 

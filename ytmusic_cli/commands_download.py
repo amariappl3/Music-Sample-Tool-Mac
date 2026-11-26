@@ -1,7 +1,6 @@
 """ytmusic_cli/commands_download.py: the `download` command (section 14).
 
-Starting downloads in the background downloader (or in this terminal
-with --wait), answering its parked questions, --status and --stop.
+Overview: Beginner Guide, chapter "ytmusic_cli/commands_download.py".
 """
 
 
@@ -64,14 +63,13 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
         kind "playlist"  resolve_playlist(), up to `limit` tracks
     Returns (the client to use from here on, the plan). An album or a
     playlist with nothing playable gives an empty plan.tracks; the caller
-    says so. (14.0.1: moved out of _cmd_download, so the window can use it.)
+    says so.
     Called by: _cmd_download(), services.start_download().
     """
     plan = DownloadPlan()
     tracks, artist_map, album_map = plan.tracks, plan.artist_map, plan.album_map
     track_number_map = plan.track_number_map
 
-    # Step 1a: one song, from an ID/link or from search result --index.
     if kind == "song":
         if _looks_like_id_or_url(target):
             vid = extract_id(target)
@@ -110,7 +108,6 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
             tracks.append((chosen.id, song_url(chosen.id), chosen.title))
             artist_map[chosen.id] = artist
             album_map[chosen.id] = chosen.album or ""
-    # Step 1b: an album. Missing tracks are handled by _complete_album().
     elif kind == "album":
         yt, report = _album_report(yt, target)
         report = _complete_album(yt, report, album_fill, interactive=interactive)
@@ -124,7 +121,6 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
             # net; every track in report.rows already has a number.
             track_number_map[vid] = report.track_numbers.get(vid, pos)
     else:
-        # Step 1c: a playlist, numbered in playlist order.
         resolved = yt.resolve_playlist(target, limit=limit)
         for pos, (vid, _playable, title, artist, album) in enumerate(resolved, start=1):
             tracks.append((vid, song_url(vid), title))
@@ -158,12 +154,6 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     refresh = bool(getattr(args, "refresh", False))
     from_cache = bool(getattr(args, "from_cache", False))
     kind = args.kind
-    # The format (14.3.1): --default-format saves one for later downloads;
-    # --format is for this download only; neither: the saved default (else m4a).
-    # The quality (14.3.2), the sample rate (14.4.1) and the channels (14.4.2)
-    # work the same way, per format: --default-quality / --default-sample-rate /
-    # --default-channels save one for the format in use; --quality /
-    # --sample-rate / --channels are for this download only.
     only_saving = not (target or use_last or from_cache)
     saved: dict[str, str] = {}
     new_default = getattr(args, "default_format", None)
@@ -191,7 +181,6 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         message = store_channels(args.format, new_channels)
         if not use_json:
             print(message)
-    # 14.4.2: each setting was checked alone; warn when the saved ones no longer fit together.
     clash = saved_settings_problem(args.format) if any(k != "default_format" for k in saved) else None
     if clash:
         saved["warning"] = clash
@@ -229,9 +218,8 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     tracks, album_track_total = plan.tracks, plan.track_total
     artist_map, album_map, track_number_map = plan.artist_map, plan.album_map, plan.track_number_map
 
-    cookie_source = args.cookie_source        # chosen (and opened) by _prepare_login()
+    cookie_source = args.cookie_source
     if not getattr(args, "wait", False):
-        # Step 2 (default): the background downloader does the work.
         if args.parallel > 1:
             print("Note: --parallel only applies with --wait; background downloads "
                   "use download threads 1 and 2.", file=sys.stderr)
@@ -254,7 +242,6 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         f"parallel={args.parallel}) ...",
         file=sys.stderr,
     )
-    # Step 2 (--wait): download here. Each option comes straight from the command line.
     outcomes = download_tracks(
         tracks, yt.library_root, args.format,
         artist_map=artist_map, album_map=album_map,
@@ -316,7 +303,7 @@ def _send_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *
             f"The background downloader refused the download: "
             f"{_clamp_text(str(reply.get('error')), 200)}"
         )
-    if tasks:                                  # the downloader now owns an opened login
+    if tasks:
         _hand_over_unlocked(tasks[0].cookie_source)
     return reply
 
@@ -407,7 +394,7 @@ def _ask_waiting_questions() -> None:
     Called by: _cmd_download_status().
     """
     invalid, asked = 0, 0
-    later: set[Any] = set()                    # questions you left for later this time
+    later: set[Any] = set()
     while True:
         status = _dl_request({"op": "status"}, start=False)
         if status is None:
@@ -474,7 +461,6 @@ def _send_answer(q: dict[str, Any], key: str, apply_all: bool) -> tuple[str, str
     For a "login" answer, your saved login is opened HERE (a keyring login
     asks its password now) and only the opened copy is sent; the
     downloader owns it from then on and deletes it when done.
-    (14.0.1: moved out of _ask_waiting_questions, so the window can use it.)
     Called by: _ask_waiting_questions(), services.answer_download_question().
     """
     answer: dict[str, Any] = {"op": "answer", "id": q.get("id"), "choice": key,
@@ -499,8 +485,6 @@ def _send_answer(q: dict[str, Any], key: str, apply_all: bool) -> tuple[str, str
     return "error", "That answer was not recorded: " + _clamp_text(error, 200)
 
 
-# Common yt-dlp troubles, in plain words: (text found in the error, plain name).
-# Matching ones are grouped together in `download --status`.
 _PLAIN_ERRORS: tuple[tuple[str, str], ...] = (
     ("name resolution", "no internet connection (YouTube's address could not be looked up)"),
     ("failed to resolve", "no internet connection (YouTube's address could not be looked up)"),

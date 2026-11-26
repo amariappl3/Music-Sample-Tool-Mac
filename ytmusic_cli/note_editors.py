@@ -1,27 +1,6 @@
-"""ytmusic_cli/note_editors.py: opening a note in a basic text editor of your choice (14.4.1).
+"""ytmusic_cli/note_editors.py: opening a note in a basic text editor of your choice.
 
-The window's pop-out notes editor can hand a note to an outside text editor
-(gedit, Kate, Mousepad, TextEdit ...). Which one is your choice, asked the
-first time the pop-out editor opens and changeable in File > Settings.
-
-Only programs from the fixed list below are offered, and only when they are
-installed in a root-owned system folder (the same ownership check the
-sign-in browser passes, signin._program_trust): a program in your home
-folder, or one another account could replace, is never started. It starts
-without a shell, with the code-loading variables (LD_*, GTK_MODULES ...)
-removed from its environment, and is given exactly one argument: the file.
-
-The editor works on a private copy of the note (edit_file_for), in your
-private runtime folder ($XDG_RUNTIME_DIR/ytmusic-cli/note-edits, 0700, or on
-a Mac your private temp folder). The window watches that copy and takes
-every save back as the note (read_edit_file: small files you own only,
-cleaned like any note). notes.json stays the one real record.
-
-    installed_editors()        the editors on this computer, as Editor
-    editor_by_id(id)           one of them, or None
-    open_in_editor(editor, path)
-    edit_file_for(key, text)   write the private copy; returns its path
-    read_edit_file(path)       the copy's text, or None
+Overview: Beginner Guide, chapter "ytmusic_cli/note_editors.py".
 """
 
 import os
@@ -59,7 +38,7 @@ _MAC_EDITORS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("textedit", "TextEdit", "/usr/bin/open", ("-e",)),
     ("system", "Your Mac's default text editor", "/usr/bin/open", ("-t",)),
 )
-BUILT_IN = "built-in"                 # the choice "no outside editor"
+BUILT_IN = "built-in"
 _EDIT_DIR_NAME = "note-edits"
 # A note is at most _MAX_NOTE_CHARS characters; in UTF-8 that is at most 4 bytes each.
 _MAX_EDIT_BYTES = _MAX_NOTE_CHARS * 4 + 4096

@@ -191,6 +191,44 @@ except YTMusicWrapperError as exc:
     missing = str(exc)
 check("keyring not installed: a clear message naming the fix", "pip install keyring" in missing, missing)
 
+# A Keychain that never answers (an unanswered "allow access" window): the call stops after the limit.
+install_fake_keyring("keyring.backends.macOS")
+never = __import__("threading").Event()
+sys.modules["keyring"].get_password = lambda service, user: never.wait(30)
+sys.modules["keyring"].delete_password = lambda service, user: never.wait(30)
+saved_limit = macos._KEYCHAIN_TIMEOUT
+macos._KEYCHAIN_TIMEOUT = 0.5
+results = []
+for action in (lambda: macos.keychain_lookup("youtube"), lambda: macos.keychain_delete("youtube")):
+    start = time.monotonic()
+    try:
+        action()
+        results.append(("no error", time.monotonic() - start))
+    except YTMusicWrapperError as exc:
+        results.append((str(exc), time.monotonic() - start))
+never.set()                                 # let the helper threads finish
+macos._KEYCHAIN_TIMEOUT = saved_limit
+check("a Keychain that does not answer: reading stops after the time limit with a clear error (before: hung)",
+      "did not answer" in results[0][0] and "reading" in results[0][0] and results[0][1] < 3, str(results[0]))
+check("... and so does deleting", "did not answer" in results[1][0] and results[1][1] < 3, str(results[1]))
+
+
+def refusing_set(service, user, value):
+    """A Keychain that refuses (locked)."""
+    raise KeyringError("locked")
+
+
+sys.modules["keyring"].set_password = refusing_set
+try:
+    macos.keychain_store("youtube", SEALED)
+    refusal = ""
+except YTMusicWrapperError as exc:
+    refusal = str(exc)
+check("a Keychain error inside the timed call still arrives as the clear 'did not take' message",
+      "did not take the login" in refusal and "KeyringError" in refusal, refusal)
+sys.modules["keyring"] = None              # type: ignore[assignment]   # back to "not installed"
+sys.modules.pop("keyring.errors", None)
+
 # ---------------------------------------------------------------------------
 print("4. saved logins use the Keychain on a Mac")
 install_fake_keyring("keyring.backends.macOS")
@@ -322,29 +360,88 @@ except ImportError:
 if not have_psutil:
     skip("the psutil reaper", "psutil is not installed here: pip install psutil")
 else:
-    fake_mpv = fake_program("mpv", "import time\ntime.sleep(60)")
-    sock = _home / "ytm-test" / "mpv.sock"
-    tagged = dict(os.environ, YTMUSIC_CLI_KEEPALIVE="fg-999999")     # owner long gone
-    orphan = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={sock}"], env=tagged)
+    # A tag only this test uses, so the reaper under test sees its fake players and never a
+    # real player of yours (on a Mac, mpv's folders are in your real per-user temp folder).
+    TAG = f"YTMUSIC_TEST_TAG_{os.getpid()}"
+    mpv_cleanup._MPV_TAG_ENV = TAG
+    fake_mpv = fake_program("mpv", "import os, signal, time\n"
+                                   "if 'IGNTERM' in os.environ: signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                                   "time.sleep(60)")
+    lookalike = fake_program("mpvpaper", "import time\ntime.sleep(60)")
+    parent = hardening._mpv_parent_dir()
+    parent.mkdir(parents=True, exist_ok=True)
+
+    def ours_sock() -> Path:
+        """A socket path in a new ytm-* folder where the tool makes mpv's folders."""
+        return Path(tempfile.mkdtemp(prefix="ytm-", dir=parent)) / "mpv.sock"
+
+    def tagged(value: str = "fg-999999", **extra: str) -> dict:
+        """The environment of a process carrying our (test) tag; fg-999999: its owner is long gone."""
+        return dict(os.environ, **{TAG: value}, **extra)
+
+    sock = ours_sock()
+    elsewhere = _home / "ytm-elsewhere" / "mpv.sock"            # a ytm-* name, but not in our folder
+    orphan = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={sock}"], env=tagged())
     not_mpv = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
-                                f"--input-ipc-server={sock}"], env=tagged)
-    owned = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={sock}"],
-                             env=dict(os.environ, YTMUSIC_CLI_KEEPALIVE=f"fg-{os.getpid()}"))
-    untagged = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={sock}"])
-    time.sleep(0.6)
-    seen = {p.pid: p for p in mpv_cleanup._scan_psutil() or []}
-    check("psutil finds your tagged processes, with their tag and command line",
-          orphan.pid in seen and seen[orphan.pid].tag == b"fg-999999"
-          and seen[orphan.pid].command[1] == str(fake_mpv) and untagged.pid not in seen, str(list(seen)))
-    mpv_cleanup._reap_orphan_mpv()
-    time.sleep(0.6)
-    check("a tagged mpv whose owner is gone is stopped", orphan.poll() is not None)
-    check("... a tagged process that is not mpv is spared", not_mpv.poll() is None)
-    check("... a tagged mpv whose owner is alive is spared", owned.poll() is None)
-    check("... an mpv without our tag (not ours) is never touched", untagged.poll() is None)
-    for proc in (orphan, not_mpv, owned, untagged):
-        proc.kill()
-        proc.wait()
+                                f"--input-ipc-server={sock}"], env=tagged())
+    owned = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={ours_sock()}"], env=tagged(f"fg-{os.getpid()}"))
+    untagged = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={ours_sock()}"])
+    foreign = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={elsewhere}"], env=tagged())
+    named_like = subprocess.Popen([str(lookalike), f"--input-ipc-server={ours_sock()}"], env=tagged())
+    stubborn = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={ours_sock()}"], env=tagged(IGNTERM="1"))
+    everyone = (orphan, not_mpv, owned, untagged, foreign, named_like, stubborn)
+    # macOS has no pidfd: hide Linux's, so the Mac path (start-time checks only) is what runs.
+    saved_pidfd_open = getattr(os, "pidfd_open", None)
+    if saved_pidfd_open is not None:
+        del os.pidfd_open
+    try:
+        time.sleep(0.6)
+        seen = {p.pid: p for p in mpv_cleanup._scan_psutil() or []}
+        check("psutil finds your tagged processes, with their tag, command line and start time",
+              orphan.pid in seen and seen[orphan.pid].tag == b"fg-999999" and seen[orphan.pid].start is not None
+              and seen[orphan.pid].command[1] == str(fake_mpv) and untagged.pid not in seen, str(list(seen)))
+        start = time.monotonic()
+        mpv_cleanup._reap_orphan_mpv()
+        took = time.monotonic() - start
+        time.sleep(0.6)
+        check("a tagged mpv whose owner is gone is stopped", orphan.poll() is not None)
+        check("... and its ytm-* folder is removed", not sock.parent.exists())
+        check("... a tagged process that is not mpv is spared", not_mpv.poll() is None)
+        check("... a tagged mpv whose owner is alive is spared", owned.poll() is None)
+        check("... an mpv without our tag (not ours) is never touched", untagged.poll() is None)
+        check("... a tagged mpv whose socket is not in a ytm-* folder of ours is spared (before: stopped)",
+              foreign.poll() is None)
+        check("... a program merely named like mpv ('mpvpaper') is spared (before: stopped)", named_like.poll() is None)
+        check("... an mpv that ignores SIGTERM is forced (SIGKILL) after about 2 s",
+              stubborn.poll() is not None and took < 6, f"took {took:.1f} s")
+        victim = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={ours_sock()}"], env=tagged())
+        everyone += (victim,)
+        time.sleep(0.4)
+        marker = mpv_cleanup._start_marker(victim.pid)
+        check("psutil gives a start time that identifies the process", isinstance(marker, float), repr(marker))
+        check("kill: a process whose start time changed is not signalled (a reused process number)",
+              mpv_cleanup._kill_with_escalation(victim.pid, (marker or 0.0) + 1.0) is False and victim.poll() is None)
+        sent = mpv_cleanup._kill_with_escalation(victim.pid, marker or 0.0)
+        time.sleep(0.3)
+        check("kill: the same process (start time matches) is stopped", sent and victim.poll() is not None)
+        saved_scan = mpv_cleanup._scan_psutil
+        young = subprocess.Popen([str(fake_mpv), f"--input-ipc-server={ours_sock()}"], env=tagged())
+        everyone += (young,)
+        time.sleep(0.4)
+        mpv_cleanup._scan_psutil = lambda: [mpv_cleanup._TaggedProcess(p.pid, p.tag, p.command, None, p.start)
+                                            for p in saved_scan() or []]
+        try:
+            mpv_cleanup._reap_orphan_mpv()
+        finally:
+            mpv_cleanup._scan_psutil = saved_scan
+        check("an mpv whose age cannot be read is spared (before: stopped)", young.poll() is None)
+    finally:
+        if saved_pidfd_open is not None:
+            os.pidfd_open = saved_pidfd_open
+        for proc in everyone:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
 saved_psutil = sys.modules.get("psutil")
 sys.modules["psutil"] = None                 # type: ignore[assignment]   # "not installed"
 rec = Recorder()

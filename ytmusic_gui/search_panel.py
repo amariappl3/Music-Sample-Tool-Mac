@@ -1,32 +1,6 @@
 """ytmusic_gui/search_panel.py: SearchPanel, the search box and its results.
 
-    [ words, or a link ......... ] [Everything v] [25] [Search] [Last search]
-    | SONG  | Title (bold)                                       [In library]
-    |       | Artist, Artist · Album · 3:07 · 2019
-    [Back] [Play] [Add to queue] [Download] [Open]    [Add all] [Download all]
-    More options ▸   (the command line's options for play and queue add)
-        Play:  [ ] show video (--video)   [ ] skip the track playing now
-               (--skip-current)   [ ] start paused (--pause-at-start)
-        Add:   Album gaps: [Ask v] (--album-fill)   Playlist tracks: [100] (--limit)
-
-Each result is drawn on two lines (ResultDelegate, 14.2.0): its kind, the
-title in bold, then the artists, album, length and year, in the full text
-colour. Marks on the right: "In library" (downloaded; plays from the file)
-and "Unavailable" (YouTube Music says it cannot be played). The login for
-Play is the window's one login, in the sidebar (14.2.0; --cookies).
-
-A YouTube or YouTube Music link (or ID) typed or pasted into the box is not
-searched for: what it points to is listed instead (14.3.1): a playlist's or
-album's tracks, a song, an artist's page (services.open_link). "Add all" and
-"Download all" then act on the whole playlist or album.
-
-The rows, their buttons and Back are a ResultsView (results_view.py),
-shared with the Browse page. Double-clicking a song plays it; double-clicking
-an album, playlist or artist opens it (lists what it holds; 14.3.1, it
-used to add it to the queue). When a search finds nothing, the closest matches are
-offered instead ("Did you mean"). "Last search" shows the saved results of
-the last search, from the window or a terminal (what --use-last and
---from-cache reuse); which result is used (--index) is the one you select.
+Overview: Beginner Guide, chapter "ytmusic_gui/search_panel.py".
 """
 
 from pathlib import Path
@@ -44,7 +18,6 @@ from .results_view import (  # noqa: F401 - re-exported: the names the tests and
 )
 from .workers import CANCELLED, JobRunner
 
-# What the kind box offers, and the search kind each means (None: everything).
 _KINDS = [("Everything", None), ("Songs", "songs"), ("Videos", "videos"), ("Albums", "albums"),
           ("Artists", "artists"), ("Playlists", "playlists")]
 _EMPTY_HINT = ("Search for a song, album, artist or playlist above, or paste a YouTube link.\n"
@@ -74,7 +47,6 @@ class SearchPanel(QWidget):
         self._client: Optional[services.YouTubeMusic] = None
         self._root: Optional[Path] = None
 
-        # A link can be longer than search words: the box takes either (_MAX_INPUT).
         self.words = text_box("Search YouTube Music, or paste a YouTube link", _MAX_INPUT)
         self.kind = QComboBox()
         for label, _value in _KINDS:
@@ -86,8 +58,6 @@ class SearchPanel(QWidget):
         self.search_button.setToolTip("Search YouTube Music (Enter in the box; Ctrl+F jumps to the box)")
         self.last_button = QPushButton("Last search")
         self.last_button.setToolTip("Show the saved results of the last search (--use-last / --from-cache)")
-        # The rows and their buttons (shared with the Browse page). The names
-        # below are kept so the rest of the window (and the tests) find them here.
         self.view = ResultsView(_EMPTY_HINT)
         self.heading, self.results = self.view.heading, self.view.results
         self.play_button, self.add_button = self.view.play_button, self.view.add_button
@@ -192,7 +162,7 @@ class SearchPanel(QWidget):
                                                   "(Songs, Albums ...).")
 
     def open_target(self, target: str, title: str = "", *, remember: bool = True) -> None:
-        """List what a link or ID holds: a playlist's or album's tracks, a song, an artist (14.3.1).
+        """List what a link or ID holds: a playlist's or album's tracks, a song, an artist.
 
         Called by: search() (a link in the box), Open / double-click on an
         album, playlist or artist (remember=True: Back returns to the list).
@@ -202,7 +172,7 @@ class SearchPanel(QWidget):
             return
         name = title or target
         limit = self.playlist_limit.value()
-        before = self.view.snapshot()           # for Back, taken before the heading changes
+        before = self.view.snapshot()
         self.heading.setText(f"Opening {name!r} ...")
         self.search_button.setEnabled(False)
 

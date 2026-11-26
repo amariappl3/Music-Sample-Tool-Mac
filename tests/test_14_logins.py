@@ -522,6 +522,18 @@ WORDINGS = [
               "'www.youtube.com', port=443): Max retries exceeded"),
     ("other", "ERROR: [youtube] abc: curl: (56) CONNECT tunnel failed, response 403"),
     ("other", "ERROR: unable to download video data: HTTP Error 407: Proxy Authentication Required"),
+    # 14.4.3: a connection or server error whose text has a sign-in WORD by chance is not a sign-in
+    # request. Before, each of these was reported as unrecognised and offered a login.
+    ("other", "ERROR: Unable to download webpage: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] "
+              "certificate verify failed: unable to get local issuer certificate (_ssl.c:1000)>"),
+    ("other", "ERROR: unable to download video data: HTTP Error 429: Too Many Requests. Read "
+              "https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp"),
+    ("other", "ERROR: unable to download video data: HTTP Error 503: Service Unavailable. Bot "
+              "protection is active for this connection"),
+    # ...but a sign-in PHRASE still makes a network-looking error unknown (loud, login offered).
+    ("unknown", "ERROR: unable to download video data: HTTP Error 429: Too Many Requests. Log in to "
+                "verify you are not a bot"),
+    ("unknown", "ERROR: [youtube] abc: Video unavailable. Verify you are human"),
     ("unknown", "ERROR: [youtube] abc: Something new happened on YouTube's side"),
     ("unknown", "KeyError: 'formats'"),
     ("unknown", "yt-dlp failed without saying why"),
@@ -529,6 +541,29 @@ WORDINGS = [
 ]
 wrong = [(want, text[:60]) for want, text in WORDINGS if login_errors._classify_error(text)[0] != want]
 check(f"all {len(WORDINGS)} wordings sort as login / other / unknown", not wrong, str(wrong))
+
+# Reworded sign-in messages (14.4.2): YouTube changes its wording now and then. A new wording
+# that still asks for a sign-in must never pass as a plain "unavailable" video: it is either
+# recognised (login) or reported loudly (unknown), and in both cases the login is offered.
+REWORDED = [
+    "ERROR: [youtube] abc: Video unavailable. Log in to verify your age",
+    "ERROR: [youtube] abc: Video unavailable. This video requires you to be logged in",
+    "ERROR: [youtube] abc: This video is not available to anonymous users. Log in to watch it.",
+    "ERROR: [youtube] abc: Video unavailable. Please sign in to continue",
+    "ERROR: [youtube] abc: Age-restricted video. Please log in.",
+    "ERROR: [youtube] abc: Video unavailable. Confirm you are not a robot",
+    "ERROR: [youtube] abc: Content not available. Verify you are human",
+    "ERROR: [youtube] abc: This video is unavailable without cookies",
+]
+quiet = [text[22:70] for text in REWORDED if login_errors._classify_error(text)[0] == "other"]
+check(f"all {len(REWORDED)} reworded sign-in messages are recognised or reported, never passed as 'unavailable'",
+      not quiet, str(quiet))
+rec = Recorder()
+set_ui(rec)
+login_errors._warned_unrecognised.clear()
+problem = login_errors._login_problem(REWORDED[0])
+check("... and such a message offers the login with the loud warning",
+      problem == login_errors._UNRECOGNISED and any("UNRECOGNISED ERROR" in s for s in rec.said), str(rec.said))
 
 rec = Recorder()
 set_ui(rec)
@@ -951,6 +986,54 @@ check("a crashed process's opened login is deleted, and its list", removed == 1 
 check("... but nothing outside the folder, no symlink target, no 'use once' login",
       victim.read_text() == "keep me" and (folder / "once.txt").exists())
 check("... and nothing of a process that is still running", alive.exists())
+
+print("14. a connection error that has a sign-in word is told why (14.4.3)")
+import contextlib
+import io
+from ytmusic_cli.login_errors import _classify_error as classify_error, _residual_note
+from ytmusic_cli.playback import _playback_failed_hint
+
+RESIDUAL = (
+    ("ERROR: Unable to download webpage: certificate verify failed: unable to get local issuer", "verify"),
+    ("ERROR: unable to download video data: HTTP Error 429: Too Many Requests. Read "
+     "https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp", "cookies"),
+    ("ERROR: unable to download video data: HTTP Error 503: Service Unavailable. Bot protection is active", "bot"),
+)
+for text_, word in RESIDUAL:
+    note = _residual_note(text_)
+    check(f"a connection or server error with '{word}' is 'other' and its note names the word",
+          classify_error(text_)[0] == "other" and f"'{word}'" in note and "no login was offered" in note, note)
+check("a connection error with a sign-in PHRASE: no residual note (it is unknown and loud)",
+      _residual_note("ERROR: unable to download video data: HTTP Error 429: Too Many Requests. Log in to "
+                     "verify you are not a bot") == "")
+check("a video error with a sign-in word: no residual note (unknown and loud)",
+      _residual_note("ERROR: [youtube] abc: Video unavailable. Verify you are human") == "")
+check("a plain 'other' error with no sign-in word: no note", _residual_note("ERROR: [youtube] abc: Video unavailable") == "")
+check("an empty error: no note", _residual_note("") == "")
+shown = io.StringIO()
+with contextlib.redirect_stderr(shown):
+    _playback_failed_hint("ytmusic", "", "", RESIDUAL[1][0])
+check("the playback hint prints the note and not the sign-in advice for it (429 that links cookies)",
+      "connection or server problem" in shown.getvalue() and "signed-in YouTube session" not in shown.getvalue(),
+      shown.getvalue()[:200])
+
+print("15. the sign-in advice matches whole words only (14.4.3)")
+def advice_shown(probe_text):
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        _playback_failed_hint("ytmusic", "", "", probe_text)
+    return "signed-in YouTube session" in buf.getvalue()
+
+for text_ in ("ERROR: [youtube] abc: Sign in to confirm your age",
+              "ERROR: [youtube] abc: This video is age-restricted",
+              "ERROR: [youtube] abc: Please log in to continue",
+              "ERROR: [youtube] abc: use --cookies-from-browser"):
+    check(f"advice shown: {text_[-40:]}", advice_shown(text_))
+for text_ in ("ERROR: unable to parse message from server",
+              "ERROR: no storage available",
+              "ERROR: page not found",
+              "ERROR: [youtube] abc: Video unavailable"):
+    check(f"advice NOT shown (word only inside another word): {text_[-40:]}", not advice_shown(text_))
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(FAILURES)

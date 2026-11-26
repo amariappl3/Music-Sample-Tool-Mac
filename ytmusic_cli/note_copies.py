@@ -1,28 +1,6 @@
-"""ytmusic_cli/note_copies.py: optional archival copies of your notes, kept with the music (14.4.1).
+"""ytmusic_cli/note_copies.py: optional archival copies of your notes, kept with the music.
 
-Your notes live in notes.json (notes.py). For archiving, a song's note can
-also be kept with its downloaded file, in either or both of two ways, both
-off until you turn them on (`note --copies file|tags|both|none`, or File >
-Settings in the window):
-
-    file   a text file beside the track: "<track name> [ID].note.txt",
-           with the song's title and link above the note
-    tags   the track's comment tag: the note, then the song's link. yt-dlp
-           puts that link in the comment when it downloads, so nothing is
-           lost: deleting the note puts the link back on its own
-
-Both are copies, written from notes.json and never read back: change a note
-in the tool (window or `note`), not in the copy. They are kept in step when
-a note is saved, when a song with a note is downloaded, and for every note
-at once by `note --copies ...` (which turns them on). Turning a copy off
-stops writing it; copies already written stay (they are your archive).
-Album, playlist and artist notes have no single file to sit beside; they
-are kept in notes.json and in exports (`note --export`).
-
-Safety: the folder is your library; the .note.txt is written atomically,
-0600, never through a symlink. The tag is rewritten by ffmpeg into a new
-file next to the track (no re-encoding: -c copy), which then replaces it;
-the note reaches ffmpeg as one argument of a list, never through a shell.
+Overview: Beginner Guide, chapter "ytmusic_cli/note_copies.py".
 """
 
 import contextlib
@@ -166,7 +144,7 @@ def update_copies(key: str, library_root: Path, *, store: Optional[NotesStore] =
         audio = library.lookup(video_id)
     if audio is None or not audio.is_file():
         return []
-    title = str((library.entry(video_id) or {}).get("title") or "")   # for a note saved without one
+    title = str((library.entry(video_id) or {}).get("title") or "")
     note = (store or NotesStore()).get(key)
     done = []
     if file_on:

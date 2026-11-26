@@ -1,15 +1,6 @@
 """ytmusic_cli/tagging.py: checking and fixing the tags of a downloaded track.
 
-The AcoustID fingerprint check (the "sidecar": does the audio really match
-the title YouTube gave it?), the two questions a download may ask about the
-library (keep which tags; the track is already downloaded: replace, re-tag
-or skip), and re-tagging a file in place with ffmpeg.
-
-14.0.1: moved here unchanged from download.py (its section 7), to keep
-every module under 1,300 lines.
-
-Sections in this file (same numbers as in 12.2.1):
-    7. SIDECAR (AcoustID fingerprint verification)
+Overview: Beginner Guide, chapter "ytmusic_cli/tagging.py".
 """
 
 
@@ -45,7 +36,7 @@ def _harden_acoustid() -> bool:
 
     Returns True when the library's address is HTTPS (or it has none to
     change). False, with a warning, if it is still plain HTTP after trying:
-    then no fingerprint is sent (13.0.0; 12.2.1 hid that failure).
+    then no fingerprint is sent.
     Called by: _sidecar_fingerprint_lookup().
     """
     acoustid = _acoustid()
@@ -107,11 +98,11 @@ def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[
     # Every level of the answer is checked before it is read: a changed or
     # damaged answer means "no AcoustID check" (the track stays as YouTube
     # Music named it), never a crash that would mark a good download as
-    # failed (14.2.1).
+    # failed.
     results = response.get("results")
     best = results[0] if isinstance(results, list) and results else None
     if not isinstance(best, dict):
-        if results:                       # something came back, but not in the known shape
+        if results:
             print("  [sidecar] AcoustID's answer could not be read; the tags stay as they are.",
                   file=sys.stderr)
         return None
@@ -160,8 +151,6 @@ def _sidecar_verify(file_path: Path) -> Optional[dict[str, Any]]:
 
 def _prompt_conflict_resolution(default: dict[str, Any], sidecar: dict[str, Any]) -> dict[str, Any]:
     """Ask which tags to keep when AcoustID disagrees with YouTube.
-
-    Takes _PROMPT_LOCK so parallel downloads ask one question at a time.
 
     Called by: _check_tags_with_acoustid() (mode "ask" only).
     """

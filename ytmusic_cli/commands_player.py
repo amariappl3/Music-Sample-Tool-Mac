@@ -1,14 +1,6 @@
 """ytmusic_cli/commands_player.py: commands that control the running player (section 14).
 
-`skip` and `pause`, plus two small output helpers used by other commands
-(_print_partial_matches, _print_json), and playing one track with the
-right login: play_target() (anonymous first; your saved login only after a
-sign-in error, and only for a new mpv that streams).
-
-The player itself is reached through small functions that return data
-(player_status, player_skip, player_back, player_pause, player_seek, player_quit). The
-commands print what they return; the window (ytmusic_gui) shows it. Both
-reach them through ytmusic_cli/services.py.
+Overview: Beginner Guide, chapter "ytmusic_cli/commands_player.py".
 """
 
 
@@ -156,7 +148,7 @@ def player_pause(mode: str = "toggle") -> Optional[bool]:
 
 
 def player_seek(seconds: float) -> Optional[float]:
-    """Jump to `seconds` into the current track (14.2.0). Returns where it jumped to, None if no mpv runs.
+    """Jump to `seconds` into the current track. Returns where it jumped to, None if no mpv runs.
 
     `seconds` must be a finite number, 0 or more; it is kept inside the
     track (MpvSession.seek_to). Raises YTMusicWrapperError when the track
@@ -247,7 +239,7 @@ def playable_target(yt: YouTubeMusic, chosen: SearchResult,
     return url, None
 
 
-# ---- Logins for playback: anonymous first (14.0.0) ------------------------
+# ---- Logins for playback: anonymous first ------------------------
 # mpv fixes its login when it starts (it copies it into its own private
 # folder), so a login only matters for a NEW mpv that will stream from
 # YouTube. Local files and a player that is already running never need one,
@@ -397,7 +389,7 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
 
         explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
         may_offer      with NO saved login, "sign in now?" may be asked after a
-                       sign-in error (14.0.1: no longer at the start)
+                       sign-in error
         cookies_given  --cookies was given (as in play_kept_alive: a note
                        says a running mpv keeps its own login)
         (the rest as in play_kept_alive)
@@ -468,7 +460,6 @@ def play_kept_alive(target: str, *, video: bool = False, skip_current: bool = Fa
     Called by: play_target() (`play` and the window's Play button).
     """
     was_playing_before = False
-    # For skip_current: note whether something was playing BEFORE the new track.
     if skip_current:
         before = MpvSession.reconnect()
         if before is not None:
@@ -591,8 +582,6 @@ def _cmd_pause(args: argparse.Namespace, use_json: bool) -> int:
     return 0
 
 
-# (13.0.0: moved here from section 13. Argparse plumbing, so that no module has to
-# import from a module above it.)
 def _print_json(data: Any) -> None:
     """Print data as JSON, escaping invisible characters.
 

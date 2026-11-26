@@ -1,16 +1,6 @@
 """ytmusic_gui/common.py: small helpers the panels share.
 
-plain_label()  a QLabel that never reads its text as HTML
-format_time()  seconds -> "3:07" (or "1:02:03")
-ask_yes_no()   a yes/no question in a dialog, with plain text
-ask_choice()   pick one item from a list in a dialog, optionally with a checkbox
-clean()        what was typed or pasted: control characters removed, cut to a limit
-text_box()     a one-line text box with a length limit (pasted text is limited too)
-OptionsSection a "More options" button that shows or hides a group of options
-LoginBox       pick the login for one action (like --cookies): anonymous first by default
-number_box()   a whole-number box with a range (like --limit, --index)
-HintList       a list that shows a hint while it is empty (14.2.0)
-primary()      mark a button as the main one of its row (lavender; theme.py)
+Overview: Beginner Guide, chapter "ytmusic_gui/common.py".
 """
 
 from typing import Optional
@@ -94,7 +84,7 @@ def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
     choices = QListWidget()
     choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     for option in options:
-        choices.addItem(_clamp_text(option, 300))        # list items are plain text
+        choices.addItem(_clamp_text(option, 300))
     choices.setCurrentRow(0)
     choices.itemDoubleClicked.connect(lambda _item: dialog.accept())
     layout.addWidget(choices)
@@ -107,7 +97,7 @@ def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
-    accepted = bool(dialog.exec())          # 1 for OK, 0 for Cancel or closing it
+    accepted = bool(dialog.exec())
     row, ticked = choices.currentRow(), check is not None and check.isChecked()
     dialog.deleteLater()
     if not accepted or row < 0:
@@ -218,7 +208,7 @@ class LoginBox(QComboBox):
 
 
 class HintList(QListWidget):
-    """A one-choice list that, while empty, shows a short hint in its middle (14.2.0).
+    """A one-choice list that, while empty, shows a short hint in its middle.
 
     The hint is fixed text written by this program, drawn as plain text in
     the palette's placeholder colour. set_hint() changes it (e.g. "No

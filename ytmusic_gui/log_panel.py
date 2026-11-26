@@ -1,8 +1,6 @@
 """ytmusic_gui/log_panel.py: LogPanel, the message log at the bottom of the window.
 
-Every message the shared core sends through get_ui().say() lands here, as
-do the results and errors of what you do in the window. Problems are
-marked with "!" so they stand out. The log keeps the last 500 lines.
+Overview: Beginner Guide, chapter "ytmusic_gui/log_panel.py".
 """
 
 import time
@@ -18,8 +16,8 @@ class LogPanel(QPlainTextEdit):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setReadOnly(True)                    # you can select and copy, not type
-        self.setMaximumBlockCount(_MAX_LINES)     # older lines drop off; memory stays small
+        self.setReadOnly(True)
+        self.setMaximumBlockCount(_MAX_LINES)
         self.setPlaceholderText("Messages appear here.")
 
     @Slot(str, bool)

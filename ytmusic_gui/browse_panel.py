@@ -1,22 +1,6 @@
-"""ytmusic_gui/browse_panel.py: BrowsePanel, the Browse page (14.1.0; lists since 14.3.1).
+"""ytmusic_gui/browse_panel.py: BrowsePanel, the Browse page.
 
-    Look up: [Playlist v] [ ID or link ............. ] tracks [100] [Look up]
-    Suggest: [ start of a search ..... ] [Suggest]
-    Charts:  country [US] [Charts]
-    [ ] Show the raw answer (as the terminal prints it)
-    (rows you can act on, or the lyrics / suggestions)
-
-The terminal's lookup commands, in the window: song, album, artist,
-playlist (--limit), lyrics, related (--limit), suggest, and charts
-(--country). Since 14.3.1 their answers are rows, as on the Listen page
-(a ResultsView): Play, Add to queue, Download, Open (an album, playlist or
-artist: list what it holds; Back returns), and Add all / Download all for
-a whole album or playlist. Lyrics are text. Suggestions are a list:
-double-click one to search for it on the Listen page.
-
-"Show the raw answer" gives the old view: the same text the terminal
-prints (JSON). Everything is shown as plain text only, so nothing in it can
-format itself or open a link.
+Overview: Beginner Guide, chapter "ytmusic_gui/browse_panel.py".
 """
 
 from typing import Callable, Optional
@@ -34,11 +18,9 @@ from .common import HintList, clean, number_box, plain_label, text_box
 from .results_view import ResultsView
 from .workers import CANCELLED, JobRunner
 
-# The --limit default of the lookups that take one (as on the command line).
 _LIMIT_DEFAULT = {"playlist": 100, "related": 25}
 _EMPTY_HINT = ("Look up a link or ID, or press Charts.\n"
                "Double-click a song to play it, or an album, playlist or artist to see what it holds.")
-# The three things the answer area can show (QStackedWidget pages).
 _ROWS, _TEXT, _SUGGESTIONS = 0, 1, 2
 
 
@@ -80,7 +62,7 @@ class BrowsePanel(QWidget):
         self.suggestions = HintList("No suggestions yet.")
         self.suggestions.setToolTip("Double-click a suggestion to search for it on the Listen page")
         self.area = QStackedWidget()
-        for page in (self.view, self.answer, self.suggestions):     # _ROWS, _TEXT, _SUGGESTIONS
+        for page in (self.view, self.answer, self.suggestions):
             self.area.addWidget(page)
 
         rows: list[tuple[str, list[QWidget]]] = [
@@ -142,7 +124,7 @@ class BrowsePanel(QWidget):
         if client is None:
             return
         self.area.setCurrentIndex(_ROWS)
-        before = self.view.snapshot()           # for Back, taken before the heading changes
+        before = self.view.snapshot()
         self.view.heading.setText(f"{label} ...")
 
         def rows() -> tuple[services.Listing, set[str]]:

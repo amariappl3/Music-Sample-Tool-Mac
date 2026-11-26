@@ -1,38 +1,6 @@
-"""ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads page (14.0.1).
+"""ytmusic_gui/downloads_panel.py: DownloadsPanel, the Downloads page.
 
-    [ link, ID, or song search .. ] [Song v] [Default (m4a) v] [Default (auto) v] [Make default] [Download]
-    More options ▸   (the command line's options for download)
-        result [1] (--index)   playlist tracks [100] (--limit)   album gaps [Ask v]
-        (--album-fill)   [ ] keep the video too (--video)   [ ] download again and
-        replace tracks you have (--no-skip-existing)   [ ] never ask (--yes)
-    Background downloader: running                  (re-read every few seconds)
-      Download thread 1: downloading "..."; 2 track(s) waiting
-      ...
-    Recent jobs: ...
-    Waiting for your answer: 2
-      "Title" is already in your library (...).
-    [Answer ...] [Refresh] [Stop downloader]
-
-Downloads always go to the background downloader, the same one the
-`download` command uses, so a download keeps going when the window is
-closed, and `download --status` in a terminal sees the same jobs. A track
-that needs your answer (already in your library, a sign-in error, AcoustID
-tags that differ) waits in the list at the bottom; the sidebar shows how
-many are waiting. Answer them when you like. The login used from the start
-is the window's one login, in the sidebar (14.2.0; --cookies).
-The format (14.3.1): "Default (...)" is the saved default, the same one
-`download` uses in a terminal. Picking a format uses it for the next
-download only, then the box goes back to the default; "Make default"
-saves the picked format for every later download (download --default-format).
-The quality box (14.3.2) follows the same rule, for the format in use: a
-bitrate for m4a, mp3 and opus, a bit depth for flac and wav (each format
-keeps its own default; download --quality / --default-quality).
-flac and wav are bigger files, not better sound: YouTube's audio is
-already compressed.
-
-Terminal only: --wait, --parallel and --quiet (downloading inside one
-command and waiting for it); the window always uses the background
-downloader.
+Overview: Beginner Guide, chapter "ytmusic_gui/downloads_panel.py".
 """
 
 from typing import Callable, Optional
@@ -53,7 +21,7 @@ from .common import (
 )
 from .workers import JobRunner
 
-_REFRESH_MS = 3000        # re-read the downloader's state this often
+_REFRESH_MS = 3000
 
 
 class DownloadsPanel(QWidget):
@@ -73,14 +41,14 @@ class DownloadsPanel(QWidget):
         self._work, self._poll, self._report, self._login = work, poll, report, login
         self._client: Optional[services.YouTubeMusic] = None
         self._questions: list[services.DownloadQuestion] = []
-        self._again = False                   # a refresh was asked while the poller was busy
-        self._shown: tuple = ()               # the questions the list shows now (show_status)
+        self._again = False
+        self._shown: tuple = ()
 
         self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
         self.kind = QComboBox()
         for kind in DOWNLOAD_KINDS:
             self.kind.addItem(kind.capitalize(), kind)
-        self._default_format = DEFAULT_AUDIO_FORMAT       # read from the settings in set_ready()
+        self._default_format = DEFAULT_AUDIO_FORMAT
         self.audio_format = QComboBox()
         self.audio_format.addItem(f"Default ({self._default_format})", None)
         for fmt in AUDIO_FORMATS:
@@ -90,7 +58,7 @@ class DownloadsPanel(QWidget):
                                      "download only (--format); Make default keeps it for every download "
                                      "(--default-format). flac and wav are bigger, not better: YouTube's "
                                      "audio is already compressed.")
-        self._default_quality: dict[str, str] = {}         # format -> saved quality (set_ready())
+        self._default_quality: dict[str, str] = {}
         self.audio_quality = QComboBox()
         self.audio_quality.setToolTip("The quality to save, for the format in use: a bitrate (m4a, mp3, opus) "
                                       "or a bit depth (flac, wav). auto: YouTube's own stream or the encoder's "
@@ -98,14 +66,14 @@ class DownloadsPanel(QWidget):
                                       "keeps it for this format (--default-quality). Lower: smaller files, a "
                                       "little less detail; higher than YouTube's own audio (about 128-160 "
                                       "kbps) only makes the file bigger.")
-        self._default_rate: dict[str, str] = {}            # format -> saved sample rate (set_ready())
+        self._default_rate: dict[str, str] = {}
         self.sample_rate = QComboBox()
         self.sample_rate.setToolTip("The sample rate: auto keeps YouTube's (48 kHz, sometimes 44.1); 44.1k "
                                     "suits older players and CDs; 32k, 22.05k and 16k make smaller files on "
                                     "purpose (22.05k: fine for speech; 16k: phone quality). Picked here: the "
                                     "next download only (--sample-rate); Make default keeps it for this "
                                     "format. Opus is always 48 kHz.")
-        self._default_channels: dict[str, str] = {}        # format -> saved channels (set_ready())
+        self._default_channels: dict[str, str] = {}
         self.channels = QComboBox()
         self.channels.setToolTip("The channels (14.4.2): auto keeps YouTube's (almost always stereo); mono "
                                  "mixes both sides into one for smaller files. Picked here: the next "
@@ -194,7 +162,7 @@ class DownloadsPanel(QWidget):
             self.refresh()
             self._work.submit(self._read_defaults, lambda value: self._show_defaults(*value),
                               lambda message, bug: self._report(message, True), "Read the download format")
-        self._fill_qualities()            # also turns the quality box off for a format without qualities
+        self._fill_qualities()
 
     # ---- the format ----------------------------------------------------------
 
@@ -236,7 +204,7 @@ class DownloadsPanel(QWidget):
             for value in choices:
                 box.addItem(value, value)
             found = box.findData(keep) if keep else -1
-            box.setCurrentIndex(found if found > 0 else 0)     # a value the format lacks: the default
+            box.setCurrentIndex(found if found > 0 else 0)
             box.blockSignals(False)
             box.setEnabled(self._client is not None and len(choices) > 1)
         self._update_buttons()
@@ -280,7 +248,7 @@ class DownloadsPanel(QWidget):
             if channels is not None:
                 said.append(services.set_download_channels_default(target_format, channels))
             clash = services.download_defaults_problem(target_format)
-            if clash:                         # saved, but they do not fit together yet (14.4.2)
+            if clash:
                 said.append(f"Note: the saved {target_format} settings do not fit together yet: {clash}")
             return said, self._read_defaults()
 
@@ -336,12 +304,12 @@ class DownloadsPanel(QWidget):
     def show_status(self, status: services.DownloadStatus) -> None:
         """Show `status`: the summary, the recent jobs, the waiting questions (selection kept)."""
         text = "\n".join(status.summary + ([""] + status.recent if status.recent else []))
-        if self.state.toPlainText() != text:            # do not reset the scroll position for nothing
+        if self.state.toPlainText() != text:
             self.state.setPlainText(text)
         self._questions = status.questions
         count = len(status.questions)
         shown = tuple((question.id, question.text) for question in status.questions)
-        if shown != self._shown:                       # re-drawn only when the questions changed (14.2.1)
+        if shown != self._shown:                       # re-drawn only when the questions changed
             self._shown = shown
             self._show_questions(status.questions)
         self.waiting_heading.setText(f"Waiting for your answer: {count or 'none'}")
@@ -384,13 +352,12 @@ class DownloadsPanel(QWidget):
         client = self._client
         if client is None:
             return
-        # A picked format is for this download only; the box goes back to the default.
-        audio_format = self.chosen_format()          # None: the saved default (read when it starts)
-        audio_quality = self.chosen_quality()        # None: that format's saved default
-        sample_rate = self.chosen_rate()             # None: that format's saved default
-        channels = self.chosen_channels()            # None: that format's saved default
+        audio_format = self.chosen_format()
+        audio_quality = self.chosen_quality()
+        sample_rate = self.chosen_rate()
+        channels = self.chosen_channels()
         if (audio_quality is not None or sample_rate is not None or channels is not None) and audio_format is None:
-            audio_format = self._default_format      # picked for the format shown
+            audio_format = self._default_format
         self.audio_format.setCurrentIndex(0)         # picked for this download only
         self.audio_quality.setCurrentIndex(0)
         self.sample_rate.setCurrentIndex(0)

@@ -1,6 +1,6 @@
 """ytmusic_gui/app.py: main(), which starts Qt, installs the window's user interface and shows the window.
 
-Only launch.run() calls this, after PySide6 was checked.
+Overview: Beginner Guide, chapter "ytmusic_gui/app.py".
 """
 
 import sys
@@ -53,7 +53,7 @@ def main(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
     qInstallMessageHandler(_qt_message)
     app = QApplication.instance() or QApplication([sys.argv[0] if sys.argv else "ytmusic"])
     app.setApplicationName("YouTube Music CLI")
-    if isinstance(app, QApplication):        # always, unless something made a non-window Qt app
+    if isinstance(app, QApplication):
         theme.install(app)
     ui = QtUI()
     services.set_ui(ui)
@@ -64,4 +64,4 @@ def main(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
         return int(app.exec())
     finally:
         ui.shutdown()
-        services.set_ui(services.TerminalUI())     # anything after the window ends prints again
+        services.set_ui(services.TerminalUI())

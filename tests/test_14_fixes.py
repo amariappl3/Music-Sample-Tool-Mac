@@ -1,0 +1,552 @@
+"""tests/test_14_fixes.py: the review fixes of 14.4.2 (silent errors, stray mpv cleanup, untrusted input). No network.
+
+Each check names what it guards against; "(before: ...)" is what the code did
+before the fix, so a FAIL there means that problem is back. Covers:
+  1. mpv's yt-dlp launcher: a failed options save is traced (never on
+     stdout, which mpv reads), leaves no .tmp file, and an answer whose
+     a field mpv reads holds a control character (CVE-2026-123095 on an old
+     mpv) or is not readable JSON, is refused;
+  2. the mpv version check says so when the version cannot be read;
+  3. the symlink guard refuses a path it cannot check;
+  4. stray mpv cleanup stops only our own players: the exact name mpv, a
+     ytm-* folder of ours, the same process (start time / pidfd), and
+     never one whose age is unknown;
+  5. note bundles: hostile paths never land outside the library;
+  6. the fixture recorder refuses answers with login or cookie data;
+  7. the change log lives in CHANGELOG.md;
+  8. deleting saved logins: a keyring that does not delete is said, the
+     login stays listed, and signing out of everything still removes the
+     rest (opened logins are decrypted cookies) before naming what is left.
+
+SAFE ON YOUR OWN MACHINE: it runs in a throw-away HOME and runtime folder,
+and its fake mpv players carry a test-only tag, so the cleanup under test
+can never see (let alone stop) a real player of yours.
+
+Run: python tests/test_14_fixes.py   (as your normal account; prints PASS/FAIL lines; exit 1 on a failure)
+"""
+import importlib
+import importlib.util
+import io
+import json
+import os
+import secrets
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from contextlib import redirect_stderr
+from pathlib import Path
+
+if os.getuid() == 0:
+    print("SKIP: run this as your normal account, not root (root ignores file permissions)")
+    sys.exit(0)
+
+PROJECT = Path(__file__).resolve().parent.parent
+ROOT = Path(tempfile.mkdtemp(prefix="t14-fixes-"))
+(ROOT / "home").mkdir()
+RUN = ROOT / "run"
+RUN.mkdir(mode=0o700)
+for key in [k for k in os.environ if k.startswith(("YTMUSIC_", "MPV_", "XDG_"))]:
+    del os.environ[key]
+os.environ.update(HOME=str(ROOT / "home"), XDG_RUNTIME_DIR=str(RUN), TMPDIR=str(RUN),
+                  YTMUSIC_NO_PREFETCH="1")             # TMPDIR: where a Mac keeps opened logins
+sys.path.insert(0, str(PROJECT))
+fails: list[str] = []
+
+
+def check(name, cond, detail=""):
+    """Print PASS or FAIL for one named check."""
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not detail else f"  [{detail}]"), flush=True)
+    if not cond:
+        fails.append(name)
+
+
+constants = importlib.import_module("ytmusic_cli.constants")
+hardening = importlib.import_module("ytmusic_cli.hardening")
+download = importlib.import_module("ytmusic_cli.download")
+cleanup = importlib.import_module("ytmusic_cli.mpv_cleanup")
+bundles = importlib.import_module("ytmusic_cli.notes_bundle")
+notes = importlib.import_module("ytmusic_cli.notes")
+Err = constants.YTMusicWrapperError
+
+# ============================================================== 1. the launcher
+print("1. mpv's yt-dlp launcher")
+here = ROOT / "launcher-dir"
+here.mkdir()
+SOURCE = (constants._YTDLP_LAUNCHER_FOR_MPV.replace("__DIR__", repr(str(here))).replace("__WAIT__", repr(0.0))
+          .replace("__BOOT__", repr(constants._YTDLP_BOOTSTRAP)).replace("__EXTRA__", repr([])))
+script = here / "launcher.py"
+script.write_text(SOURCE)
+defs: dict = {}
+exec(compile(SOURCE.split("argv = sys.argv[1:]")[0], "launcher-definitions", "exec"), defs)
+OPTS = ["-J", "--no-warnings"]
+
+
+def launcher_run(answer: str, *, trace: bool, read_only: bool = False):
+    """Run the launcher for a link whose answer is already cached (no network). Returns the process."""
+    url = f"https://music.youtube.com/watch?v={secrets.token_hex(5)}x"
+    Path(defs["cache_file"](OPTS, url)).write_text(json.dumps({"created": time.time(), "ready_at": 0,
+                                                               "text": answer}))
+    if read_only:
+        here.chmod(0o500)
+    try:
+        env = dict(os.environ, YTMUSIC_TRACE="1" if trace else "0")
+        return subprocess.run([sys.executable, str(script), *OPTS, "--", url], capture_output=True,
+                              env=env, timeout=60)
+    finally:
+        here.chmod(0o700)
+
+
+# 14.4.3: checks of refused answers. Each launcher gets its own folder, and its yt-dlp call is replaced
+# by a fixed answer, so no network is used. A refused answer kept in the cache is deleted, and a fresh
+# answer is asked for again, so a refusal check cannot use the real yt-dlp.
+def fake_launcher(name: str, answer: str):
+    """A launcher whose yt-dlp call prints `answer`. Returns (script, cache_file function)."""
+    folder = ROOT / name
+    folder.mkdir()
+    (folder / "answer.txt").write_text(answer, encoding="utf-8")   # a file: no limit on the answer's size
+    boot = "import sys; sys.stdout.write(open(%r, encoding='utf-8').read())" % str(folder / "answer.txt")
+    source = (constants._YTDLP_LAUNCHER_FOR_MPV.replace("__DIR__", repr(str(folder))).replace("__WAIT__", repr(0.0))
+              .replace("__BOOT__", repr(boot)).replace("__EXTRA__", repr([])))
+    script_path = folder / "launcher.py"
+    script_path.write_text(source)
+    (folder / "ytdl-args.json").write_text(json.dumps(OPTS))
+    names: dict = {}
+    exec(compile(source.split("argv = sys.argv[1:]")[0], "launcher-definitions", "exec"), names)
+    return script_path, names["cache_file"]
+
+
+def fresh_run(answer: str) -> subprocess.CompletedProcess:
+    """Run a launcher whose yt-dlp answer is `answer` (a fresh answer, nothing kept)."""
+    script_path, _ = fake_launcher("answer-" + secrets.token_hex(4), answer)
+    url = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "f"
+    return subprocess.run([sys.executable, str(script_path), *OPTS, "--", url], capture_output=True, timeout=60)
+
+
+CLEAN = json.dumps({"id": "x", "url": "https://rr1.googlevideo.com/a", "webpage_url": "https://www.youtube.com/watch?v=x"})
+quiet = launcher_run(CLEAN, trace=False, read_only=True)
+loud = launcher_run(CLEAN, trace=True, read_only=True)
+check("launcher: stdout is exactly the answer, so mpv's JSON is untouched",
+      quiet.stdout == CLEAN.encode() and loud.stdout == CLEAN.encode(), (quiet.stdout[:80], loud.stdout[:80]))
+check("launcher: a failed options save does not stop playback (exit 0)",
+      quiet.returncode == loud.returncode == 0, (quiet.returncode, loud.returncode))
+check("launcher: without YTMUSIC_TRACE nothing is printed to stderr", quiet.stderr == b"", quiet.stderr[:200])
+check("launcher: with YTMUSIC_TRACE=1 the failed save is traced by error type, no path (before: silent)",
+      b"[trace] ytdl-launcher: could not save the options" in loud.stderr and b"PermissionError" in loud.stderr
+      and str(here).encode() not in loud.stderr, loud.stderr[:300])
+(here / "is-a-dir").mkdir()
+try:
+    defs["save"](str(here / "is-a-dir"), ["x"])
+    raised = False
+except OSError:
+    raised = True
+check("launcher save(): a failed rename still raises", raised)
+check("launcher save(): no .tmp file is left behind (before: left)", not list(here.glob("is-a-dir.tmp*")),
+      [p.name for p in here.iterdir()])
+NL, CR, TAB = chr(10), chr(13), chr(9)
+# 14.4.3: every string mpv could read is checked, lists included, and an unreadable answer is refused.
+for label, answer in (
+        ("a line break in an entry's url", {"_type": "playlist", "entries": [{"url": "https://a" + NL + "file:///etc/passwd"}]}),
+        ("a carriage return in webpage_url", {"id": "x", "webpage_url": "https://www.youtube.com/x" + CR + "av://lavfi"}),
+        ("a line break deep in a nested format list", {"formats": [{"fragments": [{"url": "https://a" + NL + "b"}]}]}),
+        ("a line break in a list of strings (before: passed)", {"entries": ["https://a" + NL + "file:///etc/passwd"]}),
+        ("a line break in an id (before: passed)", {"id": "x" + NL + "av://lavfi", "url": "https://rr1.googlevideo.com/a"}),
+        ("a line break in the title (mpv writes titles into playlists)", {"title": "a" + NL + "b", "url": "https://a"}),
+        ("a tab in a url (mpv refuses every control character)", {"webpage_url": "https://www.youtube.com/x" + TAB + "y"})):
+    proc = fresh_run(json.dumps(answer))
+    check(f"launcher refuses an answer with {label} (CVE-2026-123095)",
+          proc.returncode == 1 and proc.stdout == b"" and b"control character" in proc.stderr
+          and b"CVE-2026-123095" in proc.stderr,
+          (proc.returncode, proc.stdout[:60], proc.stderr[:160]))
+TEXT_FIELD = json.dumps({"id": "x", "url": "https://rr1.googlevideo.com/a", "description": "two" + NL + "lines",
+                         "tags": ["a" + NL + "b"], "comments": [{"text": "x" + NL + "y"}]})
+proc = launcher_run(TEXT_FIELD, trace=False)
+check("launcher passes line breaks in free text (description, tags, comments) unchanged",
+      proc.returncode == 0 and proc.stdout == TEXT_FIELD.encode(), (proc.returncode, proc.stderr[:120]))
+proc = fresh_run("not json at all")
+check("launcher refuses an answer that is not JSON (before: passed; fail closed)",
+      proc.returncode == 1 and proc.stdout == b"" and b"not valid JSON" in proc.stderr,
+      (proc.returncode, proc.stdout[:60], proc.stderr[:120]))
+deep = {"a": 0}
+for _ in range(60):
+    deep = {"a": deep}
+proc = fresh_run(json.dumps(deep))
+check("launcher refuses an answer nested deeper than 50 levels (before: passed)",
+      proc.returncode == 1 and b"nests deeper than 50 levels" in proc.stderr, (proc.returncode, proc.stderr[:120]))
+proc = fresh_run("[" * 100000 + "]" * 100000)
+check("launcher refuses an answer too deep for the JSON reader (before: passed; fail closed)",
+      proc.returncode == 1 and b"nests too deeply" in proc.stderr, (proc.returncode, proc.stderr[:120]))
+
+# 14.4.3: a refused answer is never kept or played (see fake_launcher above).
+BAD_ANSWER = json.dumps({"entries": ["https://a" + NL + "file:///etc/passwd"]})
+bad_script, bad_cache = fake_launcher("refused-bad", BAD_ANSWER)
+clean_script, clean_cache = fake_launcher("refused-clean", CLEAN)
+url_refused = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "r"
+kept_path = Path(bad_cache(OPTS, url_refused))
+kept_path.write_text(json.dumps({"created": time.time(), "ready_at": 0, "text": BAD_ANSWER}))
+proc = subprocess.run([sys.executable, str(bad_script), *OPTS, "--", url_refused], capture_output=True, timeout=60)
+check("a kept answer that is refused is deleted and not played (before: kept for up to 2 hours)",
+      proc.returncode == 1 and proc.stdout == b"" and not kept_path.exists(),
+      (proc.returncode, proc.stdout[:60], kept_path.exists()))
+
+url_clean = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "c"
+kept_clean = Path(clean_cache(OPTS, url_clean))
+kept_clean.write_text(json.dumps({"created": time.time(), "ready_at": 0, "text": BAD_ANSWER}))
+proc = subprocess.run([sys.executable, str(clean_script), *OPTS, "--", url_clean], capture_output=True, timeout=60)
+check("a refused kept answer is replaced by a fresh clean one, and the refused copy is gone",
+      proc.returncode == 0 and proc.stdout == CLEAN.encode() and not kept_clean.exists(),
+      (proc.returncode, proc.stdout[:60], kept_clean.exists()))
+
+url_look = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "p"
+look_path = Path(bad_cache(OPTS, url_look))
+proc = subprocess.run([sys.executable, str(bad_script), "--ytm-prefetch", url_look], capture_output=True, timeout=60)
+check("look-ahead: a refused answer is not saved (before: saved and later played)",
+      proc.returncode == 1 and not look_path.exists(), (proc.returncode, proc.stderr[:120]))
+look_clean = Path(clean_cache(OPTS, url_look))
+proc = subprocess.run([sys.executable, str(clean_script), "--ytm-prefetch", url_look], capture_output=True, timeout=60)
+check("look-ahead: a clean answer is still saved, so the look-ahead keeps working",
+      proc.returncode == 0 and look_clean.exists(), (proc.returncode, proc.stderr[:120]))
+
+# 14.4.3: an answer that is not JSON is refused and nothing is kept, on either path.
+NOT_JSON = "not json at all"
+nj_script, nj_cache = fake_launcher("refused-not-json", NOT_JSON)
+url_nj = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "n"
+nj_path = Path(nj_cache(OPTS, url_nj))
+proc = subprocess.run([sys.executable, str(nj_script), "--ytm-prefetch", url_nj], capture_output=True, timeout=60)
+check("look-ahead: an answer that is not JSON is refused and nothing is kept (before: saved)",
+      proc.returncode == 1 and not nj_path.exists(), (proc.returncode, proc.stderr[:120], nj_path.exists()))
+proc = subprocess.run([sys.executable, str(nj_script), *OPTS, "--", url_nj], capture_output=True, timeout=60)
+check("playback: an answer that is not JSON is refused, nothing is printed, nothing is kept",
+      proc.returncode == 1 and proc.stdout == b"" and not nj_path.exists(), (proc.returncode, proc.stdout[:60]))
+nj_path.write_text(json.dumps({"created": time.time(), "ready_at": 0, "text": NOT_JSON}))
+proc = subprocess.run([sys.executable, str(nj_script), *OPTS, "--", url_nj], capture_output=True, timeout=60)
+check("a kept answer that is not JSON is deleted, and the fresh answer is refused too",
+      proc.returncode == 1 and not nj_path.exists(), (proc.returncode, nj_path.exists()))
+
+# ============================================================== 2. mpv version check
+print("2. the mpv version check")
+fake = ROOT / "fake-mpv"
+
+
+def version_output(first_line: str, resolve_ok: bool = True) -> str:
+    """What _check_mpv_version() prints for an mpv whose --version starts with `first_line`."""
+    fake.write_text(f"#!/bin/sh\necho '{first_line}'\n")
+    fake.chmod(0o755)
+    download._check_mpv_version.cache_clear()
+    saved = download._resolve_tool
+
+    def resolve(name, trusted):
+        """Stand-in for _resolve_tool: the fake mpv, or the error a missing mpv gives."""
+        if not resolve_ok:
+            raise Err("mpv not found")
+        return str(fake)
+    download._resolve_tool = resolve
+    buf = io.StringIO()
+    try:
+        with redirect_stderr(buf):
+            download._check_mpv_version()
+    finally:
+        download._resolve_tool = saved
+    return buf.getvalue()
+
+
+check("version: 0.41.0 gets the CVE warning", "mpv 0.41.0 is vulnerable" in version_output("mpv v0.41.0 Copyright"))
+check("version: '0.37.0' (no v) gets the CVE warning", "mpv 0.37.0 is vulnerable" in version_output("mpv 0.37.0 Copyright"))
+check("version: 0.42.0 prints nothing", version_output("mpv v0.42.0 Copyright") == "")
+said = version_output("something else entirely")
+check("version: an unreadable version is said (before: silent)", "could not read mpv's version" in said, said)
+check("version: a missing mpv prints nothing here (starting it reports that)", version_output("", resolve_ok=False) == "")
+
+# ============================================================== 3. symlink guard
+print("3. the symlink guard")
+area = ROOT / "guard"
+area.mkdir()
+(area / "plain").write_text("x")
+(area / "link").symlink_to(area / "plain")
+
+
+def guard(path: Path) -> str:
+    """'ok', or the refusal message of _ensure_not_symlink."""
+    try:
+        hardening._ensure_not_symlink(path, "test file")
+        return "ok"
+    except Err as exc:
+        return str(exc)
+
+
+check("guard: a file that does not exist yet is fine", guard(area / "new") == "ok")
+check("guard: a missing folder on the way is fine", guard(area / "nope" / "new") == "ok")
+check("guard: a plain file is fine", guard(area / "plain") == "ok")
+check("guard: a symlink is refused", "symlinked" in guard(area / "link"))
+locked = area / "locked"
+locked.mkdir()
+locked.chmod(0o000)
+try:
+    res = guard(locked / "file")
+finally:
+    locked.chmod(0o700)
+check("guard: a path that cannot be checked is refused (before: allowed)",
+      "could not be checked" in res and "PermissionError" in res, res)
+
+# ============================================================== 4. stray mpv cleanup
+print("4. stray mpv cleanup")
+if not sys.platform.startswith("linux"):
+    print("SKIP stray mpv cleanup: on a Mac it is checked by tests/test_14_macos.py, section 8")
+else:
+    # A tag only this test uses: the cleanup under test sees our fake players and nothing of yours.
+    cleanup._MPV_TAG_ENV = f"YTMUSIC_TEST_TAG_{secrets.token_hex(4)}"
+    cleanup._ORPHAN_MIN_AGE = 0                          # the 15-second grace would only slow the test
+    parent = hardening._mpv_parent_dir()
+    parent.mkdir(parents=True, exist_ok=True)
+    SLEEPER = ("import os, signal, time\n"
+               "if 'IGNTERM' in os.environ: signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+               "time.sleep(300)")
+    started: list[subprocess.Popen] = []
+
+
+    def fake_player(name: str = "mpv", tagged: bool = True, folder: Path | None = None, ignore_term: bool = False):
+        """A process that looks like an mpv of ours: argv[0] is `name`, with --input-ipc-server in `folder`."""
+        folder = folder or Path(tempfile.mkdtemp(prefix="ytm-", dir=parent))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("YTMUSIC_TEST_TAG_")}
+        if tagged:
+            env[cleanup._MPV_TAG_ENV] = "1"
+        if ignore_term:
+            env["IGNTERM"] = "1"
+        proc = subprocess.Popen(["bash", "-c", 'exec -a "$0" "$1" -c "$2" "$3"', name, sys.executable, SLEEPER,
+                                 f"--input-ipc-server={folder / 'mpv.sock'}"], env=env, start_new_session=True)
+        started.append(proc)
+        time.sleep(0.4)
+        return proc, folder
+
+
+    def alive(proc: subprocess.Popen) -> bool:
+        """True while the process runs."""
+        return proc.poll() is None
+
+
+    try:
+        elsewhere = ROOT / "home" / "not-a-ytm-folder"
+        elsewhere.mkdir()
+        link_folder = parent / "ytm-linked"
+        link_folder.symlink_to(elsewhere)
+        ours = fake_player()
+        foreign = fake_player(folder=elsewhere)
+        lookalike = fake_player(name="mpvpaper")
+        untagged = fake_player(tagged=False)
+        stubborn = fake_player(ignore_term=True)
+        linked = fake_player(folder=link_folder)
+        start = time.monotonic()
+        cleanup._reap_orphan_mpv()
+        took = time.monotonic() - start
+        time.sleep(0.3)
+        check("cleanup: our stray mpv is stopped", not alive(ours[0]))
+        check("cleanup: its ytm-* folder is removed", not ours[1].exists())
+        check("cleanup: a tagged mpv whose socket is not in a ytm-* folder of ours is left alone (before: stopped)",
+              alive(foreign[0]))
+        check("cleanup: a program merely named like mpv ('mpvpaper') is left alone (before: stopped)", alive(lookalike[0]))
+        check("cleanup: an untagged mpv is left alone", alive(untagged[0]))
+        check("cleanup: a ytm-* folder that is a symlink does not count as ours", alive(linked[0]))
+        check("cleanup: an mpv that ignores SIGTERM is forced (SIGKILL) after about 2 s",
+              not alive(stubborn[0]) and took < 6, f"took {took:.1f} s")
+        victim, _ = fake_player(folder=elsewhere)
+        ticks = cleanup._proc_start_ticks(victim.pid)
+        check("kill: a process whose start time changed is not signalled (a reused process number)",
+              cleanup._kill_with_escalation(victim.pid, (ticks or 0) + 1) is False and alive(victim))
+        sent = cleanup._kill_with_escalation(victim.pid, ticks)
+        time.sleep(0.2)
+        check("kill: the same process (start time matches) is stopped", sent and not alive(victim))
+        if hasattr(os, "pidfd_open"):
+            saved_open = os.pidfd_open
+            del os.pidfd_open
+            try:
+                victim, _ = fake_player(folder=elsewhere, ignore_term=True)
+                sent = cleanup._kill_with_escalation(victim.pid, cleanup._proc_start_ticks(victim.pid))
+                time.sleep(0.2)
+                check("kill without pidfd (an older kernel): still stopped, by start-time checks", sent and not alive(victim))
+            finally:
+                os.pidfd_open = saved_open
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        check("kill: a process that has ended is not signalled", cleanup._kill_with_escalation(gone.pid, 1) is False)
+        saved_age = cleanup._proc_age_seconds
+        cleanup._proc_age_seconds = lambda pid, start=None: None
+        try:
+            unknown_age = fake_player()
+            cleanup._reap_orphan_mpv()
+        finally:
+            cleanup._proc_age_seconds = saved_age
+        check("cleanup: an mpv whose age cannot be read is left alone (before: stopped)", alive(unknown_age[0]))
+    finally:
+        for proc in started:
+            if alive(proc):
+                proc.kill()
+                proc.wait()
+
+# ============================================================== 5. note bundles
+print("5. note bundles read as untrusted")
+lib = ROOT / "library"
+lib.mkdir()
+outside = ROOT / "outside"
+outside.mkdir()
+(lib / "planted").symlink_to(outside)                # a library folder that really points elsewhere
+store = notes.NotesStore(ROOT / "notes-store")
+
+
+def bundle_with(rel: str, n: int, link: bool = False) -> Path:
+    """A bundle whose manifest names one track at `rel`."""
+    zpath = ROOT / f"bundle{n}.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("manifest.json", json.dumps({"format": "ytmusic-notes-bundle", "version": 1, "notes": {},
+                                                "audio": {f"song:abcdefghij{chr(65 + n)}": {"path": rel}}}))
+        info = zipfile.ZipInfo(f"audio/{rel}")
+        if link:
+            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        z.writestr(info, b"\x00" * 64)
+    return zpath
+
+
+HOSTILE = ["../escape.mp3", "/tmp/absolute.mp3", "a\\..\\b.mp3", "sub/../../x.mp3", "planted/inside.mp3",
+           "ok/evil.sh", "bad\x1bname.mp3"]
+reports = [(rel, bundles.import_bundle(bundle_with(rel, n), lib, store=store)) for n, rel in enumerate(HOSTILE)]
+reports.append(("a symlink member", bundles.import_bundle(bundle_with("linkme.mp3", 20, link=True), lib, store=store)))
+check(f"bundles: none of {len(reports)} hostile tracks is imported", all(r.tracks == 0 for _, r in reports),
+      [rel for rel, r in reports if r.tracks])
+check("bundles: each one is listed as skipped", all(r.skipped for _, r in reports),
+      [rel for rel, r in reports if not r.skipped])
+check("bundles: nothing is written outside the library", not list(outside.iterdir())
+      and not list(ROOT.glob("escape.mp3")) and not Path("/tmp/absolute.mp3").exists())
+report = bundles.import_bundle(bundle_with("Artist/Album/01 song.mp3", 21), lib, store=store)
+check("bundles: a normal track still imports", report.tracks == 1 and (lib / "Artist/Album/01 song.mp3").is_file(),
+      report.skipped)
+
+# ============================================================== 6. fixture recorder
+print("6. the fixture recorder keeps logins out of git")
+spec = importlib.util.spec_from_file_location("record_fixtures", PROJECT / "tools" / "record_fixtures.py")
+recorder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(recorder)
+for name in ("youtube_live.json", "youtube_recordings.json"):
+    path = PROJECT / "tests" / "fixtures" / name
+    if path.is_file():
+        found = recorder.secret_markers(json.loads(path.read_text(encoding="utf-8")))
+        check(f"recorder: the committed {name} holds no login or cookie data", not found, found[:3])
+planted = {"a": [{"Cookie": "x"}], "b": "SAPISID=abc; __Secure-3PSID=def", "e": {"LOGIN_INFO": 1},
+           "d": "Authorization: Bearer ya29.abcdefghijklmnopqrstuvwxyz0123"}
+found = sorted(set(recorder.secret_markers(planted)))
+check("recorder: planted cookie names, keys and a Bearer token are all found", len(found) == 5, found)
+check("recorder: a found token is named by kind, never printed", not any("ya29" in f for f in found), found)
+check("recorder: ordinary words ('Cookie Jar', 'Bearer of bad news') are not mistaken for logins",
+      recorder.secret_markers({"title": "Cookie Jar", "lyrics": "Bearer of bad news"}) == [])
+
+# ============================================================== 7. change log
+print("7. the change log")
+changelog = PROJECT / "CHANGELOG.md"
+init_doc = importlib.import_module("ytmusic_cli").__doc__ or ""
+check("CHANGELOG.md exists and holds every version back to 11.6.10",
+      changelog.is_file() and "## CHANGES IN 14.4.2" in changelog.read_text(encoding="utf-8")
+      and "## CHANGES IN 11.6.10" in changelog.read_text(encoding="utf-8"))
+check("ytmusic_cli/__init__.py keeps the guide and points to CHANGELOG.md, without the old entries",
+      "MODULE MAP" in init_doc and "CHANGELOG.md" in init_doc and "CHANGES IN " not in init_doc)
+
+# ============================================================== 8. deleting saved logins
+print("8. deleting saved logins never fails quietly")
+keyring_logins = importlib.import_module("ytmusic_cli.keyring_logins")
+cookie_files = importlib.import_module("ytmusic_cli.cookie_files")
+signin = importlib.import_module("ytmusic_cli.signin")
+# Stand-ins: no real keyring, no real gpg-agent. Each name's answer to "clear" and "lookup" is set per check.
+ANSWERS: dict[str, dict[str, tuple[int, bytes, bytes]]] = {}
+
+
+def fake_secret_tool(arguments, data=b""):
+    """Answer like secret-tool would, from ANSWERS[name][action] (default: success, nothing found)."""
+    action, name = arguments[0], arguments[-1]
+    code, out, err = ANSWERS.get(name, {}).get(action, (0, b"", b""))
+    return subprocess.CompletedProcess(arguments, code, out, err)
+
+
+keyring_logins._secret_tool = fake_secret_tool
+keyring_logins._forget_kept_passwords = lambda: None
+signin._forget_kept_passwords = lambda: None
+# The secret-tool branch is checked here, so the real Keychain of a Mac is never touched.
+MAC_VERSION = hasattr(keyring_logins, "_keyring_delete")      # the Mac version keeps a Keychain branch
+if MAC_VERSION:
+    keyring_logins.IS_MAC = False
+
+
+def listed(*names):
+    """Make exactly `names` the saved logins in cookies.json."""
+    cfg = cookie_files._load_cookie_config()
+    cfg["keyring_logins"] = list(names)
+    cookie_files._save_cookie_config(cfg)
+
+
+def delete(name):
+    """'ok', or the error _delete_keyring_login raised."""
+    try:
+        keyring_logins._delete_keyring_login(name)
+        return "ok"
+    except Err as exc:
+        return str(exc)
+
+
+def still_listed():
+    """The saved logins cookies.json lists now."""
+    return cookie_files._keyring_names(cookie_files._load_cookie_config())
+
+
+listed("alpha")
+check("delete: a login the keyring removes is unlisted", delete("alpha") == "ok" and still_listed() == [])
+listed("alpha")
+ANSWERS["alpha"] = {"clear": (1, b"", b"Cannot unlock collection"), "lookup": (0, b"SEALED", b"")}
+res = delete("alpha")
+check("delete: a login the keyring could NOT remove raises and stays listed (before: unlisted, still stored)",
+      "could not be removed" in res and "Cannot unlock collection" in res and still_listed() == ["alpha"], res)
+ANSWERS["alpha"] = {"clear": (1, b"", b""), "lookup": (1, b"", b"")}
+check("delete: a failed clear of a login that is already gone counts as done",
+      delete("alpha") == "ok" and still_listed() == [])
+listed("alpha")
+ANSWERS["alpha"] = {"clear": (1, b"", b""), "lookup": (1, b"", b"Cannot autolaunch D-Bus")}
+res = delete("alpha")
+check("delete: when the keyring cannot even be asked, it is not taken for success",
+      "could not be removed" in res and still_listed() == ["alpha"], res)
+
+# Sign out of everything with one stuck login: the rest is still deleted, and the stuck one is named.
+listed("alpha", "beta")
+ANSWERS["alpha"] = {"clear": (1, b"", b"Cannot unlock collection"), "lookup": (0, b"SEALED", b"")}
+ANSWERS["beta"] = {}
+profiles = cookie_files._cookie_folder(create=True)
+PROFILE = profiles / ("work.enc" if MAC_VERSION else "work.gpg")   # the Mac version keeps .enc
+PROFILE.write_bytes(b"sealed")
+opened_dir = keyring_logins._unlocked_dir()
+opened_files = [opened_dir / "use-aaaa.txt", opened_dir / "use-bbbb.txt"]
+for path in opened_files:
+    path.write_bytes(b"decrypted cookies")
+try:
+    signin._clear_all_logins()
+    res = "no error"
+except Err as exc:
+    res = str(exc)
+check("sign out with one stuck login: it is named as NOT deleted, with what WAS deleted (before: silent)",
+      "NOT deleted" in res and "alpha" in res.split("NOT deleted")[1] and "saved login 'beta'" in res, res)
+check("... and the rest still went: the other login, the cookie profile and every opened login",
+      still_listed() == ["alpha"] and not PROFILE.exists()
+      and not any(p.exists() for p in opened_files), (still_listed(), [p.name for p in opened_dir.iterdir()]))
+
+if MAC_VERSION:
+    # The Keychain branch, with a stand-in Keychain that refuses (locked, or no answer in time).
+    def refusing_keychain(name):
+        """A Keychain that will not delete."""
+        raise Err("The Keychain did not answer within 120 s while deleting the login.")
+    keyring_logins.IS_MAC = True
+    keyring_logins.keychain_delete = refusing_keychain
+    listed("gamma")
+    res = delete("gamma")
+    keyring_logins.IS_MAC = False
+    check("delete on a Mac: a Keychain that refuses or does not answer is said, and the login stays listed",
+          "could not be removed from the Keychain" in res and "did not answer" in res and still_listed() == ["gamma"],
+          res)
+
+print()
+print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))
+sys.exit(1 if fails else 0)

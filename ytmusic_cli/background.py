@@ -1,11 +1,6 @@
 """ytmusic_cli/background.py: the background downloader.
 
-The separate session process, download threads 1 to 3, one queue entry per
-track, parked questions and the desktop notice. Its state-file names and
-the notice banners are in downloader_state.py.
-
-Sections in this file (same numbers as in 12.2.1):
-    8b. BACKGROUND DOWNLOADER (threads, queues, parked questions, banner)
+Overview: Beginner Guide, chapter "ytmusic_cli/background.py".
 """
 
 import contextlib
@@ -44,56 +39,7 @@ from .downloader_client import (
 # ============================================================================
 # 8b. BACKGROUND DOWNLOADER (threads, queues, parked questions, banner)
 # ============================================================================
-#
-# WHY IT IS A SEPARATE PROCESS
-#   A command that exits takes its threads with it. So the first `download`
-#   starts a small helper (this same file, run as `_downloader`, the way the
-#   look-ahead helper in section 10 is started): the SESSION. Every later
-#   `download` talks to it over a private socket and returns at once.
-#
-# THE THREE DOWNLOAD THREADS (inside the session)
-#   thread 1, thread 2   normal downloads. Each owns a first-in-first-out
-#                        queue. A `download` command (a song, an album or a
-#                        playlist) is split into ONE QUEUE ENTRY PER TRACK, so
-#                        the tracks of one album may download on both threads.
-#   thread 3             the question queue. A track that needs YOUR answer
-#                        (already in the library, a sign-in error, AcoustID
-#                        tags that differ) is "parked": thread 1 or 2 puts it
-#                        at the END of thread 3's queue and goes on with its
-#                        next track. Thread 3 takes the first ANSWERED
-#                        question in its queue, skipping unanswered ones.
-#
-# WHERE A NEW TRACK GOES (DownloaderSession._pick_thread_locked)
-#   Each track of a new command, in order, goes to:
-#   1. Thread 1, if it is idle (nothing running, nothing waiting).
-#   2. Else thread 2, if it is idle.
-#   3. Else the end of whichever of the two queues has fewer tracks waiting.
-#   4. If both queues are the same length the track is HELD, in order, and
-#      placed as soon as one queue becomes shorter. The command that sent
-#      it does not wait: it returns at once.
-#
-# ALBUM LENGTH CHECK (_album_check_note)
-#   `download --kind album` sends the track count YouTube Music lists for the
-#   album. The session compares it with the tracks it was given, tells the
-#   command (shown in the "Queued" message) and saves the result in the
-#   report. It cannot find missing tracks itself: that is --album-fill's job,
-#   done in your terminal before anything is queued.
-#
-# TELLING YOU (all of it is fixed text, never a title, path or link)
-#   - The first parked question writes a read-only file in your private
-#     state folder (_notice_set). Every command you run afterwards
-#     prints the sentence in _ATTENTION_TEXT on stderr (the "banner",
-#     _show_notice_banners) until every question is answered.
-#   - A second banner (_ALBUMFILL_TEXT) is set by _complete_album() when an
-#     album has missing tracks and nothing could ask you how to fill them (no
-#     terminal, or --yes). It is shown once, on the next command.
-#   - It also sends ONE desktop notification (_desktop_notice) per batch of
-#     questions, if a desktop session and notify-send are available.
-#   - `download --status` lists the questions and asks them in a terminal.
-#
-# FILES (in <runtime>/ytmusic-cli, see "WHERE THE TOOL KEEPS FILES")
-#   downloader.sock, downloader.lock, download-attention,
-#   download-albumfill, download-reports.json, downloader.trace (only with YTMUSIC_TRACE=1)
+# Overview: Beginner Guide, chapter "ytmusic_cli/background.py".
 
 
 
@@ -114,7 +60,6 @@ def _question_signature(question: "Question") -> Optional[str]:
         return "login:" + _clamp_text(str(question.detail.get("reason") or ""), 120)
     return question.kind
 
-# The types a TrackTask must have when it arrives over the socket.
 _TASK_FIELD_TYPES: dict[str, type] = {
     "video_id": str, "url": str, "title": str, "artist": str, "album": str,
     "number": int, "total": int, "audio_format": str, "keep_video": bool,
@@ -122,9 +67,9 @@ _TASK_FIELD_TYPES: dict[str, type] = {
 }
 _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
-    "audio_quality": str,        # 14.3.2; an older client sends none: "auto"
-    "sample_rate": str,          # 14.4.1; an older client sends none: "auto"
-    "channels": str,             # 14.4.2; an older client sends none: "auto"
+    "audio_quality": str,
+    "sample_rate": str,
+    "channels": str,
 }
 
 
@@ -162,7 +107,6 @@ def _task_from_dict(data: Any) -> TrackTask:
         raise YTMusicWrapperError("a track has an unknown audio format")
     for key in ("audio_quality", "sample_rate", "channels"):
         values[key] = values[key] or "auto"
-    # Every setting must suit the format, and they must suit each other (14.4.2).
     problem = encoding_problem(values["audio_format"], values["audio_quality"],
                                values["sample_rate"], values["channels"])
     if problem:
@@ -229,7 +173,7 @@ class _ParkedItem:
     job_id: int
     task: TrackTask
     question: Question
-    created: float = field(default_factory=time.monotonic)   # a clock change cannot expire it early
+    created: float = field(default_factory=time.monotonic)
     answer: Optional[str] = None
     by_rule: bool = False
     manual: bool = False
@@ -318,12 +262,12 @@ class DownloaderSession:
         # Job numbers carry on from the saved reports, so "Job 7" is never two different jobs.
         self.next_job = 1 + max((r["job"] for r in _load_reports() if isinstance(r.get("job"), int)), default=0)
         self.next_question = 1
-        self.active_ids: set[str] = set()     # video IDs being downloaded right now
+        self.active_ids: set[str] = set()
         self.saved_answers: dict[str, str] = {}
         self.saved_logins: dict[str, str] = {}
-        self.unlocked: set[str] = set()       # opened-login files handed to this session
+        self.unlocked: set[str] = set()
         self.stopping = False
-        self.banner_on = False                 # is the "questions" banner file on?
+        self.banner_on = False
         self.idle_since = time.monotonic()
         self.threads: list[threading.Thread] = []
 
@@ -380,7 +324,7 @@ class DownloaderSession:
                 _trace("_dispatch_locked", f"{len(self.held)} track(s) held: both queues are equally long")
                 return
             entry = self.held.pop(0)
-            self.queues[number - 1].append(entry)      # the END of that queue
+            self.queues[number - 1].append(entry)
             _trace("_dispatch_locked",
                    f"track {entry[1].number} of job {entry[0].id} placed on download thread {number}")
             self.cond.notify_all()
@@ -426,10 +370,10 @@ class DownloaderSession:
                     self.cond.wait()
                 if self.stopping:
                     return
-                entry = self.queues[index].pop(0)      # first in, first out
+                entry = self.queues[index].pop(0)
                 entry[0].state = "running"
                 self.running[index] = entry
-                self._dispatch_locked()                # this queue just got shorter
+                self._dispatch_locked()
             try:
                 self._run_entry(number, entry)
             except Exception as exc:                   # never let one track end the thread
@@ -438,7 +382,7 @@ class DownloaderSession:
                 with self.cond:
                     self.running[index] = None
                     self.idle_since = time.monotonic()
-                    self._dispatch_locked()            # this thread may be idle now
+                    self._dispatch_locked()
 
     def _library_for(self, root: Path) -> "LibraryIndex":
         """The one LibraryIndex the whole session shares for a library folder.
@@ -473,7 +417,7 @@ class DownloaderSession:
             _url, ok, msg, question = _download_track_safely(
                 task, self._library_for(root), staging, mode=mode, answer=answer)
             return ok, msg, question
-        except Exception as exc:                   # e.g. the library folder vanished
+        except Exception as exc:
             return False, f"could not run: {_clamp_text(str(exc), 200)}", None
         finally:
             if staging is not None:
@@ -584,7 +528,7 @@ class DownloaderSession:
                 item.retry_login = retry_login
             self.next_question += 1
             self.questions.append(item)
-            self.cond.notify_all()                 # thread 3 may have a saved answer for it
+            self.cond.notify_all()
             _trace("_park", f"question {item.id} ({question.kind}) added to the end of thread 3's queue"
                    + (", waiting for your own answer" if manual else ""))
         self._sync_attention()
@@ -663,7 +607,7 @@ class DownloaderSession:
             item.login = login
             item.by_rule = False
             if login is not None and _is_unlocked_copy(login):
-                self.unlocked.add(login)          # this session deletes it when done
+                self.unlocked.add(login)
             _trace("answer_question", f"question {item.id} ({item.question.kind}) answered: {item.answer}")
             key = _question_signature(item.question)
             if apply_all and key is not None:
@@ -673,7 +617,7 @@ class DownloaderSession:
                 else:
                     self.saved_logins.pop(key, None)
                 _trace("answer_question", f"answer {item.answer} saved for every {item.question.kind} question")
-            self.cond.notify_all()                 # wake thread 3: it applies saved answers
+            self.cond.notify_all()
         self._sync_attention()
         return {"ok": True, "saved": bool(apply_all and key is not None)}
 
@@ -706,7 +650,7 @@ class DownloaderSession:
                 self._drop_old_questions_locked()
                 if self._apply_saved_answers_locked():
                     self._sync_attention()
-                for item in self.questions:          # oldest first
+                for item in self.questions:
                     if item.answer is not None:
                         self.resolving = item
                         return item
@@ -779,10 +723,9 @@ class DownloaderSession:
                 self._report(item.job_id, parked=-1, answered=1,
                              failed=[(title, "you gave up on this track")])
                 return
-            question, choice = item.retry_question, item.retry_answer   # try the same thing again
+            question, choice = item.retry_question, item.retry_answer
             login = item.retry_login
         if choice == "login" and login:
-            # Your saved login, sent with the answer: this track retries with it.
             task = replace(task, cookie_source=login)
         follow_up: Optional[Question] = None
         try:
@@ -790,7 +733,7 @@ class DownloaderSession:
                 ok, msg = self._apply_tag_answer(task, question.detail, choice)
             else:
                 ok, msg, follow_up = self._run_track(task, "park", choice)
-        except Exception as exc:                   # still write a report for this question
+        except Exception as exc:
             ok, msg = False, f"unexpected error: {_clamp_text(str(exc), 200)}"
         if item.by_rule and (follow_up is not None or not ok):
             # A SAVED answer did not work for this track. It goes back to the
@@ -802,7 +745,7 @@ class DownloaderSession:
                           retry_login=login if retry is not None else None):
                 _trace("_resolve_question", f"question {item.id}: the saved answer did not work; "
                        "back to the end of the queue for your own answer")
-                self._report(item.job_id, auto=1)     # still waiting, now for you
+                self._report(item.job_id, auto=1)
                 return
         parked_again = follow_up is not None and self._park(item.job_id, item.task, follow_up)
         failed = [] if ok or parked_again else [(title, _clamp_text(msg, 300))]
@@ -853,7 +796,7 @@ class DownloaderSession:
                 "held": len(self.held),
                 "jobs": [{"id": b.id, "kind": b.kind, "state": b.state, "done": b.done,
                           "total": b.total,
-                          "parked": sum(1 for q in self.questions          # waiting for YOU
+                          "parked": sum(1 for q in self.questions
                                         if q.job_id == b.id and self._needs_you_locked(q))}
                          for b in self.batches.values()],
                 "questions": [{"id": q.id, "kind": q.question.kind,
@@ -913,7 +856,7 @@ class DownloaderSession:
                 needed |= {item.task.cookie_source or "" for item in self.questions}
                 needed |= {item.login or "" for item in self.questions}
                 needed |= {item.retry_login or "" for item in self.questions}
-                needed |= set(self.saved_logins.values())   # a saved answer may use it again
+                needed |= set(self.saved_logins.values())
             done = [path for path in self.unlocked if path not in needed]
             self.unlocked.difference_update(done)
         for path in done:
@@ -949,7 +892,7 @@ class DownloaderSession:
             if not isinstance(request, dict):
                 raise ValueError("request is not an object")
             op = request.get("op")
-            # "add2" (14.3.2), "add3" (14.4.1) and "add4" (14.4.2): the same as "add";
+            # "add2", "add3" and "add4": the same as "add";
             # tracks may carry audio_quality (add2), sample_rate (add3) and channels
             # (add4). Clients send the newest, so a downloader started by an OLDER
             # version answers "unknown request" instead of quietly ignoring a setting.
@@ -1014,9 +957,9 @@ def _downloader_main() -> int:
         with contextlib.suppress(OSError):
             fd = os.open(sock_path.with_name(_DL_TRACE_NAME),
                          os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            os.fchmod(fd, 0o600)                # also when the file already existed
+            os.fchmod(fd, 0o600)
             _set_trace_file(os.fdopen(fd, "w", encoding="utf-8"))
-    with contextlib.suppress(OSError):          # no terminal: all output goes nowhere
+    with contextlib.suppress(OSError):
         devnull = os.open(os.devnull, os.O_RDWR)
         for stream_fd in (0, 1, 2):
             os.dup2(devnull, stream_fd)
@@ -1034,7 +977,7 @@ def _downloader_main() -> int:
         st = sock_path.lstat()
         if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
             return 1
-        sock_path.unlink()                      # a leftover from a session that crashed
+        sock_path.unlink()
     except FileNotFoundError:
         pass
     except OSError:
@@ -1066,9 +1009,9 @@ def _downloader_main() -> int:
         listener.close()
         with contextlib.suppress(OSError):
             sock_path.unlink()
-        if not session.stopping:                # e.g. the listener broke: stop cleanly
-            session.stop()                      # (this also turns the banner off)
+        if not session.stopping:
+            session.stop()
         session.wait_for_threads(_DL_STOP_WAIT)
-        session._release_unlocked(everything=True)     # no opened login outlives the session
+        session._release_unlocked(everything=True)
         _trace("_downloader_main", "the background downloader has ended")
     return 0

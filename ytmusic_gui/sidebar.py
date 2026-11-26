@@ -1,26 +1,6 @@
-"""ytmusic_gui/sidebar.py: Sidebar, the page list on the left and the window's one login (14.2.0).
+"""ytmusic_gui/sidebar.py: Sidebar, the page list on the left and the window's one login.
 
-    YouTube Music
-    14.2.0
-    > Listen
-      Downloads (2)          the number of download questions waiting
-      Logins
-      Browse
-      Help
-
-    Login for this window
-    [Anonymous first (default) v]
-    Used by Play, Play queue and Download.
-
-    Notes  [the row selected v]    your note on the item selected (14.3.2;
-    ...                            notes_box.py), added by MainWindow
-
-The login box replaces the three per-action login lists of 14.1.x (Play,
-Play queue and Download each had one, under "More options"). It is the
-GUI's --cookies: chosen once, used by every action that can take a login.
-Anonymous first stays the default, and nothing chosen here is saved: the
-saved "Default login" (the Logins page) is a different thing, offered only
-after a sign-in error.
+Overview: Beginner Guide, chapter "ytmusic_gui/sidebar.py".
 """
 
 from typing import Optional
@@ -34,7 +14,6 @@ from ytmusic_cli import services
 from .common import LoginBox, plain_label
 from .icons import make_icon
 
-# The pages, in order: (name, icon kind in icons.py).
 PAGES: tuple[tuple[str, str], ...] = (
     ("Listen", "listen"), ("Downloads", "downloads"), ("Logins", "logins"), ("Browse", "browse"),
     ("Help", "help"),
@@ -57,7 +36,7 @@ class Sidebar(QWidget):
         super().__init__(parent)
         self.setFixedWidth(_WIDTH)
         self.pages = QListWidget()
-        self.pages.setObjectName("sidebar")            # theme.py styles it by this name
+        self.pages.setObjectName("sidebar")
         self.pages.setIconSize(QSize(20, 20))
         self.pages.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.pages.setAccessibleName("Pages")
@@ -83,7 +62,6 @@ class Sidebar(QWidget):
         note.setWordWrap(True)
         layout.addWidget(note)
         self._layout = layout
-        # The page list is only as tall as its rows, so the Notes box below gets the rest.
         rows = self.pages.sizeHintForRow(0) * self.pages.count() + 2 * self.pages.frameWidth() + 4
         self.pages.setFixedHeight(max(rows, 120))
 

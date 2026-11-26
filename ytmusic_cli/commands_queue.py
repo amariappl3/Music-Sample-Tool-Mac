@@ -1,7 +1,6 @@
 """ytmusic_cli/commands_queue.py: the `queue` command (section 14).
 
-Adding, listing, removing, syncing and playing the stored queue, and
-filling in an album's tracks (the album-fill menu and its helpers).
+Overview: Beginner Guide, chapter "ytmusic_cli/commands_queue.py".
 """
 
 
@@ -77,7 +76,7 @@ def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]
     try:
         vid: Optional[str] = extract_id(path)
     except YTMusicWrapperError:
-        vid = LibraryIndex.shared(root).lookup_by_path(Path(path))   # asked every refresh: kept in memory
+        vid = LibraryIndex.shared(root).lookup_by_path(Path(path))
     if vid is None:
         return None
     if 0 <= pos < len(entries) and entries[pos].video_id == vid:
@@ -207,7 +206,7 @@ def _album_login() -> tuple[str, str, Optional[str]]:
               downloads, else for playback); a browser name does not count
         ("auth", "your auth file (/path)", "/path")    `cookies auth FILE`
         ("", "", None)                                 neither is saved
-    Your saved login comes first (14.1.0): the same sign-in as streaming and
+    Your saved login comes first: the same sign-in as streaming and
     downloading, so no separate browser.json is needed.
     Called by: _album_report(), _complete_album().
     """
@@ -247,7 +246,7 @@ def _artist_matches(wanted: list[str], have: str) -> bool:
 
 
 def _fill_from_library(yt: YouTubeMusic, report: AlbumResolution) -> int:
-    """Fill missing album tracks with files you already downloaded. -> how many (14.1.2)
+    """Fill missing album tracks with files you already downloaded. -> how many
 
     YouTube Music sometimes lists a track but gives no video ID for it
     (Premium-only, or hidden from a signed-out lookup). A file in your
@@ -278,7 +277,7 @@ def _fill_from_library(yt: YouTubeMusic, report: AlbumResolution) -> int:
             if (vid in used or _normalize_title_for_match(entry.get("title")) != want_title
                     or not _artist_matches(wanted, entry.get("artist") or "")):
                 continue
-            if library.lookup(vid) is None:        # outside the library, or the file is gone
+            if library.lookup(vid) is None:
                 continue
             report.slots[i] = vid
             used.add(vid)
@@ -286,7 +285,6 @@ def _fill_from_library(yt: YouTubeMusic, report: AlbumResolution) -> int:
             break
     if filled:
         yt._rebuild_album_rows(report)
-        # Rows YouTube hides that a local file now covers are no longer "hidden".
         report.unavailable_rows = min(report.unavailable_rows, len(report.missing_slots()))
     _trace("_fill_from_library", f"'{report.title}': {filled} of {len(missing)} missing track(s) "
                                  f"from {len(candidates)} library record(s) of this album")
@@ -297,7 +295,7 @@ def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumRes
     """Look an album up signed out; if YouTube Music hides tracks from that, offer a signed-in lookup.
 
     Anonymous first: the lookup is signed out. Tracks it gives no video ID
-    for are then looked for in your library (_fill_from_library, 14.1.2),
+    for are then looked for in your library,
     and the "resolved N of M tracks" line is shown for what is still
     missing (_report_album_shortfall). Only when YouTube Music marks rows
     unavailable to that signed-out request, some are still missing, a sign-in is saved
@@ -338,7 +336,7 @@ def _album_report(yt: YouTubeMusic, target: str) -> tuple[YouTubeMusic, AlbumRes
             signed_in = YouTubeMusic(auth=value, use_tracker=yt._use_tracker,
                                      library_root=str(yt.library_root))
         again = signed_in.resolve_album_report(target)
-        from_library = _fill_from_library(signed_in, again)   # compared on equal terms
+        from_library = _fill_from_library(signed_in, again)
     except YTMusicWrapperError as exc:
         ui.say(f"  The signed-in lookup failed: {exc} Keeping the signed-out result.", error=True)
         return yt, report
@@ -463,10 +461,6 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
     if report.playlist_note:
         get_ui().say(f"  album playlist: {report.playlist_note}", error=True)
     if report.unavailable_rows and not getattr(yt, "_authed", False):
-        # Rows YouTube marks unavailable to a signed-out request: say so in
-        # one line and name the two things that usually help. The album's
-        # own playlist (--album-fill playlist) is often served even when
-        # the single tracks are not.
         if _album_login()[2] is None:
             get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to "
                          "this signed-out request. Signing in often makes them available: sign "
@@ -474,13 +468,11 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
                          "save the login, and you are offered a signed-in lookup next time; "
                          "or pass --auth FILE. Otherwise `--album-fill playlist` is usually "
                          "the only mode that can fill them.", error=True)
-    # Which mode? Without one, and without a terminal, stop with a hint.
     mode = _album_fill_mode(requested)
     plan = _album_loose_plan(report) if report.playlist_rows else {}
     if mode == "ask" and not interactive:
         get_ui().say("  To fill the gaps, rerun with --album-fill playlist, loose, versions or "
               "search (or run it in a terminal to choose from a menu).", error=True)
-        # Nobody may be watching this output: leave a banner for the next command.
         with contextlib.suppress(YTMusicWrapperError):
             _notice_set("albumfill", True)
         _trace("_complete_album", "no menu possible: the album-fill banner is set for the next command")
@@ -494,7 +486,6 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
         mode = _prompt_album_fill(report, plan)
     before = len(report.rows)
     _trace("_complete_album", f"fill mode: {mode}")
-    # From here: one branch per mode. Each one fills report.slots.
     if mode == "playlist":
         if not report.playlist_rows:
             get_ui().say("  --album-fill playlist: the album playlist has no usable tracks; "
@@ -571,7 +562,6 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
     """
     entries: list[QueueEntry] = []
     if kind == "song":
-        # An ID or a link: no search needed.
         if _looks_like_id_or_url(target):
             vid = extract_id(target)
             if vid.startswith(_ALBUM_BROWSE_PREFIX):
@@ -834,7 +824,7 @@ def _reorder_mpv(session: MpvSession, order: list[int]) -> None:
     an entry from behind position k to position k.
     Called by: queue_shuffle().
     """
-    now = list(range(len(order)))            # now[i]: the old position of the entry at i
+    now = list(range(len(order)))
     for k, old in enumerate(order):
         at = now.index(old)
         if at != k:
@@ -997,7 +987,6 @@ def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bo
             session.replace_playlist(targets, start_index=start_index)
         playing, stderr_tail, mpv_state, probe_msg = _verify_after_start(
             session, targets, start_index=start_index)
-        # A reused mpv that will not play gets one fresh start.
         if not playing and had_session and not no_clear:
             get_ui().say("Existing mpv session did not start playing after "
                          "3 verification attempts; restarting mpv and retrying...", error=True)
@@ -1033,7 +1022,7 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
 
         explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
         may_offer      with NO saved login, "sign in now?" may be asked after a
-                       sign-in error (14.0.1: no longer at the start)
+                       sign-in error
         cookies_given  --cookies was given: a running kept-alive mpv is
                        restarted so the login applies (only if one was opened)
         (the rest as in queue_start)
@@ -1064,10 +1053,9 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
                                        explicit=explicit or text, may_offer=may_offer)
     if retry is None:
         return result
-    if result.session is not None:            # the private mpv that failed
+    if result.session is not None:
         _end_private_mpv(result.session)
     with _mpv_login_env(retry):
-        # block: a new private mpv; otherwise the kept-alive one is restarted.
         result = queue_start(root, start=start, video=video, block=block,
                              cookies_given=not block)
     result.login_retry = True
@@ -1261,7 +1249,6 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
             file=sys.stderr,
         )
         return 1
-    # block is True for --no-keep-alive: wait here until the queue ends.
     block = not getattr(args, "keep_alive", True)
     started = start_queue_with_login(
         root, start=getattr(args, "start", 1), video=getattr(args, "video", False),
@@ -1351,7 +1338,6 @@ def _print_play_result(started: QueueStartResult, block: bool) -> None:
                               started.probe_msg)
 
 
-# The queue subcommands and their functions ("show" becomes "list" first).
 _QUEUE_COMMANDS: dict[str, Callable[[argparse.Namespace, Path, bool], int]] = {
     "add": _queue_cmd_add,
     "list": _queue_cmd_list,

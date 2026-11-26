@@ -53,6 +53,9 @@ SECTIONS (each result line starts with its letter and number)
     I  Background downloader: start/stop cycles, many status calls at once
     J  Speed: start-up time per command (and against 12.2.1 if found), and
        that a command loads only the modules it needs
+       ... plus tests/test_14_speed.py: a local track starting to play, the
+       skip, encoding a 3-minute track, re-tagging (with --network a real
+       search and download); slow is a WARN, not a FAIL
     R  Readability: every module and function described, module sizes
     L  Your old suites (tests/legacy), run unchanged through the
        adapter; checks that only applied to an older version are shown as
@@ -66,6 +69,8 @@ SECTIONS (each result line starts with its letter and number)
        real recordings: python tools/record_fixtures.py); saved cookie
        profiles, encrypted (tests/test_14_profiles.py) and YTMUSIC_TRACE
        (tests/test_14_trace.py), both 12.1.10's checks brought up to date;
+       the review fixes (tests/test_14_fixes.py: silent errors, stray mpv
+       cleanup, untrusted input, the mpv CVE guard);
        `gui` without a desktop; the window's code checked at start; the
        command line never loads the window
 
@@ -260,6 +265,50 @@ def cli(*args: str, timeout: float = 60, cwd: Path = WORK, env: dict | None = No
 def has_traceback(text: str) -> bool:
     """True if Python printed a traceback (an unhandled crash)."""
     return "Traceback (most recent call last)" in text
+
+
+def run_test_file(name: str, limit: float, args: tuple[str, ...] = ()) -> None:
+    """Run tests/<name> (lines "PASS ..." / "FAIL ..." / "WARN ...") and report it as one check.
+
+    A file that starts with "SKIP:" is a SKIP; each "WARN ..." line is shown
+    as a WARN (slow, or worth a look, but not broken). Its raw output goes to
+    the --log file. Called by: sections J and U.
+    """
+    path = PROJECT / "tests" / name
+    if not path.is_file():
+        result("SKIP", f"{name}: not found in tests/")
+        return
+    start = time.monotonic()
+    try:
+        done = subprocess.run([sys.executable, str(path), *args], capture_output=True, text=True,
+                              errors="replace", timeout=limit, cwd=PROJECT, env=dict(TEST_ENV),
+                              stdin=subprocess.DEVNULL)
+        raw, code = done.stdout + done.stderr, done.returncode
+    except subprocess.TimeoutExpired as exc:
+        raw, code = f"{exc.stdout or ''}\ntimed out after {limit}s", -999
+    secs = time.monotonic() - start
+    RAW_LOGS.append((name, raw))
+    if raw.lstrip().startswith("SKIP:"):
+        result("SKIP", f"{name}: " + raw.strip().splitlines()[0][5:].strip(), seconds=secs)
+        return
+    passes = len(re.findall(r"^\s*PASS\s", raw, re.M))
+    fails = [line.strip() for line in raw.splitlines() if re.match(r"^\s*FAIL\s", line)]
+    summary = f"{name}: {passes} passed, {len(fails)} failed"
+    if code == -999:
+        check(summary, False, "timed out", secs)
+    elif not fails and code != 0:
+        check(summary, False, "crashed: " + (raw.strip().splitlines() or ["(no output)"])[-1][:200], secs)
+    else:
+        check(summary, not fails and passes > 0, " | ".join(fails[:6]), secs)
+    for line in raw.splitlines():
+        if re.match(r"^\s*WARN\s", line):
+            result("WARN", f"{name}: " + line.strip()[4:].strip())
+    # test_14_youtube.py asks for fresh recordings of YouTube Music's real
+    # answers when they are missing or old (14.4.2): a WARN, not a failure.
+    refresh = [line.strip()[len("REFRESH"):].strip() for line in raw.splitlines()
+               if line.strip().startswith("REFRESH ")]
+    if refresh:
+        result("WARN", "please refresh the recorded YouTube Music answers", refresh[0])
 
 
 def bind_socket(path: Path) -> socket.socket:
@@ -1439,6 +1488,9 @@ try:
         done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=WORK, env=env_cache)
         check("`cookies status` does not load yt_tracker.py (only YouTube commands need it)",
               "TRACKER-NOT-LOADED" in done.stdout, (done.stdout + done.stderr).strip()[-200:])
+        # Playback start, skip, encoding and tags (and with --network a real search and
+        # download), timed by tests/test_14_speed.py; a slow one is a WARN, not a FAIL.
+        run_test_file("test_14_speed.py", 900, ("--network",) if OPT.network else ())
 
     # ====================================================================== R
     if section("R", "Readability"):
@@ -1584,44 +1636,13 @@ try:
 
     # ====================================================================== U
     if section("U", "14.4.2: the shared core and the window"):
-        # U1-U7: the test files of 14.x, each line "PASS ..." / "FAIL ..." (indented or not).
+        # U1-U8: the test files of 14.x, each line "PASS ..." / "FAIL ..." (indented or not).
         # test_14_macos.py (14.1.3_Mac) simulates a Mac on Linux and checks macOS itself on a Mac.
         for name, limit in (("test_14_core.py", 300), ("test_14_logins.py", 300),
                             ("test_14_gui.py", 300), ("test_14_macos.py", 300),
                             ("test_14_youtube.py", 300), ("test_14_profiles.py", 600),
-                            ("test_14_trace.py", 600)):
-            path = PROJECT / "tests" / name
-            if not path.is_file():
-                result("SKIP", f"{name}: not found in tests/")
-                continue
-            start = time.monotonic()
-            try:
-                done = subprocess.run([sys.executable, str(path)], capture_output=True, text=True,
-                                      errors="replace", timeout=limit, cwd=PROJECT, env=dict(TEST_ENV),
-                                      stdin=subprocess.DEVNULL)
-                raw, code = done.stdout + done.stderr, done.returncode
-            except subprocess.TimeoutExpired as exc:
-                raw, code = f"{exc.stdout or ''}\ntimed out after {limit}s", -999
-            secs = time.monotonic() - start
-            RAW_LOGS.append((name, raw))
-            if raw.lstrip().startswith("SKIP:"):
-                result("SKIP", f"{name}: " + raw.strip().splitlines()[0][5:].strip(), seconds=secs)
-                continue
-            passes = len(re.findall(r"^\s*PASS\s", raw, re.M))
-            fails = [line.strip() for line in raw.splitlines() if re.match(r"^\s*FAIL\s", line)]
-            summary = f"{name}: {passes} passed, {len(fails)} failed"
-            if code == -999:
-                check(summary, False, "timed out", secs)
-            elif not fails and code != 0:
-                check(summary, False, "crashed: " + (raw.strip().splitlines() or ["(no output)"])[-1][:200], secs)
-            else:
-                check(summary, not fails and passes > 0, " | ".join(fails[:6]), secs)
-            # test_14_youtube.py asks for fresh recordings of YouTube Music's real
-            # answers when they are missing or old (14.4.2): a WARN, not a failure.
-            refresh = [line.strip()[len("REFRESH"):].strip() for line in raw.splitlines()
-                       if line.strip().startswith("REFRESH ")]
-            if refresh:
-                result("WARN", "please refresh the recorded YouTube Music answers", refresh[0])
+                            ("test_14_trace.py", 600), ("test_14_fixes.py", 300)):
+            run_test_file(name, limit)
 
         # U5: `gui` without a desktop session: one clear line, no Qt crash.
         # (Linux only: a Mac always has its desktop, so `gui` would open a window.)

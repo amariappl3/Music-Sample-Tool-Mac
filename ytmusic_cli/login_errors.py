@@ -1,15 +1,6 @@
 """ytmusic_cli/login_errors.py: which download and stream errors a login can fix.
 
-Every yt-dlp error is sorted here (_classify_error): a sign-in error a
-login can fix (_LOGIN_ERRORS), one it cannot (_OTHER_ERRORS), or one this
-tool does not recognise, which is reported loudly (_warn_unrecognised).
-Also the question "retry with a login?" for `download --wait`
-(_ask_cookie_fallback) and the login it then uses (_fallback_login).
-Used by download.py (downloads), commands_player.py (streams) and the
-background downloader.
-
-14.0.1: moved here unchanged from download.py, to keep every module under
-1,300 lines.
+Overview: Beginner Guide, chapter "ytmusic_cli/login_errors.py".
 """
 
 
@@ -49,13 +40,17 @@ _fallback_open_failed = False
 #            may have broken. It is reported LOUDLY (_warn_unrecognised) and
 #            then treated like a sign-in error, so you are still offered your
 #            login, in case it was a reworded sign-in message.
+#            Also unknown: text that matches only _OTHER_ERRORS but still
+#            speaks of signing in (_STRONG_SIGN_IN, _WEAK_SIGN_IN), e.g. "Video unavailable.
+#            Log in to verify your age". Before, such a reworded sign-in
+#            message was quietly reported as "removed or unavailable".
 # The tables are checked in order (first match wins, case ignored):
 # _NETWORK_FIRST, then _LOGIN_ERRORS, then _OTHER_ERRORS. _LOGIN_ERRORS comes
 # before _OTHER_ERRORS, so "Video unavailable ... sign in to confirm you're
 # not a bot" counts as a sign-in error. _NETWORK_FIRST comes before both: a
 # proxy or firewall that refuses the connection also says "403" ("Tunnel
 # connection failed: 403 Forbidden"), and that is no reason to offer a login
-# (14.2.1; before, it was sorted as YouTube asking for a sign-in).
+#.
 # tests/test_14_logins.py (section 8) holds real error wordings that must
 # keep sorting correctly; with --network, the stress test (H15) checks that
 # a real age-restricted video still gives a wording found here.
@@ -91,7 +86,16 @@ _LOGIN_ERRORS: tuple[tuple[str, str, str], ...] = (
      "YouTube says this needs a signed-in account", ""),
 )
 
-# Errors a login cannot fix. Each entry: (regular expression, what went wrong).
+# Failures of the connection or the server, not of the video: a dropped connection,
+# a TLS (certificate) error, or an HTTP 5xx / 429 from the server. Their text can
+# still contain a sign-in WORD by chance: a certificate error says "verify", a 429
+# can link yt-dlp's cookies FAQ, a 503 can say "bot protection". So these stay
+# "other" even then (see _classify_error). A sign-in PHRASE still makes them unknown.
+_TRANSPORT_ERRORS = (r"timed? ?out|name resolution|name or service not known|connection (reset|refused|aborted)"
+                     r"|network is unreachable|getaddrinfo|ssl|certificate|remote end closed|incompleteread"
+                     r"|http error 5\d\d|http error 429|too many requests|unable to download webpage"
+                     r"|did not get any data|fragment")
+
 _OTHER_ERRORS: tuple[tuple[str, str], ...] = (
     (r"in your country|geo.?restrict", "blocked in your country"),
     (r"requested format is not available|unable to extract|signature|\bnsig\b"
@@ -102,11 +106,7 @@ _OTHER_ERRORS: tuple[tuple[str, str], ...] = (
      "the video is removed or unavailable"),
     (r"live event will begin|premieres? in|is_upcoming|live stream recording",
      "the video is not out yet, or is a live stream"),
-    (r"timed? ?out|name resolution|name or service not known|connection (reset|refused|aborted)"
-     r"|network is unreachable|getaddrinfo|ssl|certificate|remote end closed|incompleteread"
-     r"|http error 5\d\d|http error 429|too many requests|unable to download webpage"
-     r"|did not get any data|fragment",
-     "a network problem, or YouTube is limiting requests"),
+    (_TRANSPORT_ERRORS, "a network problem, or YouTube is limiting requests"),
     (r"ffmpeg|ffprobe|postprocess|conversion failed",
      "converting the audio failed (ffmpeg)"),
     (r"no space left|read-only file system|permission denied",
@@ -115,14 +115,24 @@ _OTHER_ERRORS: tuple[tuple[str, str], ...] = (
      "the link is not one yt-dlp can use"),
 )
 
-# The reason and note shown for an unknown error.
+# Words of a sign-in request. An error that matches _OTHER_ERRORS but also uses
+# one of these may be a reworded sign-in message, so it is treated as unknown
+# (loud, and the login is offered). "account" is left out on purpose: "the
+# account associated with this video has been terminated" is a real "other".
+# Split in two. A PHRASE ("log in", "sign in", "age restricted") always counts.
+# A plain WORD ("verify", "cookies", "bot", "human", "anonymous") also appears in
+# network and server errors, so it counts only for video errors, never for
+# _TRANSPORT_ERRORS (see _classify_error).
+_STRONG_SIGN_IN = r"\blog(?:ged)?[- ]?in\b|\bsign(?:ed)?[- ]?in\b|\bage[- ]?restrict"
+_WEAK_SIGN_IN = r"\bverify\b|\b(?:ro)?bot\b|\bhuman\b|\bcookies?\b|\banonymous\b"
+
 _UNRECOGNISED = ("YouTube or yt-dlp gave an error this tool does not recognise",
                  "A login helps only if this was a reworded sign-in message.")
 # Put in front of the message of a track that failed with an unknown error,
 # so a failure list (and `download --status`) shows it too.
 _UNRECOGNISED_TAG = "[unrecognised error: update yt-dlp]"
-_warned_unrecognised: set[str] = set()     # wordings already warned about this run
-_WARN_LOCK = threading.Lock()              # tracks download in parallel: one warning each
+_warned_unrecognised: set[str] = set()
+_WARN_LOCK = threading.Lock()
 
 
 def _classify_error(message: str) -> tuple[str, str, str]:
@@ -152,8 +162,33 @@ def _classify_error(message: str) -> tuple[str, str, str]:
             return "login", reason, note
     for pattern, reason in _OTHER_ERRORS:
         if re.search(pattern, text, re.IGNORECASE):
+            if re.search(_STRONG_SIGN_IN, text, re.IGNORECASE):
+                break
+            if pattern == _TRANSPORT_ERRORS:
+                return "other", reason, ""
+            if re.search(_WEAK_SIGN_IN, text, re.IGNORECASE):
+                break
             return "other", reason, ""
     return "unknown", *_UNRECOGNISED
+
+
+def _residual_note(message: str) -> str:
+    """A one-line note for a connection or server error that also has a sign-in WORD, else "".
+
+    Such an error is "other" (no login is offered), so the user is told here why,
+    instead of a silent non-offer. Empty for every other error, and for an error with a
+    sign-in PHRASE (that one is "unknown" and loud on its own).
+    Called by: playback._playback_failed_hint(), download._download_one().
+    """
+    if _classify_error(message)[0] != "other" or re.search(_STRONG_SIGN_IN, message, re.IGNORECASE):
+        return ""
+    if not re.search(_TRANSPORT_ERRORS, message, re.IGNORECASE):
+        return ""
+    word = re.search(_WEAK_SIGN_IN, message, re.IGNORECASE)
+    if word is None:
+        return ""
+    return ("Note: this is a connection or server problem, not a sign-in request. "
+            "Its text contains the word '%s', so no login was offered." % word.group(0).lower())
 
 
 def _warn_unrecognised(message: str) -> None:

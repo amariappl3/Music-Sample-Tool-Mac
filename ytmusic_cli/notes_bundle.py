@@ -1,31 +1,6 @@
-"""ytmusic_cli/notes_bundle.py: notes exported as a bundle, with their tracks, and imported back (14.4.1).
+"""ytmusic_cli/notes_bundle.py: notes exported as a bundle, with their tracks, and imported back.
 
-A bundle is one .zip file you can copy anywhere (another computer, a USB
-stick, a backup):
-
-    manifest.json          what is in it: every note (key, title, text, when
-                           saved) and, for a song whose track you have, the
-                           track's place in the library and its names
-    notes/<kind>_<ID>.txt  each note as plain text, readable without the tool
-    audio/<Artist>/<Album>/<track [ID].ext>
-                           the downloaded tracks of the song notes (unless
-                           exported with --no-audio)
-
-Your notes stay in notes.json; the bundle is a copy. Importing adds its notes
-to yours (a note you already have with different text is kept as yours and
-counted, unless --replace) and, unless --no-audio, puts each track that is
-not in your library yet at the same place in your library and records it.
-An existing file is never overwritten.
-
-A bundle is read as untrusted, whoever made it: only manifest.json and the
-audio files it names are read, never extracted as a whole; every name is
-checked (no absolute paths, no "..", no links, only audio file types) and
-must land inside your library; sizes are capped (the manifest, each track,
-the total) and checked while reading, not trusted from the zip's own
-headers; every note goes through the same checks as one you type.
-
-    export_bundle(path, library_root, keys=None, with_audio=True) -> BundleReport
-    import_bundle(path, library_root, replace=False, with_audio=True) -> BundleReport
+Overview: Beginner Guide, chapter "ytmusic_cli/notes_bundle.py".
 """
 
 import contextlib
@@ -54,7 +29,7 @@ _MAX_TOTAL_BYTES = 50 * 1024 * 1024 * 1024     # 50 GB for one bundle
 _MAX_REL_PATH = 600
 _AUDIO_ONLY = tuple(e for e in _AUDIO_EXTS if e not in (".mkv", ".mp4"))
 _CHUNK = 1024 * 1024
-_FREE_MARGIN = 200 * 1024 * 1024               # an import always leaves this much space on the disk
+_FREE_MARGIN = 200 * 1024 * 1024
 _FREE_CHECK_EVERY = 64 * 1024 * 1024           # ... checked again after every 64 MB written
 # What reading a member of a damaged or unusual zip can raise: a bad checksum or header
 # (BadZipFile), a password-protected member (RuntimeError), an unknown compression
@@ -159,7 +134,7 @@ def export_bundle(path: Path, library_root: Path, keys: Optional[list[str]] = No
                 try:
                     rel = audio.resolve().relative_to(root).as_posix()
                 except ValueError:
-                    rel = audio.name                 # outside the library: kept by its name alone
+                    rel = audio.name
                 if not _rel_ok(rel):
                     report.skipped.append(f"{audio.name}: a name the bundle cannot carry")
                     continue
@@ -167,7 +142,7 @@ def export_bundle(path: Path, library_root: Path, keys: Optional[list[str]] = No
                 manifest["audio"][note.key] = {
                     "path": rel, "artist": str(entry.get("artist") or ""), "album": str(entry.get("album") or ""),
                     "title": str(entry.get("title") or note.title), "bytes": size}
-                bundle.write(audio, f"audio/{rel}", compress_type=zipfile.ZIP_STORED)   # already compressed
+                bundle.write(audio, f"audio/{rel}", compress_type=zipfile.ZIP_STORED)
                 report.tracks += 1
             bundle.writestr(_MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=1))
         os.replace(tmp, target)
@@ -257,7 +232,7 @@ def _safe_destination(library_root: Path, rel: str) -> Path:
     """Where a track goes: library_root/rel. Each folder on the way is made one at a time and must be a
     real folder (never a link), so nothing is ever made or written outside the library."""
     root = library_root.resolve()
-    root.mkdir(parents=True, exist_ok=True)         # your library itself (the --outdir you gave)
+    root.mkdir(parents=True, exist_ok=True)
     parts = PurePosixPath(rel).parts
     folder = root
     for name in parts[:-1]:
@@ -267,7 +242,7 @@ def _safe_destination(library_root: Path, rel: str) -> Path:
         except FileExistsError:
             pass
         st = folder.lstat()
-        if not stat.S_ISDIR(st.st_mode):           # a link (even to a folder) or a file: refused
+        if not stat.S_ISDIR(st.st_mode):
             raise YTMusicWrapperError(f"{folder.relative_to(root)} in your library is not a plain folder")
     return folder / parts[-1]
 
@@ -286,7 +261,7 @@ def import_bundle(path: Path, library_root: Path, *, replace: bool = False, with
     store = store or NotesStore()
     path = Path(os.path.expanduser(str(path)))
     report = BundleReport(path=path)
-    if not path.is_file():                          # not a folder, a device or a pipe
+    if not path.is_file():
         raise YTMusicWrapperError(f"{path} is not a bundle file.")
     try:
         bundle = zipfile.ZipFile(path)
@@ -317,9 +292,9 @@ def import_bundle(path: Path, library_root: Path, *, replace: bool = False, with
             try:
                 store.set(key, text, title, expected=have.updated if have else 0.0)
             except NoteChanged:
-                report.kept += 1                    # changed meanwhile somewhere else: yours wins
+                report.kept += 1
                 continue
-            except YTMusicWrapperError as exc:      # e.g. you have the most notes kept: said, the rest go on
+            except YTMusicWrapperError as exc:
                 report.skipped.append(f"{key}: {_clamp_text(str(exc), 200)}")
                 continue
             report.notes += 1
@@ -343,7 +318,7 @@ def _import_tracks(bundle: zipfile.ZipFile, manifest: dict[str, Any], library_ro
             report.skipped.append(f"{key}: an unsafe or unknown file name; not imported")
             continue
         if library.lookup(video_id) is not None:
-            continue                                  # you have it already
+            continue
         try:
             member = bundle.getinfo(f"audio/{rel}")
         except KeyError:

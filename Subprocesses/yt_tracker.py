@@ -1,92 +1,6 @@
-"""
-yt_tracker.py — Self-imposed rolling call budget for ytmusicapi wrappers.
+"""yt_tracker.py — Self-imposed rolling call budget for ytmusicapi wrappers.
 
-BEGINNER GUIDE
-==============
-This module is a local rate limiter. It counts how many API calls you have
-made in the last 60 minutes and refuses to let you make more than a fixed
-limit. It is NOT Google's official quota — ytmusicapi talks to YouTube
-Music's internal web client, which does not publish per-call quota numbers.
-The limits here are self-imposed: they exist so a runaway loop cannot get
-you rate-limited or banned. (The endpoint names in QUOTA_COSTS borrow the
-YouTube Data API's vocabulary purely as labels.)
-
-Two exceptions are raised by record_endpoint_call(). In BOTH cases the
-call is refused: nothing is reserved and you must not make the request.
-
-    SafetyBufferBreachedException
-        The call would take you past 95% of a limit. It is refused unless
-        you pass bypass_buffer=True, which lets you keep working until
-        the hard limit. Treat it as "slow down, or use cached data".
-
-    QuotaExceededException
-        The call would cross the hard limit. It is refused until old calls
-        age out of the rolling window (they expire automatically, 60
-        minutes after they were made).
-
-INTEGRATION PATTERN (two-phase, reservation-based)
-==================================================
-    import yt_tracker
-
-    yt_tracker.record_endpoint_call("search.list")   # reserves, may raise
-    try:
-        result = do_network_call()
-    except Exception:
-        yt_tracker.abort_endpoint_call("search.list")   # release reservation
-        raise
-    else:
-        yt_tracker.commit_endpoint_call("search.list")  # finalize
-
-Every record_endpoint_call() that did not raise must be matched by exactly
-ONE commit_endpoint_call() or abort_endpoint_call(). Calling both for the
-same call releases the reservation twice and can free another thread's
-reservation.
-
-The reservation means a second thread cannot pass its own
-record_endpoint_call() check while the first thread is still waiting for
-its network call to finish. This closes the classic check-then-commit
-race window. Unknown endpoint names cost 1 unit in the standard bucket.
-
-MEMORY AND PERSISTENCE
-======================
-State is persisted to a JSON file after every successful commit, so the
-budget survives across process restarts. Each bucket holds at most LIMIT
-timestamps (plus transient overshoot during a burst). With LIMIT=10000 the
-file tops out around 80 KB.
-
-File location, in order of precedence:
-
-    1. $YT_TRACKER_STATE         (full path; overrides everything)
-    2. $XDG_STATE_HOME/yt_tracker/quota.json
-    3. ~/.local/state/yt_tracker/quota.json
-
-Writes are atomic (temp file + os.replace). On POSIX the file is chmod 0o600
-and its directory is created 0o700. The file is read without following a
-symlink, without blocking on a FIFO, and only up to 4 MB; anything else is
-treated as unreadable or corrupt.
-A corrupt or unreadable file is treated as empty state with a loud warning,
-and the corrupt file is renamed to quota.json.corrupt-<epoch> so you can
-recover it manually instead of silently losing your history. Timestamps in
-the file that lie in the future (clock changes, hand edits) are clamped to
-"now" so they can never block you for longer than one window.
-
-THREADING AND MULTIPLE PROCESSES
-================================
-Threads: all state mutations are protected by a single threading.Lock.
-File I/O happens under that lock. Fine at CLI scale; for thousands of
-commits per second, batch them and call reset_counters_now() at the end.
-
-Processes: each commit takes an advisory file lock (quota.json.lock, POSIX
-only), re-reads the file, appends, and saves, so two CLI invocations
-running at once do not overwrite each other's history. Checks re-read the
-file whenever another process changed it. In-flight reservations are
-per-process: another process cannot see them until they are committed.
-
-COMMAND LINE
-============
-    python yt_tracker.py status [--json]   show usage against the limits
-    python yt_tracker.py path              print the state file location
-    python yt_tracker.py reset [--yes]     forget all recorded calls
+Overview: Beginner Guide, chapter "Subprocesses/yt_tracker.py".
 """
 
 from __future__ import annotations
@@ -116,10 +30,10 @@ logger = logging.getLogger(__name__)
 # BUDGET LIMITS — the only numbers most users will change
 # ============================================================================
 
-LIMIT_STANDARD_UNITS = 10_000   # Units of ordinary calls in any 60-minute window.
-LIMIT_SEARCH_CALLS = 100        # search.list specifically, in any 60-minute window.
-LIMIT_UPLOAD_CALLS = 100        # videos.insert specifically, in any 60-minute window.
-SAFETY_BUFFER_PERCENT = 0.95    # Calls that would pass 95% of a limit are refused
+LIMIT_STANDARD_UNITS = 10_000
+LIMIT_SEARCH_CALLS = 100
+LIMIT_UPLOAD_CALLS = 100
+SAFETY_BUFFER_PERCENT = 0.95
                                 # (unless bypass_buffer=True).
 WINDOW_SECONDS = 3600           # Rolling window length in seconds.
 
@@ -241,7 +155,7 @@ def _coerce_timestamp_list(raw: Any, now: float) -> list[float]:
             continue
         out.append(min(value, now))
     out.sort()
-    return out[-_MAX_TIMESTAMPS_PER_BUCKET:]   # keep the newest
+    return out[-_MAX_TIMESTAMPS_PER_BUCKET:]
 
 
 def _warn(msg: str, *args: Any) -> None:
@@ -295,7 +209,7 @@ def _read_state_text() -> str:
     data = b"".join(chunks)
     if len(data) > _MAX_STATE_BYTES:
         raise ValueError(f"state file is larger than {_MAX_STATE_BYTES} bytes")
-    return data.decode("utf-8")   # UnicodeDecodeError is a ValueError
+    return data.decode("utf-8")
 
 
 def _read_state_file_locked() -> None:
@@ -515,7 +429,6 @@ def commit_endpoint_call(endpoint_key: str) -> None:
     bucket = _bucket_for(endpoint_key)
 
     with _lock, _state_file_lock():
-        # Pick up commits made by other processes since we last looked.
         _read_state_file_locked()
         # Release this reservation; clamp at 0 to defend against
         # mismatched commit/abort pairs in user code.
@@ -615,7 +528,6 @@ def _main(argv: list[str] | None = None) -> int:
             print(f"  {label:<12} {usage[key]:>6} / {lim[key]}")
         print(f"State file: {get_state_path()}")
         return 0
-    # reset
     if not args.yes:
         try:
             answer = input(f"Erase all recorded calls in {get_state_path()}? [y/N] ")

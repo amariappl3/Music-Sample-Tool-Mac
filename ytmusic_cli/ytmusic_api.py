@@ -1,10 +1,6 @@
 """ytmusic_cli/ytmusic_api.py: talking to YouTube Music (the YouTubeMusic class).
 
-Every network call goes through here: search, albums, playlists, the
-call budget (yt_tracker) and retries. ytmusicapi is imported on first use.
-
-Sections in this file (same numbers as in 12.2.1):
-    12. YTMUSIC WRAPPER
+Overview: Beginner Guide, chapter "ytmusic_cli/ytmusic_api.py".
 """
 
 
@@ -48,7 +44,7 @@ def _expect(answer: Any, kind: type, what: str) -> Any:
     YouTube Music changes its answers from time to time, and ytmusicapi
     passes them on as they come. A page where a list should be (or a number,
     or nothing usable) used to crash further down with a bare TypeError; it
-    now stops here, saying what was expected (14.2.1).
+    now stops here, saying what was expected.
     Called by: every YouTubeMusic method that reads an answer.
     """
     if isinstance(answer, kind) and not isinstance(answer, bool):
@@ -166,7 +162,6 @@ def _fill_strictly(report: AlbumResolution, used_ids: set[str]) -> None:
     """
     if not report.playlist_rows:
         return
-    # claims maps a missing position to the playlist video that certainly belongs there.
     claims: dict[int, tuple[str, str]] = {}
     for i in report.missing_slots():
         match, how = _match_playlist_row(report.slot_titles[i], report.slot_numbers[i],
@@ -179,7 +174,6 @@ def _fill_strictly(report: AlbumResolution, used_ids: set[str]) -> None:
         all_claims[vid] = all_claims.get(vid, 0) + 1
         if how == "title":
             title_claims[vid] = title_claims.get(vid, 0) + 1
-    # Drop any claim on a video that is already used or claimed twice.
     for i, (vid, _how) in claims.items():
         if vid in used_ids or all_claims[vid] > 1 or title_claims.get(vid, 0) > 1:
             continue
@@ -206,7 +200,7 @@ class YouTubeMusic:
             auth_headers   instead of a file: sign-in headers made in memory
                            from your saved login (signin._ytmusic_login_headers);
                            handed to ytmusicapi as JSON text, never written to
-                           disk (14.1.0)
+                           disk
             use_tracker    False for --no-tracker
             library_root   the --outdir value
 
@@ -225,9 +219,7 @@ class YouTubeMusic:
         self._authed = bool(auth or auth_headers)
         sanitized_auth = sanitize_and_validate_auth_path(auth) if auth else None
         if auth_headers:
-            # ytmusicapi reads a JSON text the same way as a browser.json file.
             sanitized_auth = json.dumps(auth_headers)
-        # yt_tracker.py is loaded here, on first use (13.0.0); not at all with --no-tracker.
         yt_tracker = _tracker() if use_tracker is not False else None
         self._yt_tracker = yt_tracker
         self._use_tracker = bool(yt_tracker) if use_tracker is None else bool(use_tracker)
@@ -240,7 +232,7 @@ class YouTubeMusic:
         self._library = LibraryIndex(self._library_root)
         self._queue = PersistentQueue(self._library_root)
         self._last_search = LastSearchCache(self._library_root)
-        YTMusic = _ytmusicapi_class()              # imported here, on first use (clear error if missing)
+        YTMusic = _ytmusicapi_class()
         try:
             self._yt = YTMusic(sanitized_auth, **kwargs) if sanitized_auth else YTMusic(**kwargs)
         except (ValueError, TypeError, FileNotFoundError, PermissionError) as exc:
@@ -297,7 +289,6 @@ class YouTubeMusic:
         name = endpoint_key or getattr(func, "__name__", "request")
         yt_tracker = self._yt_tracker
         reserved = False
-        # Budget check first. If the tracker refuses, nothing is sent.
         if self._use_tracker and yt_tracker is not None:
             try:
                 yt_tracker.record_endpoint_call(endpoint_key)
@@ -314,8 +305,6 @@ class YouTubeMusic:
                 ) from exc
         try:
             last_exc: Optional[BaseException] = None
-            # Up to 3 attempts. The try/except/else below reads: on an error decide
-            # whether to retry; on success (else) record the call and return.
             for attempt in range(1, _MAX_ATTEMPTS + 1):
                 time.sleep(random.uniform(*_JITTER_RANGE))
                 try:
@@ -360,7 +349,6 @@ class YouTubeMusic:
                 f"{name} failed: {_clamp_text(str(last_exc), 200)}"
             ) from last_exc
         finally:
-            # Runs on every way out: release a reservation that was never committed.
             if reserved and yt_tracker is not None:
                 yt_tracker.abort_endpoint_call(endpoint_key)
 
@@ -386,7 +374,6 @@ class YouTubeMusic:
             return None
         rtype = item.get("resultType") or item.get("category") or "unknown"
         title = item.get("title") or item.get("artist") or ""
-        # Decide what kind of row this is, which ID it carries and its link.
         if item.get("videoId"):
             rid = str(item["videoId"])
             if not _RAW_ID_RE.match(rid):
@@ -492,7 +479,6 @@ class YouTubeMusic:
         limit = min(max(1, limit), _MAX_LIMIT)
         sanitized = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
 
-        # --from-cache: the saved list is the answer, when there is a fresh one.
         if from_cache:
             cached = self._last_search.load()
             if cached is None or not cached.results:
@@ -512,8 +498,6 @@ class YouTubeMusic:
             _trace("YouTubeMusic.search_or_reuse", "using the saved search (--from-cache)")
             return cached.results[:limit]
 
-        # No --refresh: reuse the saved list for --use-last, or when the query
-        # and kind are the same as last time.
         if not refresh:
             cached = self._last_search.load()
             if cached is not None:
@@ -923,8 +907,6 @@ class YouTubeMusic:
         want_artist = _normalize_title_for_match(artist)
         want_album = _normalize_title_for_match(album_name)
         best: Optional[tuple[int, float, SearchResult, str]] = None
-        # Judge each result: skip used ones, require the artist, then score the
-        # title. The best (same album first, then closest title) wins.
         for pos, result in enumerate(results, 1):
             got = _normalize_title_for_match(result.title)
             got_artists = [_normalize_title_for_match(a) for a in result.artists if a]

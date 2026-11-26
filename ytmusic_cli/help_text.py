@@ -1,7 +1,6 @@
 """ytmusic_cli/help_text.py: the text of `help <topic>` (HELP_TOPICS) and how it is printed.
 
-Sections in this file:
-    3b. HELP TOPICS
+Overview: Beginner Guide, chapter "ytmusic_cli/help_text.py".
 """
 
 
@@ -16,9 +15,6 @@ from .constants import PROG
 # 3b. HELP TOPICS
 # ============================================================================
 
-# The text of every `help` topic. "{prog}" is replaced by the command
-# name when printed (see _print_help). To add a topic, add a key here;
-# the parser and the topic list pick it up automatically.
 HELP_TOPICS = {
     "overview": """\
 YouTube Music CLI (version 14.3.2)
@@ -257,8 +253,11 @@ SECURITY NOTES
       file cannot smuggle --exec or other dangerous flags in.
     - Downloads require yt-dlp >= 2026.06.09 (fixes --exec,
       --netrc-cmd, and file-write CVEs).
-    - URLs containing newlines are rejected before reaching mpv.
-    - When mpv starts, a version below 0.42.0 is reported (CVE-2026-123095).
+    - URLs containing newlines are rejected before reaching mpv, and so is
+      a yt-dlp answer with a line break or control character in a field
+      mpv reads (free text such as the description is not checked).
+    - When mpv starts, a version below 0.42.0 is reported (CVE-2026-123095),
+      and so is a version that cannot be read.
     - Queue/index files are re-validated on load.
     - yt-dlp ignores your yt-dlp config and plugins unless you allow
       them, and your browser login is used only when you say yes.

@@ -1,16 +1,10 @@
 """ytmusic_cli/signin.py: signing in with a browser, and choosing the login for a command (section 5c-2).
 
-Which browsers may open the sign-in window (only programs root alone can
-change, unless `cookies user-browsers on`; _program_trust), starting one
-with a throw-away profile and a cleaned environment, reading its cookies,
-the sign-in flow, and which login a command uses: _prepare_login() at
-its start, _saved_login() and _open_login() for the saved login that is
-offered only after YouTube asks for a sign-in (anonymous first, 14.0.0).
+Overview: Beginner Guide, chapter "ytmusic_cli/signin.py".
 """
 
 
 import argparse
-import contextlib
 import hashlib
 import os
 import re
@@ -46,7 +40,6 @@ from .keyring_logins import (
 _SIGNIN_TIMEOUT = 1200.0             # seconds the sign-in window may stay open
 
 
-# Cookies that only exist after a real YouTube sign-in.
 _SIGNIN_COOKIES = ("SAPISID", "__Secure-3PSID")
 
 
@@ -59,7 +52,6 @@ _SIGNIN_URL = "https://accounts.google.com/ServiceLogin?" + urlencode({
 })
 
 
-# (name yt-dlp uses, what you see, program names to look for, Chromium-based?)
 _SIGNIN_BROWSERS: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
     ("firefox", "Firefox (recommended)", ("firefox",), False),
     # Mullvad Browser is a hardened Firefox build: same profile and cookie format,
@@ -99,7 +91,7 @@ _UNSAFE_LAUNCH_ENV = frozenset({
 })
 
 
-_MAX_LINK_HOPS = 40                   # symlinks followed before giving up (the kernel's own limit)
+_MAX_LINK_HOPS = 40
 
 
 def _owner_verdict(path: str, st: os.stat_result) -> tuple[str, str]:
@@ -281,7 +273,7 @@ def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple
     skipped: list[tuple[str, str]] = []
     for name, label, programs, chromium in _SIGNIN_BROWSERS:
         base_label = label.split(" (")[0]
-        by_kind: dict[str, tuple[str, str]] = {}      # "package"/"snap" -> (program, level)
+        by_kind: dict[str, tuple[str, str]] = {}
         seen: set[str] = set()
         for program in programs:
             candidates = [f"/usr/bin/{program}", f"/snap/bin/{program}", *macos.browser_apps(program)]
@@ -400,7 +392,7 @@ def _is_snap_program(program: str) -> bool:
     real = os.path.realpath(program)
     try:
         if os.path.getsize(real) > 8192:
-            return False                    # a real program, not a launcher script
+            return False
         with open(real, "rb") as fh:
             head = fh.read(8192)
     except OSError:
@@ -468,9 +460,8 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
         command = [program, f"--user-data-dir={profile}", "--no-first-run",
                    "--no-default-browser-check", "--password-store=basic", _SIGNIN_URL]
     else:
-        # --no-remote --new-instance: a separate Firefox even if one is open.
         command = [program, "--no-remote", "--new-instance", "--profile", str(profile), _SIGNIN_URL]
-    _check_browser_program(program, label)          # again, right before it starts
+    _check_browser_program(program, label)
     get_ui().say(f"\nOpening {label.split(' (')[0]} ...")
     get_ui().say("  1. Sign in with the account for this tool (a throwaway account is best).")
     get_ui().say("  2. Wait until YouTube Music shows your account picture (top right).")
@@ -498,13 +489,16 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
     except OSError as exc:
         raise YTMusicWrapperError(f"The browser could not be started: {exc.strerror or exc}") from None
     finally:
-        if proc is not None and proc.poll() is None:        # cancelled: close the browser
+        if proc is not None and proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                proc.wait()
+                try:
+                    proc.wait(timeout=5)            # SIGKILL cannot be refused; this only reaps it
+                except subprocess.TimeoutExpired:
+                    _trace("_run_signin_browser", "the browser did not exit after SIGKILL; left to the system")
         shutil.rmtree(profile, ignore_errors=True)
 
 
@@ -533,12 +527,12 @@ def _extract_signin_cookies(name: str, profile: Path, chromium: bool) -> bytes:
         domain = str(cookie.domain or "")
         bare = domain.lstrip(".").lower()
         if not any(bare == d or bare.endswith("." + d) for d in _COOKIE_DOMAINS):
-            continue                       # not YouTube or Google: not kept
+            continue
         fields = [domain, "TRUE" if domain.startswith(".") else "FALSE",
                   str(cookie.path or "/"), "TRUE" if cookie.secure else "FALSE",
                   str(int(cookie.expires or 0)), str(cookie.name), str(cookie.value or "")]
         if any(ch in field for field in fields for ch in "\t\r\n"):
-            continue                       # would break the file's format
+            continue
         lines.append("\t".join(fields))
         if cookie.name in _SIGNIN_COOKIES and bare.endswith("youtube.com"):
             signed_in = True
@@ -561,40 +555,69 @@ def _clear_all_logins() -> list[str]:
     import`), opened logins in memory, left-over sign-in profiles, and the
     defaults that pointed at them. Defaults naming a browser (e.g.
     "firefox") stay: your normal browsers' own logins are never touched.
+    Every step runs even when an earlier one fails, so one stuck item never
+    leaves the rest behind (opened logins are decrypted cookies). A cookie
+    profile's file is deleted even if its key cannot be taken out of the
+    Keychain (the key alone opens nothing). Anything that could not be
+    deleted is then raised as one YTMusicWrapperError that also says what WAS
+    deleted. Before, such failures were passed over, and a Keychain error
+    stopped the whole clean-up half way.
     Called by: _signin_flow(), _cookies_logout().
     """
+    from .keyring_logins import _cookie_profile_key_id, _discard_cookie_profile_key
     removed: list[str] = []
+    failed: list[str] = []
     for name in _keyring_names(_load_cookie_config()):
-        _delete_keyring_login(name)
-        removed.append(f"saved login '{name}'")
+        try:
+            _delete_keyring_login(name)
+            removed.append(f"saved login '{name}'")
+        except YTMusicWrapperError as exc:
+            failed.append(_clamp_text(str(exc), 300))
     folder = _cookie_folder(create=False)
     for name in _list_profiles(folder):
-        with contextlib.suppress(OSError):
-            path = folder / f"{name}.enc"
-            from .keyring_logins import _cookie_profile_key_id, _discard_cookie_profile_key
+        path = folder / f"{name}.enc"
+        try:
             data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True) or b""
             _discard_cookie_profile_key(name, _cookie_profile_key_id(data))
-            path.unlink()
+        except (YTMusicWrapperError, OSError) as exc:
+            failed.append(f"the key of cookie profile '{name}' ({_clamp_text(str(exc), 160)})")
+        try:
+            path.unlink(missing_ok=True)
             removed.append(f"cookie profile '{name}'")
-    with contextlib.suppress(YTMusicWrapperError, OSError):
+        except OSError as exc:
+            failed.append(f"cookie profile '{name}' ({exc.strerror or type(exc).__name__})")
+    try:
         opened = [entry for entry in _unlocked_dir().iterdir()
                   if entry.is_file() and not entry.is_symlink()]
-        for entry in opened:
-            entry.unlink()
-        # .owner-<pid>.list files only name opened logins (keyring_logins); not counted.
-        count = sum(1 for entry in opened if not entry.name.startswith(".owner-"))
-        if count:
-            removed.append(f"{count} opened login(s)")
-    for base in _all_signin_profile_bases():     # every install's folder, installed or not
+    except (YTMusicWrapperError, OSError):
+        opened = []
+    count = 0
+    for entry in opened:
+        try:
+            entry.unlink(missing_ok=True)
+            count += not entry.name.startswith(".owner-")
+        except OSError as exc:
+            failed.append(f"an opened login ({exc.strerror or type(exc).__name__})")
+    if count:
+        removed.append(f"{count} opened login(s)")
+    for base in _all_signin_profile_bases():
         if base.is_dir() and not base.is_symlink():
             for entry in base.glob("profile-*"):
                 shutil.rmtree(entry, ignore_errors=True)
+                if entry.exists():
+                    failed.append(f"a sign-in browser profile ({entry.name})")
     _forget_kept_passwords()
     cfg = _load_cookie_config()
     cfg["defaults"] = {context: value for context, value in _cookie_defaults(cfg).items()
                        if isinstance(value, str) and value.lower() in _BROWSERS}
     _save_cookie_config(cfg)
-    _trace("_clear_all_logins", f"{len(removed)} kind(s) of saved login deleted")
+    _trace("_clear_all_logins", f"{len(removed)} kind(s) of saved login deleted, {len(failed)} not")
+    if failed:
+        store = "Keychain" if macos.IS_MAC else "keyring"
+        raise YTMusicWrapperError(
+            "Deleted: " + (", ".join(removed) if removed else "nothing") + ". NOT deleted: "
+            + "; ".join(failed) + f". Fix that (for example, unlock the {store}) and run "
+            f"`{PROG} cookies logout --all` again.")
     return removed
 
 
@@ -668,7 +691,7 @@ def _offer_signin_after_error(context: str, reason: str) -> Optional[str]:
 
         context  "mpv" (playback) or "download"
         reason   why YouTube refused, e.g. "YouTube wants to confirm your age"
-    Anonymous first (14.0.1): this used to be asked at the START of a
+    Anonymous first: this used to be asked at the START of a
     download or stream; now only after YouTube actually refuses. Asked only
     when a menu can be shown (get_ui().can_show_menus()) and you have not
     turned it off. Answers: [1] sign in now (_signin_flow), [2] not now,
@@ -702,7 +725,7 @@ def _saved_login(context: str) -> Optional[str]:
 
     The text as stored ("keyring:NAME", a browser, a profile or a file); it
     is NOT opened here, so no password is asked. "none" counts as no login.
-    Since 14.0.0 a saved login is not used up front: downloads and streams
+    Since a saved login is not used up front: downloads and streams
     start anonymously, and this login is offered only after YouTube asks
     for a sign-in (see _open_login and its callers).
     Called by: _resolve_login(), _login_after_sign_in_error() (commands_player),
@@ -714,7 +737,7 @@ def _saved_login(context: str) -> Optional[str]:
     try:
         kind, _value = _parse_cookie_source(text)
     except YTMusicWrapperError:
-        return text            # unreadable: the error is shown when it is used
+        return text
     return None if kind == "off" else text
 
 
@@ -730,7 +753,7 @@ def _open_login(text: str) -> str:
     _fallback_login() (download), _ask_waiting_questions() (commands_download).
     """
     if text.lower().startswith(_KEYRING_PREFIX):
-        _kind, name = _parse_cookie_source(text)        # checks the name
+        _kind, name = _parse_cookie_source(text)
         return str(_unlock_keyring_login(name))
     return text
 
@@ -743,7 +766,7 @@ def _resolve_login(context: str, explicit: Optional[str]) -> Optional[str]:
 
     Order: `explicit`, then a "use once" sign-in (both are choices you made
     for this command). Your saved login is NOT used here: it waits until
-    YouTube asks for a sign-in. Nothing is asked here (14.0.1): with no
+    YouTube asks for a sign-in. Nothing is asked here: with no
     login at all, signing in is offered only after a sign-in error
     (_offer_signin_after_error). A saved keyring login named here is opened
     with its password (_open_login). None means: anonymous.
@@ -771,8 +794,7 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
     password. The choices are kept on args for that moment:
         args.mpv_explicit   --cookies, or MPV_YTDL_COOKIES you set yourself
         args.may_offer      whether "sign in now?" may be asked AFTER a
-                            sign-in error, when no login is saved (14.0.1:
-                            no longer at the start)
+                            sign-in error, when no login is saved
     Called by: _run_command().
     """
     may_offer = (sys.stdin.isatty() and sys.stdout.isatty() and not use_json
@@ -787,7 +809,7 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
         args.may_offer = may_offer
 
 
-# ---- a saved login for YouTube Music lookups (14.1.0) ---------------------
+# ---- a saved login for YouTube Music lookups ---------------------
 # Album lookups go through ytmusicapi, not yt-dlp. ytmusicapi signs in with
 # request headers (a "browser.json"), not a cookies.txt file. These turn
 # the login `cookies login` saved into those headers, IN MEMORY: nothing
@@ -851,8 +873,6 @@ def _ytmusic_login_headers(text: str) -> dict[str, str]:
             raise YTMusicWrapperError(
                 "A browser's own cookies are not used for album lookups. Sign in with "
                 f"`{PROG} cookies login` (or the window's Logins tab) and save the login.")
-        # 14.4.1: a saved profile is encrypted; this decrypts it (14.4.0 read the encrypted bytes,
-        # found no sign-in cookie, and wrongly said the login had expired).
         data = _cookie_file_bytes(location[1])
     finally:
         if opened is not None:

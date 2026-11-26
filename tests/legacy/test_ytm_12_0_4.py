@@ -97,14 +97,19 @@ def test_mpv_version_warning(m):
     with contextlib.redirect_stderr(buf):
         m._check_mpv_version()
     warned = "CVE-2026-123095" in buf.getvalue()
-    regex_hit = re.search(r"mpv v(\d+)\.(\d+)\.(\d+)", first_line) is not None
+    # Accept both "mpv v0.42.0" and "mpv 0.37.0" (some distribution builds omit the "v").
+    match = re.search(r"mpv v?(\d+)\.(\d+)\.(\d+)", first_line)
+    version = tuple(int(part) for part in match.groups()) if match else None
+    older = version is not None and version < (0, 42, 0)
+    # A defect only if the warning is missing on an older mpv, or appears on a
+    # 0.42.0-or-newer mpv. An unreadable version line is always reported.
+    reproduced = version is None or older != warned
     report(
         "mpv < 0.42 CVE warning on startup",
-        reproduced=not warned,
+        reproduced=reproduced,
         detail=(f"`mpv --version` first line: {first_line!r}\n"
-                f"    the program's regex matches it: {regex_hit}\n"
-                f"    warning printed for this mpv (expected yes if older "
-                f"than 0.42): {warned}"),
+                f"    parsed version: {version}\n"
+                f"    warning expected: {older}, warning printed: {warned}"),
     )
 
 

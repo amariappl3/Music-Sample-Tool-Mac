@@ -1,32 +1,6 @@
-"""ytmusic_gui/theme.py: the window's look: Fusion, light/dark, and an accent colour (14.2.0).
+"""ytmusic_gui/theme.py: the window's look: Fusion, light/dark, and an accent colour.
 
-    install(app)                 once, before the window is made (app.main): Fusion,
-                                 the default theme, and a live switch when the
-                                 system's light/dark setting changes
-    set_theme(app, mode, accent) the user's choice (View > Theme; kept in window.json)
-    apply(app, dark, accent)     set one palette (set_theme and the tests use it)
-    colors(widget)               the colours the custom-drawn lists use (ResultDelegate)
-
-The choices:
-    mode     "system" (default: light or dark like your desktop), "light", "dark"
-    accent   "lavender" (default), "blue", "teal", "rose", "amber"
-
-Why Fusion: it is part of Qt and looks the same on Linux and macOS, so one
-palette and one small style sheet give the whole window its look. Native
-styles (GTK, macOS) ignore parts of a palette.
-
-Light or dark ("system"): Qt 6.5+ reports your desktop's colour scheme
-(GNOME, KDE, macOS). When it cannot tell ("Unknown", e.g. a bare window
-manager), the palette Qt started with decides: a dark window colour means dark.
-
-Contrast (WCAG 2.1 AA needs 4.5:1). Every accent was checked in both modes:
-text on the accent, the accent on the list backgrounds (the "In library"
-mark), and the kind label's text on its tint. The lowest of all 10 pairs
-is 4.52:1 (blue). Body text: #1C1A24 on #FFFFFF 17.2:1, #ECEAF4 on #26232F
-12.9:1. Artist and album names use the full text colour, never a muted one.
-
-Everything here is fixed text written by this program: nothing from
-YouTube or from a file reaches the style sheet.
+Overview: Beginner Guide, chapter "ytmusic_gui/theme.py".
 """
 
 from dataclasses import dataclass
@@ -51,7 +25,6 @@ _DARK = {
     "tooltip_text": "#ECEAF4", "placeholder": "#A6A1B8", "on_accent": "#1B1830",
     "disabled_text": "#7D7990", "warning": "#F2B8B5", "border": "#3B3748",
 }
-# accent name -> (light mode, dark mode): the accent, its tint (chip) and the text on the tint.
 _ACCENTS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "lavender": ({"accent": "#6E56CF", "chip": "#ECE8FB", "chip_text": "#5B45B8"},
                  {"accent": "#B9A8F5", "chip": "#3A3354", "chip_text": "#D9CFFF"}),
@@ -64,14 +37,10 @@ _ACCENTS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
     "amber": ({"accent": "#A64B07", "chip": "#FBEBD7", "chip_text": "#92400E"},
               {"accent": "#FCD34D", "chip": "#43361A", "chip_text": "#FFE9A8"}),
 }
-# What View > Theme offers, in order: (value, menu text).
 MODES = (("system", "Follow the system"), ("light", "Light"), ("dark", "Dark"))
 ACCENTS = tuple((name, name.capitalize()) for name in _ACCENTS)
 DEFAULT_MODE, DEFAULT_ACCENT = "system", "lavender"
 
-# The style sheet only touches widgets this program names (setObjectName),
-# so every other widget keeps Fusion's look with the palette above. Colours
-# come in through {names}, filled from the palette in use.
 _STYLE = """
 QListWidget#sidebar {{
     background: {window}; border: none; border-right: 1px solid {border}; outline: 0;
@@ -100,10 +69,10 @@ QLabel#nowPlaying {{ font-weight: 600; }}
 @dataclass(frozen=True)
 class Colors:
     """The colours the custom-drawn search results use (see search_panel.ResultDelegate)."""
-    chip: QColor          # the type label's background ("SONG", "ALBUM" ...)
+    chip: QColor
     chip_text: QColor
-    accent: QColor        # the "In library" mark
-    warning: QColor       # the "Unavailable" mark
+    accent: QColor
+    warning: QColor
 
 
 def _palette(spec: dict[str, str]) -> QPalette:
@@ -122,12 +91,11 @@ def _palette(spec: dict[str, str]) -> QPalette:
                         ("accent", role.Highlight), ("on_accent", role.HighlightedText),
                         ("accent", role.Link), ("accent", role.LinkVisited)):
         pal.setColor(which, QColor(spec[name]))
-    if hasattr(role, "Accent"):                     # Qt 6.6+: the system "accent" role
+    if hasattr(role, "Accent"):
         pal.setColor(role.Accent, QColor(spec["accent"]))
     disabled = QPalette.ColorGroup.Disabled
     for which in (role.WindowText, role.Text, role.ButtonText):
         pal.setColor(disabled, which, QColor(spec["disabled_text"]))
-    # A selection in a window that is not active stays visible (Fusion greys it otherwise).
     pal.setColor(QPalette.ColorGroup.Inactive, role.Highlight, QColor(spec["accent"]))
     pal.setColor(QPalette.ColorGroup.Inactive, role.HighlightedText, QColor(spec["on_accent"]))
     return pal
@@ -142,13 +110,12 @@ def _spec(dark: bool, accent: str) -> dict[str, str]:
 def apply(app: QApplication, dark: bool, accent: str = DEFAULT_ACCENT) -> None:
     """Use the dark or the light palette with `accent`, and the style sheet coloured to match.
 
-    Setting the style sheet again makes Qt re-draw every widget with the new
-    colours. Called by: set_theme(), and when the system's scheme changes.
+    Called by: set_theme(), and when the system's scheme changes.
     """
     spec = _spec(dark, accent)
     app.setPalette(_palette(spec))
     app.setStyleSheet(_STYLE.format(**spec))
-    app.setProperty("ytmusicDark", dark)            # read by colors()
+    app.setProperty("ytmusicDark", dark)
     app.setProperty("ytmusicAccent", accent if accent in _ACCENTS else DEFAULT_ACCENT)
 
 
@@ -189,7 +156,6 @@ def install(app: QApplication) -> None:
     Called by: app.main(), before the window is made.
     """
     app.setProperty("ytmusicStartedDark", app.palette().color(QPalette.ColorRole.Window).lightness() < 128)
-    # Fusion is built into Qt; if a stripped-down Qt lacked it, say so (the window still works).
     style = app.setStyle("Fusion")
     if style is None:
         get_ui().say("Warning: Qt's Fusion style is missing; the window keeps Qt's default look.",
@@ -215,7 +181,6 @@ def colors(widget: QWidget) -> Colors:
     app = QApplication.instance()
     themed = app.property("ytmusicDark") if app is not None else None
     if themed is None:
-        # Not themed (the tests make a window without app.main): go by the widget's own palette.
         dark = widget.palette().color(QPalette.ColorRole.Base).lightness() < 128
     else:
         dark = bool(themed)

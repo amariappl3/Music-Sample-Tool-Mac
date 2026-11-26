@@ -1,11 +1,6 @@
-"""ytmusic_gui/help_panel.py: HelpPanel, the Help page (14.1.0).
+"""ytmusic_gui/help_panel.py: HelpPanel, the Help page.
 
-    [overview v]   (every `help` topic, the same text the terminal prints)
-    ...
-    Terminal only: what the window leaves out on purpose, and why.
-
-The text comes from ytmusic_cli/help_text.py through services.help_text(),
-so the window and `help TOPIC` can never disagree. Plain text only.
+Overview: Beginner Guide, chapter "ytmusic_gui/help_panel.py".
 """
 
 from typing import Optional
@@ -16,7 +11,6 @@ from ytmusic_cli import services
 
 from .common import plain_label
 
-# Options the window leaves out on purpose (the user chose this), with the reason.
 TERMINAL_ONLY = """\
 TERMINAL ONLY (not in the window, on purpose)
     --json                      machine-readable output for other programs

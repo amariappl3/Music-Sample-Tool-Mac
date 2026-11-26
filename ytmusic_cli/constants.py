@@ -1,13 +1,6 @@
 """ytmusic_cli/constants.py: every fixed limit, name and pattern the program uses.
 
-Also, at the top: where the project folder is (_HERE), which file starts the
-background helpers (_entry_script), loading the optional yt_tracker.py, and
-the loaders that import ytmusicapi, yt-dlp and acoustid only when a command
-needs them (13.0.0). Imports nothing from the other modules.
-
-Sections in this file (same numbers as in 12.2.1):
-    1. CONSTANTS
-    (top) loading yt_tracker.py and the optional libraries
+Overview: Beginner Guide, chapter "ytmusic_cli/constants.py".
 """
 
 
@@ -21,11 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 
-# fcntl gives us file locks. It exists on Linux and macOS only, so its
-# absence means "this is Windows" and we stop with a clear message.
 
 # The three big optional libraries are imported only when a command needs
-# them (13.0.0): importing yt-dlp alone takes a large part of a second, and
+# them: importing yt-dlp alone takes a large part of a second, and
 # most commands (cookies, queue, download --status, ...) never use it.
 #
 # Right before one is first loaded, its files (and those of the libraries it
@@ -37,14 +28,11 @@ _LIBRARY_GROUPS: dict[str, tuple[str, ...]] = {
     "yt_dlp": ("yt_dlp", "yt_dlp_ejs", "requests", "urllib3", "certifi", "idna", "charset_normalizer",
                "websockets", "brotli", "mutagen", "Cryptodome"),
     "acoustid": ("acoustid", "audioread"),
-    # The Mac's encrypted cookie profiles (14.4.0, AES-GCM); also used by yt-dlp.
+    # The Mac's encrypted cookie profiles; also used by yt-dlp.
     "Cryptodome": ("Cryptodome",),
-    # The window (ytmusic_gui) only; the command line never loads it.
     "PySide6": ("PySide6", "shiboken6"),
 }
 
-# The name pip installs a library under, where it differs from the name
-# Python imports it by (used in the "reinstall it" hint).
 _PIP_NAMES = {"PySide6": "PySide6-Essentials", "Cryptodome": "pycryptodomex"}
 
 
@@ -168,7 +156,7 @@ def _yt_dlp_installed() -> bool:
 
 @functools.lru_cache(maxsize=1)
 def _aes() -> Any:
-    """pycryptodomex's AES (Cryptodome.Cipher.AES), imported on first use (14.4.1).
+    """pycryptodomex's AES (Cryptodome.Cipher.AES), imported on first use.
 
     Checked like every library before it is loaded: refused if another
     account could change its files. Raises YTMusicWrapperError with what to
@@ -199,18 +187,16 @@ def _acoustid() -> Any:
         return None
     return acoustid
 
-# The folder this script lives in; yt_tracker.py is looked for from here.
-_PACKAGE_DIR = Path(__file__).resolve().parent   # .../ytmusic_cli (this package)
-_HERE = _PACKAGE_DIR.parent                      # the project folder: 14.4.2.py, Subprocesses/, .venv
-_ENTRY_NAME = "14.4.2.py"                 # the program file in the project folder
+_PACKAGE_DIR = Path(__file__).resolve().parent
+_HERE = _PACKAGE_DIR.parent
+_ENTRY_NAME = "14.4.2.py"
 
 
 def _entry_script() -> Path:
     """The program file to start for the internal `_downloader` and `_prefetch` processes.
 
     The file running now (__main__), if it is a .py file in the project
-    folder; otherwise _ENTRY_NAME there. (12.2.1 started its own file; in
-    13.0.0 the code lives in the ytmusic_cli package, so it is the entry file.)
+    folder; otherwise _ENTRY_NAME there.
     Called by: _dl_start_session(), _spawn_prefetcher().
     """
     main_file = getattr(sys.modules.get("__main__"), "__file__", None)
@@ -256,7 +242,6 @@ def _load_tracker() -> Any:
     Called by: _tracker() (once, the first time the YouTube Music client is made).
     """
     me = os.getuid()
-    # Look in ./Subprocesses first, then next to this script.
     for folder in (_HERE / "Subprocesses", _HERE):
         candidate = folder / "yt_tracker.py"
         try:
@@ -271,7 +256,6 @@ def _load_tracker() -> Any:
                   "writable by other users or owned by another user. Running untracked.", error=True)
             continue
         try:
-            # Load the file by its exact path (never by searching Python's path).
             spec = importlib.util.spec_from_file_location("yt_tracker", candidate)
             if spec is None or spec.loader is None:
                 continue
@@ -290,9 +274,8 @@ def _load_tracker() -> Any:
 def _tracker() -> Any:
     """The optional yt_tracker module, or None; loaded on first use, then kept.
 
-    Loading it costs a few milliseconds (it imports logging, json, ...), so
-    since 13.0.0 only commands that talk to YouTube Music load it, and not
-    at all with --no-tracker. Code that uses it always checks for None.
+    Loading it costs a few milliseconds (it imports logging, json, ...), so only commands that talk to YouTube Music load it,
+    and not at all with --no-tracker. Code that uses it always checks for None.
     Called by: YouTubeMusic.__init__().
     """
     return _load_tracker()
@@ -312,21 +295,18 @@ BASE_URL = "https://music.youtube.com"
 PROG = ("./ytmusic" if os.environ.get("YTMUSIC_PROG") == "./ytmusic"
         else f"python {Path(sys.argv[0]).name or 'ytmusic_cli.py'}")
 
-# The words each option accepts. The *_arg functions in section 13 check
-# user input against these.
 SEARCH_KINDS = (
     "songs", "videos", "albums", "artists", "playlists",
     "community_playlists", "featured_playlists", "uploads",
 )
 QUEUE_KINDS = ("song", "album", "playlist")
 DOWNLOAD_KINDS = ("song", "album", "playlist")
-# The audio formats `download --format` can save (14.3.1 adds flac and wav).
+# The audio formats `download --format` can save.
 # flac and wav are lossless containers, but YouTube's audio is already
 # compressed: they are bigger, not better. "best" keeps what YouTube sends.
 AUDIO_FORMATS = ("m4a", "mp3", "opus", "flac", "wav", "best")
 DEFAULT_AUDIO_FORMAT = "m4a"
-# The quality each format can be saved at (--quality; 14.3.2, more choices in
-# 14.4.1). Bitrates are what the encoder aims for, in kilobits per second; flac
+# The quality each format can be saved at (--quality). Bitrates are what the encoder aims for, in kilobits per second; flac
 # and wav choose the bit depth (16-bit is CD's). "auto" keeps YouTube's own
 # stream where it already is the format (m4a, opus) and otherwise leaves it to
 # ffmpeg's encoder. A bitrate is always applied: when YouTube's stream is
@@ -342,15 +322,11 @@ AUDIO_QUALITIES: dict[str, tuple[str, ...]] = {
     "wav": ("auto", "16bit", "24bit"),
     "best": ("auto",),
 }
-# The built-in default of each format (14.4.1): a balance of sound and size.
-# Your saved default (--default-quality) replaces it.
 DEFAULT_AUDIO_QUALITIES: dict[str, str] = {
     "m4a": "128k", "mp3": "192k", "opus": "96k", "flac": "16bit", "wav": "16bit", "best": "auto",
 }
-# Every quality any format takes (for --quality's own check; the pairing with
-# the format is checked by quality_problem()).
 ALL_AUDIO_QUALITIES = tuple(dict.fromkeys(q for qs in AUDIO_QUALITIES.values() for q in qs))
-# The sample rate (--sample-rate, 14.4.1; the lower ones in 14.4.2). "auto"
+# The sample rate (--sample-rate). "auto"
 # keeps what YouTube sends (48 kHz, sometimes 44.1); 44.1k is CD's, for older
 # players. The lower rates make smaller files on purpose: 32k sounds dull,
 # 22.05k is fine for speech and loses music's highs, 16k is phone quality.
@@ -366,9 +342,8 @@ AUDIO_SAMPLE_RATES: dict[str, tuple[str, ...]] = {
 }
 DEFAULT_SAMPLE_RATE = "auto"
 ALL_SAMPLE_RATES = _CONVERTED_RATES
-# The number ffmpeg takes for each choice (fixed: nothing typed reaches ffmpeg).
 SAMPLE_RATE_HZ = {"48k": "48000", "44.1k": "44100", "32k": "32000", "22.05k": "22050", "16k": "16000"}
-# The channels (--channels, 14.4.2). "auto" keeps what YouTube sends (almost
+# The channels (--channels). "auto" keeps what YouTube sends (almost
 # always stereo); "mono" mixes both sides into one, which roughly halves the
 # size of lossless files and lets a low bitrate sound cleaner. "best" is
 # never converted, so it has no choice.
@@ -383,10 +358,9 @@ AUDIO_CHANNELS: dict[str, tuple[str, ...]] = {
 }
 DEFAULT_CHANNELS = "auto"
 ALL_CHANNELS = _CONVERTED_CHANNELS
-# The number ffmpeg takes for each choice (fixed, like SAMPLE_RATE_HZ).
 CHANNEL_COUNT = {"stereo": "2", "mono": "1"}
 # The highest bitrate (kbps) the encoders can really give, where it is lower
-# than the choices in AUDIO_QUALITIES (14.4.2). Above it ffmpeg quietly lowers
+# than the choices in AUDIO_QUALITIES. Above it ffmpeg quietly lowers
 # the bitrate, so encoding_problem() refuses the pairing instead.
 #   mp3 below 32 kHz (MPEG-2 audio): at most 160 kbps, mono or stereo.
 #   AAC (m4a): at most 6144 bits per 1024 samples per channel, so
@@ -415,7 +389,7 @@ def quality_problem(audio_format: str, quality: str) -> Optional[str]:
 
 
 def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
-    """Why `rate` does not go with `audio_format` (a sentence), or None when it does (14.4.1).
+    """Why `rate` does not go with `audio_format` (a sentence), or None when it does.
 
     Called by: the same places as quality_problem().
     """
@@ -430,7 +404,7 @@ def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
 
 
 def channels_problem(audio_format: str, channels: str) -> Optional[str]:
-    """Why `channels` does not go with `audio_format` (a sentence), or None when it does (14.4.2).
+    """Why `channels` does not go with `audio_format` (a sentence), or None when it does.
 
     Called by: the same places as quality_problem().
     """
@@ -462,7 +436,7 @@ def _max_kbps(audio_format: str, rate: str, channels: str) -> Optional[int]:
 
 
 def encoding_problem(audio_format: str, quality: str, rate: str, channels: str = "auto") -> Optional[str]:
-    """Why these settings cannot make a file together (a sentence), or None when they can (14.4.2).
+    """Why these settings cannot make a file together (a sentence), or None when they can.
 
     Each setting must suit the format (quality_problem, sample_rate_problem,
     channels_problem), and the bitrate must be one the encoder can really
@@ -489,8 +463,6 @@ _BROWSERS = (
     "opera", "safari", "vivaldi", "whale",
 )
 
-# File and folder names. The three .yt-*.json files live inside the
-# library folder (see section 9).
 _DEFAULT_LIBRARY = "~/Music/YTMusic"
 _INDEX_NAME = ".yt-index.json"
 _QUEUE_NAME = ".yt-queue.json"
@@ -500,8 +472,6 @@ FALLBACK_ALBUM = "Unknown Album"
 _AUDIO_EXTS = (".m4a", ".opus", ".mp3", ".flac", ".wav", ".webm", ".mkv", ".mp4")
 _ALBUM_BROWSE_PREFIX = "MPREb_"
 _STATE_DIR_NAME = "ytmusic-cli"
-# The lock that lets only one copy of the tool start the kept-alive mpv at a
-# time (see _mpv_start_lock), and how long a second copy waits for it.
 _START_LOCK_NAME = "mpv-start.lock"
 _START_LOCK_WAIT = 30.0
 _MAX_FS_COMPONENT_BYTES = 180
@@ -510,10 +480,8 @@ _MAX_FS_COMPONENT_BYTES = 180
 _MPV_TAG_ENV = "YTMUSIC_CLI_KEEPALIVE"
 _MPV_TAG_FG_PREFIX = "fg-"
 
-# How long a saved search stays usable: 14 days, in seconds.
 _LAST_SEARCH_TTL = 14 * 24 * 60 * 60
 
-# What mpv's yt-dlp is told when MPV_YTDL_OPTIONS is not set.
 _DEFAULT_YTDL_OPTIONS = "extractor-args=youtube:player_client=android"
 _KNOWN_CLIENTS = frozenset({
     "web", "android", "ios", "tv", "tv_embedded",
@@ -524,10 +492,6 @@ _DEFAULT_ACOUSTID_KEY_FILE = Path(
     "~/Documents/Programming/Text Files/metadata_AcoustID_APIKey.txt"
 )
 
-# Saved cookie files (see the "Saved cookie files" block just above
-# _is_transient()). cookies.json and the default cookie folder live in
-# ~/.config/ytmusic-cli. Only encrypted NAME.enc profiles whose names match
-# _PROFILE_NAME_RE count as saved profiles.
 _COOKIE_DEFAULT_FOLDER = "cookies"
 _COOKIE_CONFIG_NAME = "cookies.json"
 _COOKIE_CONFIG_MAX_BYTES = 64 * 1024
@@ -535,15 +499,8 @@ _COOKIE_MAX_BYTES = 1024 * 1024
 _COOKIE_CONTEXTS = ("download", "mpv")
 _COOKIE_DOMAINS = ("youtube.com", "google.com")
 _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-# The private copy mpv's yt-dlp reads. Each mpv gets its own, inside its
-# private ytm-* folder, so it is deleted together with that folder.
 _MPV_COOKIE_COPY = "mpv-cookies.txt"
 
-# Patterns ("regular expressions") used to check or clean text.
-#   _RAW_ID_RE        what a YouTube ID may look like
-#   _UNSAFE_FS_CHARS  characters not allowed in file names
-#   _CONTROL_RE       control characters (newline, escape ...)
-#   _INVISIBLE_RE     zero-width and text-direction characters
 _RAW_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
 _SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
 _UNSAFE_FS_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
@@ -554,9 +511,6 @@ _JSON_UNSAFE_RE = re.compile(
 _INVISIBLE_RE = re.compile(
     "[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]"
 )
-# The only web hosts a link may point to (checked by _validate_host), and
-# the standard places a trusted copy of each helper program lives
-# (checked by _resolve_tool).
 _ALLOWED_HOSTS = ("music.youtube.com", "youtube.com", "youtu.be", "www.youtube.com")
 # /opt/homebrew/bin is Homebrew on an Apple-silicon Mac (on an Intel Mac it
 # is /usr/local/bin). A window started from the Dock does not have Homebrew
@@ -568,7 +522,6 @@ _TRUSTED_FFMPEG = ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bi
 _TRUSTED_FPCALC = ("/usr/bin/fpcalc", "/usr/local/bin/fpcalc", "/opt/homebrew/bin/fpcalc")
 _TRUSTED_GPG_DIRS = ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin")
 _TRUSTED_NOTIFY = ("/usr/bin/notify-send", "/usr/local/bin/notify-send")
-# The only yt-dlp extractor settings MPV_YTDL_OPTIONS may set.
 _YTDL_EXTRACTOR_ARG_KEYS = frozenset({
     "player_client", "player_skip", "skip", "lang", "formats", "po_token",
     "visitor_data", "data_sync_id", "player_js_variant", "fetch_pot",
@@ -606,6 +559,15 @@ FALLBACK_WAIT, MAX_WAIT, TTL = 5.0, 30.0, 7200.0
 ARGS_FILE = os.path.join(HERE, 'ytdl-args.json')
 
 
+def trace(what):
+    if os.environ.get('YTMUSIC_TRACE', '').strip().lower() in ('', '0', 'false', 'no', 'off'):
+        return
+    try:
+        print('[trace] ytdl-launcher: ' + what, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        return
+
+
 def split(args):
     if '-J' not in args:
         return None, None
@@ -627,9 +589,16 @@ def cache_file(opts, url):
 def save(path, obj):
     tmp = '%s.tmp%d' % (path, os.getpid())
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
-        json.dump(obj, fh)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+            json.dump(obj, fh)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def load_fresh(path):
@@ -641,6 +610,16 @@ def load_fresh(path):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return None
+
+
+def forget(path):
+    # Delete a saved answer that must not be used again (one that was refused).
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        trace('could not delete a refused answer (%s)' % type(exc).__name__)
 
 
 def resolve(opts, url):
@@ -657,9 +636,50 @@ def resolve(opts, url):
             times = [x for x in times if isinstance(x, (int, float)) and not isinstance(x, bool)]
             if times:
                 ready = min(max(times) + 0.5, now + MAX_WAIT)
-        except (ValueError, AttributeError, TypeError):
-            pass
+        except (ValueError, AttributeError, TypeError) as exc:
+            trace('could not read when the stream is ready (%s); using the fixed wait'
+                  % type(exc).__name__)
     return proc.returncode, text, ready
+
+
+# Every control character (0 to 31 and 127), line breaks included. mpv 0.42 refuses
+# the same set in a playlist-entry URL, and older mpv builds do not check at all.
+CONTROL_CHARS = frozenset([chr(code) for code in range(32)] + [chr(127)])
+# Free text that mpv never reads (descriptions, tags, comments). Their subtrees are
+# skipped, because they routinely contain line breaks. Every other string is checked,
+# so a field mpv does read cannot slip through by having an unexpected name.
+FREE_TEXT_FIELDS = frozenset(['description', 'tags', 'categories', 'comments'])
+MAX_ANSWER_DEPTH = 50
+
+
+def field_problem(value, depth):
+    if depth > MAX_ANSWER_DEPTH:
+        return 'nests deeper than 50 levels'
+    if isinstance(value, dict):
+        for name, item in value.items():
+            if name in FREE_TEXT_FIELDS:
+                continue
+            found = field_problem(item, depth + 1)
+            if found:
+                return found
+    elif isinstance(value, list):
+        for item in value:
+            found = field_problem(item, depth + 1)
+            if found:
+                return found
+    elif isinstance(value, str) and not CONTROL_CHARS.isdisjoint(value):
+        return ('contains a line break or control character in a field mpv reads '
+                '(the CVE-2026-123095 injection pattern)')
+    return None
+
+
+# Why mpv must not get this yt-dlp answer: a short reason, or None if it may.
+def answer_problem(text):
+    try:
+        answer = json.loads(text)
+    except (ValueError, RecursionError):
+        return 'is not valid JSON, or nests too deeply'
+    return field_problem(answer, 0)
 
 
 argv = sys.argv[1:]
@@ -672,16 +692,22 @@ if len(argv) == 2 and argv[0] == '--ytm-prefetch':
     if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
         sys.exit(3)
     path = cache_file(opts, argv[1])
-    if load_fresh(path) is not None:
-        sys.exit(0)
+    kept = load_fresh(path)
+    if kept is not None:
+        if answer_problem(kept['text']) is None:
+            sys.exit(0)
+        forget(path)                     # kept, but refused: never used again
     for name in os.listdir(HERE):
         if name.startswith('resolved-') and load_fresh(os.path.join(HERE, name)) is None:
             try:
                 os.unlink(os.path.join(HERE, name))
-            except OSError:
-                pass
+            except OSError as exc:
+                trace('could not delete an old look-ahead answer (%s)' % type(exc).__name__)
     code, text, ready = resolve(opts, argv[1])
     if code == 0 and text.strip():
+        if answer_problem(text) is not None:
+            trace('look-ahead: a refused answer is not kept')
+            sys.exit(1)
         save(path, {'created': time.time(), 'ready_at': ready, 'text': text})
     sys.exit(code)
 
@@ -693,9 +719,15 @@ if url is None:
 
 try:
     save(ARGS_FILE, opts)
-except OSError:
-    pass
-entry = load_fresh(cache_file(opts, url))
+except (OSError, TypeError, ValueError) as exc:
+    trace('could not save the options for the look-ahead helper (%s); '
+          'the next track is not fetched early' % type(exc).__name__)
+cache_path = cache_file(opts, url)
+entry = load_fresh(cache_path)
+if entry is not None and answer_problem(entry['text']) is not None:
+    forget(cache_path)                   # a kept answer that fails the check is never used
+    trace('a kept answer was refused; asking yt-dlp again')
+    entry = None
 if entry is not None:
     text, ready = entry['text'], float(entry.get('ready_at') or 0)
 else:
@@ -703,6 +735,10 @@ else:
     if code != 0:
         sys.stdout.buffer.write(text.encode('utf-8'))
         sys.exit(code)
+problem = answer_problem(text)
+if problem is not None:
+    print('ytdl-launcher: refused a yt-dlp answer that ' + problem, file=sys.stderr, flush=True)
+    sys.exit(1)
 delay = min(ready - time.time(), MAX_WAIT)
 if delay > 0:
     time.sleep(delay)
@@ -710,18 +746,14 @@ sys.stdout.buffer.write(text.encode('utf-8'))
 sys.stdout.flush()
 sys.exit(0)
 """
-# Limits for the stream pause and the look-ahead helper.
 _MAX_STREAM_WAIT = 30.0
 _PREFETCH_AHEAD = 2
 _PREFETCH_POLL = 2.0
 _ID_PREFIXES = ("MPREb_", "OLAK5uy_", "VL", "PL", "UC", "RD", "OL", "FL")
 
-# Oldest versions considered safe (see SECURITY NOTES at the top).
 _MIN_YTDLP_VERSION = "2026.06.09"
 _MIN_MPV_VERSION = (0, 42, 0)
 
-# Upper limits on input sizes and option values. They exist so a huge or
-# hostile input cannot exhaust memory or flood the screen.
 _MAX_INPUT = 2048
 _MAX_QUERY = 1000
 _MAX_METADATA = 512
@@ -737,9 +769,6 @@ _ALBUM_FILL_MODES = ("ask", "playlist", "loose", "search", "versions", "none")
 _SEARCH_TITLE_RATIO = 0.85
 _LOOSE_TITLE_RATIO = 0.8
 
-# Network politeness, used by YouTubeMusic._call(): a random pause
-# before every call, and longer waits between retries. An error whose
-# text contains one of _TRANSIENT_MARKERS is treated as temporary.
 _JITTER_RANGE = (0.4, 1.2)
 _BACKOFF_BASE = 3.0
 _BACKOFF_JITTER = (0.5, 1.5)
@@ -755,7 +784,6 @@ _TRANSIENT_MARKERS = (
     "unexpected_eof", "ssl: unexpected_eof",
 )
 
-# Timing for playback checks, in seconds.
 _PLAYBACK_VERIFY_SECONDS = 25.0
 _PLAYBACK_RETRY_DELAY = 5.0
 _PLAYBACK_RETRY_MAX = 3
@@ -763,24 +791,22 @@ _MPV_REPLY_TIMEOUT = 5.0
 _ORPHAN_MIN_AGE = 15.0
 _FFMPEG_TIMEOUT = 600.0
 
-# The background downloader (section 8b). Download threads 1 and 2 run the
-# normal downloads; thread 3 holds the tracks that wait for an answer from you.
 _DL_NORMAL_THREADS = 2
-_DL_SOCKET_NAME = "downloader.sock"            # how commands talk to the session
-_DL_START_LOCK_NAME = "downloader.lock"        # one copy at a time starts a session
+_DL_SOCKET_NAME = "downloader.sock"
+_DL_START_LOCK_NAME = "downloader.lock"
 _DL_ATTENTION_NAME = "download-attention"      # the fixed, read-only banner file
-_DL_ALBUMFILL_NAME = "download-albumfill"      # the second banner: an album needs --album-fill
-_DL_REPORTS_NAME = "download-reports.json"     # what the last jobs did
+_DL_ALBUMFILL_NAME = "download-albumfill"
+_DL_REPORTS_NAME = "download-reports.json"
 _DL_TRACE_NAME = "downloader.trace"            # the session's trace (YTMUSIC_TRACE=1 only)
 _DL_IDLE_EXIT = 600.0          # seconds with nothing to do before the session quits
 _DL_QUESTION_MAX_AGE = 21600.0 # an unanswered question is dropped after 6 hours
-_DL_REQUEST_MAX = 4 * 1024 * 1024  # biggest message accepted on the socket
-_DL_MAX_TRACKS = 1000          # most tracks in one queued download
-_DL_MAX_QUESTIONS = 200        # most questions waiting on thread 3 at once
-_DL_MAX_WAITING = 5000         # most tracks waiting in all queues together
+_DL_REQUEST_MAX = 4 * 1024 * 1024
+_DL_MAX_TRACKS = 1000
+_DL_MAX_QUESTIONS = 200
+_DL_MAX_WAITING = 5000
 _DL_READ_TIMEOUT = 10.0        # seconds one socket message may take to arrive
-_DL_NUMBER_MAX = 100000        # largest track number / count accepted on the socket
-_DL_MAX_REPORTS = 20           # how many finished-job reports are kept
+_DL_NUMBER_MAX = 100000
+_DL_MAX_REPORTS = 20
 _DL_START_WAIT = 8.0           # seconds a command waits for a new session to be ready
 _DL_STOP_WAIT = 300.0          # seconds `--stop` lets a running track finish
 _DL_SOCKET_PATH_MAX = 100      # unix socket paths must stay under about 108 bytes
@@ -790,8 +816,6 @@ _ATTENTION_TEXT = (
     "You have a download issue that needs resolving. Use -> download --status "
     "to get updates about potential problems that need your input for resolution."
 )
-# The second banner: an album was queued with tracks missing and nothing
-# could ask you how to fill them. Fixed text too. Shown once, then cleared.
 _ALBUMFILL_TEXT = (
     "An album you queued or downloaded is missing tracks and no menu could ask "
     "you how to fill them. Run it again with --album-fill playlist, loose, "
@@ -805,8 +829,6 @@ class YTMusicWrapperError(Exception):
 
 class UntrustedProgramError(YTMusicWrapperError):
     """UNTRUSTED-BROWSER: a browser program failed the ownership check (_program_trust).
-
-    Its message starts with "UNTRUSTED-BROWSER:" so it is easy to search for.
     """
 
 

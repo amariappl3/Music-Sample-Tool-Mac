@@ -1,13 +1,6 @@
 """ytmusic_cli/hardening.py: checking and cleaning everything that comes from outside.
 
-Text from the network or the command line, program paths (mpv, yt-dlp,
-ffmpeg), private folders, the trace output (_trace), mpv's start options, and
-the URL helpers that turn IDs into YouTube links and back. Most other modules
-build on these helpers.
-
-Sections in this file (same numbers as in 12.2.1):
-    3. HARDENING HELPERS
-    5. URL HELPERS
+Overview: Beginner Guide, chapter "ytmusic_cli/hardening.py".
 """
 
 
@@ -46,9 +39,6 @@ from .constants import (
 
 def _strip_control(value: str) -> str:
     """Remove control characters (newlines, escape codes ...) from text.
-
-    Text from YouTube or from a file could contain terminal escape codes.
-    Stripping them keeps output and file names safe.
 
     Called by: 22 functions, e.g. LastSearch.matches(),
     SearchResult.__str__(), YouTubeMusic.get_charts().
@@ -165,7 +155,7 @@ def _mpv_parent_dir() -> Path:
 
     That runtime folder is in memory and only you can open it; other users
     cannot even see the ytm-* names, unlike in /tmp. Falls back to
-    ~/.cache/ytmusic-cli/mpv, and only then to the temp folder (as 12.2.1 did).
+    ~/.cache/ytmusic-cli/mpv, and only then to the temp folder.
     Called by: MpvSession.open_persistent(), _mpv_parent_dirs().
     """
     state = _private_state_dir()
@@ -178,7 +168,7 @@ def _mpv_parent_dir() -> Path:
 
 def _mpv_parent_dirs() -> tuple[Path, ...]:
     """Every folder an mpv socket of ours may be in: the current one, and the temp
-    folder (an mpv started by 12.2.1 may still be running from there).
+    folder.
     Called by: _safe_socket_path(), _remove_socket_dir().
     """
     return tuple(dict.fromkeys((_mpv_parent_dir().resolve(), Path(tempfile.gettempdir()).resolve())))
@@ -221,7 +211,7 @@ def _peer_credentials_ok(sock: socket.socket) -> bool:
     """True if the process on the other end of the socket runs as us.
 
     Linux: asks SO_PEERCRED; another account, or no answer, is refused.
-    Mac (14.2.2, "shadow" stage): asks LOCAL_PEERCRED (macos.peer_uid)
+    Mac: asks LOCAL_PEERCRED (macos.peer_uid)
     but still allows the connection; another account is warned about once
     per run, no answer is a trace line (_mac_peer_shadow). The stages are
     explained in ytmusic_cli/macos.py, "WHO IS ON THE OTHER END OF A SOCKET".
@@ -231,7 +221,7 @@ def _peer_credentials_ok(sock: socket.socket) -> bool:
     """
     if not hasattr(socket, "SO_PEERCRED"):
         if IS_MAC:
-            _mac_peer_shadow(sock)      # stage 3 (enforce) will be: return peer_uid(sock) == os.getuid()
+            _mac_peer_shadow(sock)
         return True
     try:
         creds = sock.getsockopt(
@@ -243,7 +233,7 @@ def _peer_credentials_ok(sock: socket.socket) -> bool:
     return uid == os.getuid()
 
 
-_mac_peer_warned = False        # the shadow warning is shown once per run
+_mac_peer_warned = False
 
 
 def _mac_peer_shadow(sock: socket.socket) -> None:
@@ -342,7 +332,6 @@ def _validate_mpv_ytdl_options() -> None:
             "Unknown values are silently ignored by yt-dlp.", error=True)
 
 
-# Small memory so each helper program is searched for only once.
 _RESOLVED_TOOLS: dict[str, str] = {}
 _MPV_YTDL_SUPPORT_CACHE: dict[tuple[str, float], bool] = {}
 
@@ -719,7 +708,6 @@ def _ytdlp_for_mpv(private_dir: Path) -> str:
                          | getattr(os, "O_NOFOLLOW", 0), 0o700)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(script)
-            # Try the launcher once. If it cannot print a version, fall back below.
             probe = subprocess.run([str(launcher), "--version"],
                                    capture_output=True, text=True, timeout=30.0,
                                    cwd=str(private_dir))
@@ -886,7 +874,6 @@ def _mpv_safe_url(url: str) -> str:
         raise YTMusicWrapperError(
             "Refusing a playback target containing newlines or control characters."
         )
-    # Case (a): a web link. Must be YouTube; always sent as https://www...
     if url.startswith(("http://", "https://")):
         _validate_host(url)
         if url.startswith("http://"):
@@ -894,7 +881,6 @@ def _mpv_safe_url(url: str) -> str:
         if url.startswith("https://music.youtube.com/"):
             return "https://www.youtube.com/" + url[len("https://music.youtube.com/"):]
         return url
-    # Case (b): a local file. Must be an absolute path to an existing audio file.
     path = Path(url)
     if not path.is_absolute() or path.suffix.lower() not in _AUDIO_EXTS:
         raise YTMusicWrapperError(
@@ -974,16 +960,24 @@ def _new_staging_dir(library_root: Path) -> Path:
 def _ensure_not_symlink(path: Path, description: str) -> None:
     """Raise if `path` is a symlink, so we never write through a planted link.
 
+    Nothing there yet (or a missing folder on the way) is fine: there is no
+    link to follow. Any other failure to look (no permission, an I/O error)
+    is refused, because "could not check" must not count as "checked".
     Called by: LastSearchCache.save(), LibraryIndex._save_locked(),
     PersistentQueue._save_locked(), _retag_existing().
     """
     try:
-        if path.is_symlink():
-            raise YTMusicWrapperError(
-                f"Refusing to overwrite symlinked {description}: {path}"
-            )
-    except OSError:
-        pass
+        st = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except (OSError, ValueError) as exc:
+        raise YTMusicWrapperError(
+            f"Refusing to write the {description}: it could not be checked "
+            f"({type(exc).__name__})") from None
+    if stat.S_ISLNK(st.st_mode):
+        raise YTMusicWrapperError(
+            f"Refusing to overwrite symlinked {description}: {path}"
+        )
 
 
 def _reset_requests_session(session: Any) -> bool:
@@ -1038,8 +1032,6 @@ def _extract_ssl_eof(exc: BaseException) -> bool:
     return False
 
 
-# (13.0.0: moved here from section 5c. Saved cookie files, so that no module has to
-# import from a module above it.)
 def _ensure_private_dir(path: Path) -> Path:
     """Create `path` if needed as a folder only you can change, and return it.
 
@@ -1061,8 +1053,6 @@ def _ensure_private_dir(path: Path) -> Path:
     return path
 
 
-# (13.0.0: moved here from section 5d. Retries, locks, state, so that no module has to
-# import from a module above it.)
 @functools.lru_cache(maxsize=1)
 def _private_state_dir() -> Optional[Path]:
     """Find (or create) a folder only we can read, for small state files.
@@ -1096,8 +1086,6 @@ def _private_state_dir() -> Optional[Path]:
     return None
 
 
-# (13.0.0: moved here from section 8. Download, so that no module has to
-# import from a module above it.)
 def _version_tuple(text: str) -> tuple[int, int, int, int]:
     """Turn "2026.06.09" into (2026, 6, 9, 0) so versions can be compared.
 
@@ -1215,7 +1203,6 @@ def extract_id(value: str, prefer: str = "v") -> str:
     if len(value) > _MAX_INPUT:
         raise YTMusicWrapperError(f"Given ID or URL exceeds {_MAX_INPUT} characters.")
     _reject_handles(value)
-    # No http(s) prefix: either a link typed without it, or a bare ID.
     if not value.startswith(("http://", "https://")):
         first_piece = value.split("/")[0].lower()
         if "youtube.com" in first_piece or "youtu.be" in first_piece:
@@ -1230,8 +1217,6 @@ def extract_id(value: str, prefer: str = "v") -> str:
     _validate_host(value)
     parsed = urlparse(value)
     query = parse_qs(parsed.query)
-    # From here on it is a link: try ?v= / ?list=, then youtu.be/ID, then
-    # paths such as /browse/ID or /channel/ID.
     for key in (("list", "v") if prefer == "list" else ("v", "list")):
         if query.get(key) and _RAW_ID_RE.match(query[key][0]):
             return query[key][0]

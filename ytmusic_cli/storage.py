@@ -1,13 +1,6 @@
 """ytmusic_cli/storage.py: files the program keeps between runs.
 
-Retry rules, file locks, the private state folder, the record of which mpv
-is "ours", the library folder and file names, album-title matching, and the
-persistent state: library index, last-search cache and the queue.
-
-Sections in this file (same numbers as in 12.2.1):
-    5d. RETRIES, FILE LOCKS, PRIVATE STATE AND THE "WHICH MPV IS OURS" RECORD
-    5f. LIBRARY FOLDER, FILE NAMES AND ALBUM MATCHING
-    9. PERSISTENT STATE (library index, last-search cache, queue)
+Overview: Beginner Guide, chapter "ytmusic_cli/storage.py".
 """
 
 
@@ -56,7 +49,6 @@ def _is_transient(exc: BaseException) -> bool:
 
     Called by: YouTubeMusic._call().
     """
-    # An HTTP status decides directly: 429 (slow down) and 5xx are temporary.
     status = getattr(getattr(exc, "response", None), "status_code", None)
     if isinstance(status, int):
         return status == 429 or status >= 500
@@ -73,8 +65,6 @@ def _is_transient(exc: BaseException) -> bool:
 @contextlib.contextmanager
 def _file_lock(lock_path: Path):
     """Hold an exclusive lock on `lock_path` for the length of a `with` block.
-
-    This stops two copies of the tool from writing the same file at once.
 
     Called by: 12 functions, e.g. LastSearchCache.load(),
     LastSearchCache.save(), LibraryIndex.lookup().
@@ -298,7 +288,6 @@ def sanitize_fs_component(name: str, fallback: str = "_") -> str:
     return fallback if name in ("", ".", "..") else (name or fallback)
 
 
-# Library folders we have already warned about, to warn only once.
 _WARNED_ROOTS: set[str] = set()
 
 
@@ -312,8 +301,6 @@ def library_root_from_arg(value: Optional[str]) -> Path:
     _prepare_run(), services.library_root().
     """
     if value is not None and not _strip_control(str(value)).strip():
-        # 13.0.0: a blank --outdir ("" or only spaces) used to mean the current
-        # folder (or silently the default); it is a typing mistake, so say so.
         raise YTMusicWrapperError(
             "--outdir is empty. Give a folder, or leave --outdir out to use "
             f"{_DEFAULT_LIBRARY}.")
@@ -368,8 +355,6 @@ def _true_category(value: str, fallback: str) -> str:
     return cleaned if cleaned else fallback
 
 
-# Curly quotes and long dashes mapped to their plain forms, so that
-# "Don't" typed two different ways still compares equal.
 _TITLE_FOLD = str.maketrans({
     "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
@@ -378,8 +363,6 @@ _TITLE_FOLD = str.maketrans({
 
 def _normalize_title_for_match(title: Any) -> str:
     """Reduce a title to a comparable form: lower case, no punctuation.
-
-    Used wherever two titles are compared during album matching.
 
     Called by: YouTubeMusic.fill_from_other_versions(),
     YouTubeMusic.find_album_track(), _album_loose_plan(),
@@ -431,14 +414,12 @@ def _match_playlist_row(title: Any, track_number: Optional[int],
                   if _normalize_title_for_match(r.get("title")) == norm]
     if not same_title:
         return None, ""
-    # Best evidence: same title AND same track number.
     if track_number is not None:
         numbered = [r for r in same_title if _row_track_number(r) == track_number]
         if len(numbered) == 1:
             return numbered[0], "number"
         if len(numbered) > 1:
             return None, ""
-    # Next best: the only row with this title, unless its number disagrees.
     if len(same_title) == 1:
         row_number = _row_track_number(same_title[0])
         if row_number is None or track_number is None or row_number == track_number:
@@ -451,7 +432,7 @@ def _match_playlist_row(title: Any, track_number: Optional[int],
 # ============================================================================
 
 def _say_record_removed(video_id: str, entry: dict[str, Any]) -> None:
-    """Say that a library record was removed because its file is gone (14.1.3).
+    """Say that a library record was removed because its file is gone.
 
     Every part comes from the index file, so each is made safe to show
     (_safe_terminal_text) and the path is shortened if very long.
@@ -472,7 +453,6 @@ class LibraryIndex:
     Stored in <library>/.yt-index.json. It lets `play` and the queue use a
     local file instead of streaming.
     """
-    # One shared index per library folder (shared()); _SHARED_LOCK guards the dict.
     _SHARED: "dict[str, LibraryIndex]" = {}
     _SHARED_LOCK = threading.Lock()
 
@@ -484,7 +464,7 @@ class LibraryIndex:
         3 seconds): the index is read once and then only when the file
         changed on disk (_load_locked compares _file_stamp), instead of being
         read anew on every call (~15 ms at 5,000 downloads). Its methods take
-        its own lock, so threads may share it (14.2.1).
+        its own lock, so threads may share it.
         Called by: _playing_queue_index().
         """
         key = os.path.abspath(root)
@@ -587,7 +567,7 @@ class LibraryIndex:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(self._data, fh, indent=2, ensure_ascii=False)
             os.replace(tmp_path, self.index_path)
-            self._stamp = self._file_stamp()     # what is in memory = what is on disk
+            self._stamp = self._file_stamp()
         except (OSError, ValueError) as exc:
             get_ui().say(f"Warning: failed to persist library index: {exc}", error=True)
             with contextlib.suppress(OSError):
@@ -597,8 +577,7 @@ class LibraryIndex:
         """Return the downloaded file for a video ID, or None.
 
         An entry whose file has been deleted (or moved) is removed from the
-        index, and that is said once, naming the track and the old path
-        (_say_record_removed, 14.1.3), so a track that "disappears" from
+        index, and that is said once, naming the track and the old path, so a track that "disappears" from
         your library is never a mystery.
 
         Called by: 11 functions, e.g. YouTubeMusic._rebuild_album_rows(),
@@ -631,7 +610,7 @@ class LibraryIndex:
     def lookup_by_path(self, path: Path) -> Optional[str]:
         """The reverse lookup: which video ID does this file belong to?
 
-        Fast path (14.2.1): mpv plays the very path text the index holds, so
+        Fast path: mpv plays the very path text the index holds, so
         the stored texts are compared first, in memory, and only that one
         file is checked on disk. Only when no text matches (a link, another
         spelling of the path) is every file resolved, as before. At 5,000
@@ -738,8 +717,6 @@ class LastSearch:
 
 class LastSearchCache:
     """Reads and writes <library>/.yt-last-search.json.
-
-    This is what --use-last and --from-cache read.
     """
     def __init__(self, root: Path) -> None:
         """Set up the paths of the cache file and its lock.
@@ -846,8 +823,6 @@ class PersistentQueue:
         self._entries: list[QueueEntry] = []
         self._loaded = False
         self._session_id: Optional[str] = None
-        # The order before the first shuffle (None: nothing to undo). Stored in
-        # the same file as "before_shuffle"; older versions ignore it.
         self._before_shuffle: Optional[list[QueueEntry]] = None
 
     def _load_locked(self) -> None:
@@ -1106,7 +1081,6 @@ class PersistentQueue:
                     alive = True
                 except OSError:
                     alive = False
-            # mpv still answers: the stored session ID is still true.
             if alive:
                 return
             self._session_id = None

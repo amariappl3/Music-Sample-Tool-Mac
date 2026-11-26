@@ -1,12 +1,6 @@
-"""ytmusic_gui/icons.py: make_icon(), the window's small icons, drawn in the theme's colours (14.2.0).
+"""ytmusic_gui/icons.py: make_icon(), the window's small icons, drawn in the theme's colours.
 
-    player   play, pause, next, previous, stop        (PlayerBar)
-    pages    listen, downloads, logins, browse, help  (Sidebar)
-
-Drawn with QPainter into transparent pixmaps: the same on Linux and macOS
-(desktop icon themes differ, and macOS has none), sharp at any size, and
-re-drawn in the new colours when the theme changes. Nothing is read from
-a file.
+Overview: Beginner Guide, chapter "ytmusic_gui/icons.py".
 """
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -72,12 +66,12 @@ def _shape(painter: QPainter, kind: str, s: float, color: QColor) -> None:
     elif kind == "stop":
         painter.drawRoundedRect(QRectF(s * 0.27, s * 0.27, s * 0.46, s * 0.46), 3, 3)
     elif kind in ("next", "previous"):
-        if kind == "previous":                       # draw "next", mirrored
+        if kind == "previous":
             painter.translate(s, 0)
             painter.scale(-1, 1)
         triangle(s * 0.22, s * 0.64)
         painter.drawRoundedRect(QRectF(s * 0.66, s * 0.22, s * 0.11, s * 0.56), 2, 2)
-    elif kind == "listen":                           # a music note
+    elif kind == "listen":
         painter.drawEllipse(QRectF(s * 0.18, s * 0.60, s * 0.30, s * 0.24))
         painter.drawRect(QRectF(s * 0.40, s * 0.16, s * 0.08, s * 0.58))
         flag = QPainterPath(QPointF(s * 0.44, s * 0.16))
@@ -85,24 +79,24 @@ def _shape(painter: QPainter, kind: str, s: float, color: QColor) -> None:
         flag.cubicTo(s * 0.70, s * 0.38, s * 0.58, s * 0.32, s * 0.44, s * 0.32)
         flag.closeSubpath()
         painter.drawPath(flag)
-    elif kind == "downloads":                        # an arrow into a tray
+    elif kind == "downloads":
         outline(s * 0.09)
         painter.drawLine(QPointF(s * 0.5, s * 0.16), QPointF(s * 0.5, s * 0.60))
         painter.drawPolyline([QPointF(s * 0.30, s * 0.42), QPointF(s * 0.5, s * 0.62),
                               QPointF(s * 0.70, s * 0.42)])
         painter.drawPolyline([QPointF(s * 0.18, s * 0.66), QPointF(s * 0.18, s * 0.82),
                               QPointF(s * 0.82, s * 0.82), QPointF(s * 0.82, s * 0.66)])
-    elif kind == "logins":                           # a key
+    elif kind == "logins":
         outline(s * 0.09)
         painter.drawEllipse(QRectF(s * 0.14, s * 0.30, s * 0.32, s * 0.32))
         painter.drawLine(QPointF(s * 0.46, s * 0.46), QPointF(s * 0.86, s * 0.46))
         painter.drawLine(QPointF(s * 0.74, s * 0.46), QPointF(s * 0.74, s * 0.62))
         painter.drawLine(QPointF(s * 0.86, s * 0.46), QPointF(s * 0.86, s * 0.60))
-    elif kind == "browse":                           # a magnifying glass
+    elif kind == "browse":
         outline(s * 0.09)
         painter.drawEllipse(QRectF(s * 0.16, s * 0.16, s * 0.44, s * 0.44))
         painter.drawLine(QPointF(s * 0.54, s * 0.54), QPointF(s * 0.82, s * 0.82))
-    else:                                            # "help": a question mark in a circle
+    else:
         outline(s * 0.08)
         painter.drawEllipse(QRectF(s * 0.12, s * 0.12, s * 0.76, s * 0.76))
         font = QFont()

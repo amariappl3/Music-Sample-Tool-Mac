@@ -1,20 +1,6 @@
-"""ytmusic_gui/settings.py: the window's own settings, and the Settings dialog (14.1.0).
+"""ytmusic_gui/settings.py: the window's own settings, and the Settings dialog.
 
-What the terminal sets with global options, the window keeps between runs:
-    library folder   --outdir FOLDER
-    tracker          --no-tracker (the call-budget checker in yt_tracker.py)
-    auth file        --auth FILE (a ytmusicapi auth file used from the start;
-                     anonymous first means: leave it empty)
-    message log      shown or hidden (View > Show message log; 14.2.0)
-    theme            light/dark mode and accent colour (View > Theme; 14.2.0)
-    notes editor     the text editor the pop-out notes editor offers (14.4.1;
-                     asked the first time the pop-out opens)
-
-They are stored in window.json in your private config folder
-(~/.config/ytmusic-cli, made 0700), written atomically with 0600
-permissions, and read only if you own the file and it is small; anything
-unreadable or wrong is ignored with a message, never trusted. Options
-given to `gui` on the command line win for that run.
+Overview: Beginner Guide, chapter "ytmusic_gui/settings.py".
 """
 
 import json
@@ -47,9 +33,9 @@ class WindowSettings:
     use_tracker: bool = True
     auth: Optional[str] = None
     show_log: bool = True
-    theme_mode: str = theme.DEFAULT_MODE        # one of theme.MODES
-    theme_accent: str = theme.DEFAULT_ACCENT    # one of theme.ACCENTS
-    notes_editor: Optional[str] = None          # note_editors id; None: not chosen yet (14.4.1)
+    theme_mode: str = theme.DEFAULT_MODE
+    theme_accent: str = theme.DEFAULT_ACCENT
+    notes_editor: Optional[str] = None
 
 
 def _path() -> Path:
@@ -87,19 +73,18 @@ def load() -> WindowSettings:
         settings.use_tracker = raw["use_tracker"]
     if isinstance(raw.get("auth"), str) and raw["auth"].strip():
         settings.auth = clean(raw["auth"])
-    if isinstance(raw.get("show_log"), bool):         # absent in 14.1.x files: shown
+    if isinstance(raw.get("show_log"), bool):
         settings.show_log = raw["show_log"]
-    editor = raw.get("notes_editor")                   # absent before 14.4.1: not chosen yet
+    editor = raw.get("notes_editor")
     if isinstance(editor, str) and editor in note_editors.known_editor_ids():
         settings.notes_editor = editor
     elif editor is not None:
         get_ui().say(f"Warning: {path}: notes_editor is not a known text editor; you will be asked again.",
                      error=True)
-    # The theme: only a value the menu offers; anything else is said and replaced by the default.
     for key, offered in (("theme_mode", dict(theme.MODES)), ("theme_accent", dict(theme.ACCENTS))):
         value = raw.get(key)
         if value is None:
-            continue                                   # absent in 14.1.x files: the default
+            continue
         if isinstance(value, str) and value in offered:
             setattr(settings, key, value)
         else:
@@ -147,16 +132,14 @@ class SettingsDialog(QDialog):
         self.auth = text_box("No auth file (anonymous first)", _MAX_INPUT)
         self.auth.setText(current.auth or "")
         self.auth_button = QPushButton("Choose ...")
-        # 14.4.1: the text editor the pop-out notes editor offers (installed system editors only).
         self.notes_editor = QComboBox()
         self.notes_editor.setAccessibleName("Text editor for notes")
         self.notes_editor.addItem("Not chosen yet (asked when the pop-out editor opens)", None)
-        from .notes_box import editor_choices          # here: notes_box imports nothing from settings
+        from .notes_box import editor_choices
         for editor_id, label in editor_choices():
             self.notes_editor.addItem(label, editor_id)
         found = self.notes_editor.findData(current.notes_editor) if current.notes_editor else 0
         self.notes_editor.setCurrentIndex(max(found, 0))
-        # 14.4.1: archival copies of song notes, kept with the downloaded tracks (note --copies).
         self.note_copies = QComboBox()
         self.note_copies.setAccessibleName("Archival copies of notes")
         for value, label in (("none", "None (notes stay in the tool only)"),

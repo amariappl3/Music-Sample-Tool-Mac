@@ -1,13 +1,6 @@
 """ytmusic_cli/playback.py: playing music with mpv.
 
-Controlling the kept-alive mpv over its private socket (in your in-memory
-runtime folder, 13.0.0), the look-ahead helper, and foreground playback.
-Stopping lost mpv players (section 5e) is in mpv_cleanup.py.
-
-Sections in this file (same numbers as in 12.2.1):
-    10. MPV CONTROL
-    LOOK-AHEAD
-    11. FOREGROUND PLAYBACK
+Overview: Beginner Guide, chapter "ytmusic_cli/playback.py".
 """
 
 import contextlib
@@ -45,6 +38,7 @@ from .mpv_cleanup import _reap_orphan_mpv, _remove_socket_dir
 from .cookie_files import _cookie_copy
 from .download import _check_mpv_version
 from .ui import get_ui
+from .login_errors import _residual_note
 
 
 # ============================================================================
@@ -101,8 +95,6 @@ class MpvSession:
             raise YTMusicWrapperError(f"Failed to send to mpv: {exc}") from exc
         deadline = time.monotonic() + _MPV_REPLY_TIMEOUT
         while True:
-            # mpv sends one JSON object per line. Take complete lines from the
-            # buffer until the one answering our request_id turns up.
             while b"\n" in self._rbuf:
                 line, _, rest = bytes(self._rbuf).partition(b"\n")
                 self._rbuf = bytearray(rest)
@@ -167,8 +159,8 @@ class MpvSession:
                 self._stderr_buf.extend(chunk)
                 if len(self._stderr_buf) > _MAX_STDERR_BYTES:
                     del self._stderr_buf[:_MAX_STDERR_BYTES // 2]
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:
+            _trace("MpvSession._drain_stderr", f"stopped reading mpv's messages: {type(exc).__name__}")
 
     def log_tail(self, limit: int = 700) -> str:
         """The last warning/error lines from mpv's log file, for diagnostics.
@@ -254,20 +246,16 @@ class MpvSession:
         Called by: MpvSession.open_persistent() only (in kept-alive mode
         it takes the start lock, _mpv_start_lock, first).
         """
-        # Kept-alive mode: use the running mpv if there is one.
         if not foreground:
             existing = cls.reconnect()
             if existing is not None:
                 return existing
         mpv_bin = _resolve_tool("mpv", _TRUSTED_MPV)
         _check_mpv_version()
-        # A fresh private folder (mode 0700) holds the socket, the log, the
-        # yt-dlp launcher, the look-ahead cache and any cookie file copy.
         sock_dir = Path(tempfile.mkdtemp(prefix="ytm-", dir=_mpv_parent_dir()))
         sock_path = sock_dir / "mpv.sock"
         try:
             ytdl_bin = _ytdlp_for_mpv(sock_dir)
-        # Anything went wrong: do not leave a half-started mpv or its folder behind.
         except BaseException:
             shutil.rmtree(sock_dir, ignore_errors=True)
             raise
@@ -281,7 +269,6 @@ class MpvSession:
         cmd.extend(_mpv_common_args(ytdl_bin, audio_only, sock_dir,
                                     ytdl_is_launcher=(ytdl_bin == str(sock_dir / "yt-dlp"))))
         env = dict(os.environ)
-        # Tag the process so _reap_orphan_mpv() can recognise it later.
         env[_MPV_TAG_ENV] = (f"{_MPV_TAG_FG_PREFIX}{os.getpid()}" if foreground else "1")
         proc: Optional[subprocess.Popen] = None
         try:
@@ -297,7 +284,6 @@ class MpvSession:
                 )
             except OSError as exc:
                 raise YTMusicWrapperError(f"Failed to launch mpv: {exc}") from exc
-            # mpv creates the socket when it is ready. Wait up to 5 seconds for it.
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline:
                 if sock_path.exists():
@@ -662,7 +648,6 @@ class MpvSession:
         first_idx = max(0, min(start_index, len(targets) - 1))
         if start_playing:
             self._set("pause", False)
-        # The first loadfile replaces the playlist; the rest are appended.
         for i, target in enumerate(targets):
             mode = "replace" if i == 0 else "append"
             self._send(["loadfile", _mpv_safe_url(target), mode])
@@ -791,7 +776,6 @@ class MpvSession:
         index = self._entry_index(safe)
         if index is None:
             return "failed"
-        # mpv is idle: tell it to start the entry we just added.
         if self.current_position() < 0:
             self._set("playlist-pos", index)
         tries = 1
@@ -889,7 +873,6 @@ def _prefetch_loop(sock_path: Path) -> int:
                 session.close()
                 session = None
             continue
-        # Resolve each upcoming link once. `handled` remembers the last 50.
         for url in upcoming:
             if url in handled or _safe_remote_url(url) is None:
                 continue
@@ -924,7 +907,7 @@ def _process_gone(pid: int) -> bool:
         done, _status = os.waitpid(pid, os.WNOHANG)
         return done == pid
     except ChildProcessError:
-        pass  # not our child; fall through to the generic checks
+        pass
     except OSError:
         pass
     try:
@@ -1025,8 +1008,6 @@ def play_with_mpv(url: str, audio_only: bool = True, *, report: bool = True) -> 
             _remove_socket_dir(session._sock_path)
 
 
-# (13.0.0: moved here from section 14. Command handlers, so that no module has to
-# import from a module above it.)
 def _block_until_idle(session: MpvSession, poll: float = 1.0) -> None:
     """Wait until mpv has nothing left to play (used by --no-keep-alive).
 
@@ -1041,8 +1022,13 @@ def _block_until_idle(session: MpvSession, poll: float = 1.0) -> None:
             return
 
 
-# (13.0.0: moved here from section 14. Command handlers, so that no module has to
-# import from a module above it.)
+# Whole-word test for "this track needs a signed-in session" wording in a yt-dlp error.
+# \b stops "age" matching inside "message", "storage" or "page"; "confirm" is a prefix
+# so "confirm your age" and "confirmation" still match. Compiled once (it is reused).
+_SIGN_IN_ADVICE_WORDS = re.compile(
+    r"\b(?:age|sign[- ]?in|log[- ]?in|cookies?)\b|\bconfirm", re.IGNORECASE)
+
+
 def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                           probe: str = "") -> None:
     """Print the "mpv is not playing" explanation and what to try next.
@@ -1056,6 +1042,9 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
     if probe:
         print(f"  yt-dlp says: {probe}", file=sys.stderr)
         low = probe.lower()
+        residual = _residual_note(probe)
+        if residual:
+            print(f"  {residual}", file=sys.stderr)
         if "requested format is not available" in low or "unable to extract" in low:
             try:
                 ver = (yt_dlp.version.__version__ if yt_dlp is not None
@@ -1070,7 +1059,7 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                 "  page 'EJS' / `yt-dlp --help | grep js-runtimes`.\n",
                 file=sys.stderr,
             )
-        if any(k in low for k in ("age", "sign in", "confirm", "login", "cookies")):
+        if not residual and _SIGN_IN_ADVICE_WORDS.search(probe):
             print(
                 "\n  This track needs a signed-in YouTube session (age-restricted,\n"
                 "  which is common for explicit albums). Let yt-dlp borrow your\n"
@@ -1107,8 +1096,6 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
     )
 
 
-# (13.0.0: moved here from section 14. Command handlers, so that no module has to
-# import from a module above it.)
 def _probe_stream_error(url: str) -> str:
     """Ask yt-dlp directly why a link will not play; "" if yt-dlp is happy.
 

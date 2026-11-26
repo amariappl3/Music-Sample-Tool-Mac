@@ -1,17 +1,6 @@
 """ytmusic_gui/launch.py: open the window, after checking that PySide6 can be loaded safely.
 
-This file imports no Qt at the top. That way the checks below run before
-any PySide6 code is loaded, and a missing PySide6 is a clear message
-instead of an ImportError traceback.
-
-Before the window opens (14.1.0):
-  - it refuses to run as root (also through sudo): a window running as
-    root would read your logins and write your files as root, and Qt
-    loads plugins and settings that a root window should never trust;
-  - only one window may be open at a time: two windows would answer the
-    same downloader questions and fight over the player. A lock file in
-    your private runtime folder (window.lock, 0600) holds it; the lock
-    ends with the process, so a crash never leaves it stuck.
+Overview: Beginner Guide, chapter "ytmusic_gui/launch.py".
 """
 
 import fcntl
@@ -90,7 +79,6 @@ def run(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
               "here). Run it from your desktop, or use the commands instead.", file=sys.stderr)
         return 1
     try:
-        # Refuse a PySide6 that another account could change, before loading it.
         _check_libraries_for("PySide6")
     except YTMusicWrapperError as exc:
         print(f"Error: {exc}", file=sys.stderr)

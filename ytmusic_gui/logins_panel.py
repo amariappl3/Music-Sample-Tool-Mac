@@ -1,26 +1,6 @@
-"""ytmusic_gui/logins_panel.py: LoginsPanel, the Logins page (14.0.1; a sidebar page since 14.2.0).
+"""ytmusic_gui/logins_panel.py: LoginsPanel, the Logins page.
 
-    The login Play, Play queue and Download use now: chosen in the sidebar.
-    (what `cookies status` shows, re-read after every change)
-    Default login: [saved login 'yt' (keyring) v] for [Both v] [Use]
-    [Sign in with a browser ...] [Log out ...]
-    [x] Hold a saved login's password for 15 minutes (gpg-agent)   [Test]
-    [ ] Allow sign-in browsers owned by you, not root (less safe)
-    Auth file for album lookups: none   [Choose file ...] [Forget]
-    Cookie profiles ▸   (cookies import / folder / remove)
-        [Import a cookies.txt ...] name [   ] [ ] replace (--force) for [None v]
-        Profile folder: ~/.config/...  [Change ...] [Default]
-        [Remove a profile ...]
-
-The same actions as the `cookies` command, run on the "logins" background
-thread (a browser sign-in waits until you close that browser, so it must
-not hold up searches). Their messages go to the log at the bottom; any
-question they ask (which browser, a password, what to do with a new
-login) appears as a dialog. Anonymous first: nothing set here is used
-up front; a login is offered only after YouTube asks for a sign-in, and
-the auth file only when YouTube Music hides album tracks (and only when
-no login is saved: a saved login is offered first).
-`cookies choose` needs no button: the "Default login" list is the same menu.
+Overview: Beginner Guide, chapter "ytmusic_gui/logins_panel.py".
 """
 
 from pathlib import Path
@@ -37,7 +17,6 @@ from ytmusic_cli import services
 from .common import OptionsSection, ask_choice, ask_yes_no, clean, plain_label, text_box
 from .workers import JobRunner
 
-# What the "for" box offers: (label, the value services.login_use takes).
 _USE_FOR = [("Both", "both"), ("Downloads", "download"), ("Playback (mpv)", "mpv")]
 
 
@@ -98,8 +77,6 @@ class LoginsPanel(QWidget):
         folder_layout = QHBoxLayout(folder_row)
         for widget in (self.folder_label, self.folder_change_button, self.folder_default_button):
             folder_layout.addWidget(widget)
-        # row_widget, not widget: the loop above already uses `widget` for
-        # its own, narrower kinds of widget (mypy keeps one type per name).
         for label, row_widget in (("cookies import:", self.import_button),
                                   ("Name (--name):", self.import_name), ("", self.import_force),
                                   ("Default for (--for):", self.import_for),

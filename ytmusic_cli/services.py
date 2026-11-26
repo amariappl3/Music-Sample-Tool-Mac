@@ -1,42 +1,6 @@
 """ytmusic_cli/services.py: the shared core, everything a front end may call.
 
-The command line (cli.py) and the window (ytmusic_gui) are two "front
-ends" on the same program. This module is the window's only door into it:
-it gathers the functions that do the work and return plain data, so the
-window never has to know which module holds what.
-
-    start-up      startup(outdir), make_client(...), library_root(outdir)
-    searching     search(yt, words, kind, limit), did_you_mean(yt, words, kind)
-                  in_library(yt, results) (14.2.0: which are downloaded)
-    playing       play_result(yt, result), PlayOutcome
-    the player    player_status(), player_skip(), player_back(),
-                  player_pause(mode), player_seek(seconds) (14.2.0),
-                  player_quit(), PlayerStatus
-    the queue     queue_add(...), queue_state(root), queue_remove(root, n),
-                  queue_clear(root, all), queue_shuffle(root, undo=...),
-                  start_queue(root, start), and their
-                  result classes
-    logins        anonymous first: play_result and start_queue open a login
-                  only for a new mpv that streams, and offer your saved
-                  login (or, with none, "sign in now?") only after a
-                  sign-in error (commands_player)
-    downloads     start_download(...), download_status(), DownloadStatus,
-    (14.0.1)      DownloadQuestion, answer_download_question(...),
-                  stop_downloader(): the background downloader, as the
-                  `download` command and `download --status` use it
-    login         login_overview(), login_choices(), login_use(...),
-    settings      login_signin(), login_logout(...), login_keep(...),
-    (14.0.1)      login_keep_test(), login_user_browsers(...),
-                  login_set_auth_file(...): what the `cookies` command does
-    talking to    get_ui(), set_ui(), TerminalUI (see ui.py)
-    the user
-
-Rules for every function here:
-- It may be slow (network, mpv), so a window calls it from a worker
-  thread, never from the thread that draws the window.
-- It raises YTMusicWrapperError for an expected problem, with a message
-  meant for the user; anything else is a bug.
-- Messages and questions go through get_ui(), never print() or input().
+Overview: Beginner Guide, chapter "ytmusic_cli/services.py".
 """
 
 import argparse
@@ -132,9 +96,9 @@ def startup(outdir: str = _DEFAULT_LIBRARY) -> None:
     """
     _validate_mpv_ytdl_options()
     _ytdlp_isolated()
-    _check_ytdlp_version()          # warns (through get_ui) when yt-dlp is too old
+    _check_ytdlp_version()
     _reap_orphan_mpv()
-    _sweep_dead_owners()            # opened logins a crashed run left behind (14.1.0)
+    _sweep_dead_owners()
     PersistentQueue(library_root(outdir)).reconcile_on_startup()
 
 
@@ -180,7 +144,7 @@ def in_library(yt: YouTubeMusic, results: list[SearchResult]) -> set[str]:
     Only the library index and one file check per song are read (no
     network). A record whose file is gone is removed and said, as
     everywhere (LibraryIndex.lookup).
-    Called by: the window's search results (the "In library" mark, 14.2.0).
+    Called by: the window's search results.
     """
     return {result.id for result in results
             if result.type in ("song", "video") and yt.library.lookup(result.id) is not None}
@@ -217,7 +181,7 @@ def _checked_login(login: Optional[str]) -> Optional[str]:
     if login is None:
         return None
     text = _strip_control(login).strip()
-    _parse_cookie_source(text)                  # raises YTMusicWrapperError when unusable
+    _parse_cookie_source(text)
     return text
 
 
@@ -270,7 +234,7 @@ def last_search(yt: YouTubeMusic) -> Optional[LastSearch]:
     return yt.last_search()
 
 
-# ---- downloads: the window's Downloads tab (14.0.1) -----------------------
+# ---- downloads: the window's Downloads tab -----------------------
 # The window always uses the background downloader (never --wait): a track
 # that needs your answer waits on download thread 3, and the Downloads tab
 # lists those questions for you to answer, as `download --status` does.
@@ -311,7 +275,7 @@ class DownloadStatus:
 
 
 def download_format_default() -> str:
-    """The format downloads use unless one is chosen for a single download (14.3.1; m4a if none saved).
+    """The format downloads use unless one is chosen for a single download.
 
     Called by: the window's Downloads page.
     """
@@ -327,7 +291,7 @@ def set_download_format_default(audio_format: str) -> str:
 
 
 def download_quality_default(audio_format: str) -> str:
-    """The quality `audio_format` downloads use unless one is chosen for a single download (14.3.2).
+    """The quality `audio_format` downloads use unless one is chosen for a single download.
 
     Called by: the window's Downloads page.
     """
@@ -363,7 +327,7 @@ def set_download_channels_default(audio_format: str, channels: str) -> str:
 
 
 def download_defaults_problem(audio_format: str) -> Optional[str]:
-    """Why `audio_format`'s saved quality, sample rate and channels do not fit together, or None (14.4.2).
+    """Why `audio_format`'s saved quality, sample rate and channels do not fit together, or None.
 
     Called by: the window's Downloads page, after Make default.
     """
@@ -483,7 +447,7 @@ def stop_downloader() -> str:
     return _stop_message(_dl_request({"op": "stop"}, start=False))
 
 
-# ---- login settings: the window's Logins tab (14.0.1) ---------------------
+# ---- login settings: the window's Logins tab ---------------------
 # The same actions as the `cookies` command. Their messages go through
 # get_ui(), so the window shows them in its log; questions (a password, the
 # browser to use, what to do with a new login) become dialogs.
@@ -635,9 +599,8 @@ def login_remove_profile(name: str) -> None:
     _cookies_remove(argparse.Namespace(name=_strip_control(name).strip(), yes=True))
 
 
-# ---- lookups, suggestions, charts and help: the window's Browse and Help tabs (14.1.0)
+# ---- lookups, suggestions, charts and help: the window's Browse and Help tabs
 
-# The lookup commands the window offers, as on the command line.
 LOOKUPS = ("song", "album", "artist", "playlist", "lyrics", "related")
 
 
@@ -672,13 +635,7 @@ def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None
     return _json_text(getter(target))
 
 
-# ---- lists you can act on: links, lookups and charts (14.3.1) --------------
-#
-# The window shows these as result rows (Play, Add to queue, Download, Open),
-# not as JSON text. Every row is built by YouTubeMusic._to_result, the same
-# checks a search result gets (valid IDs only, text clamped, links rebuilt).
 
-# The lookups that give a list of rows; "lyrics" stays text.
 LISTING_LOOKUPS = ("song", "album", "artist", "playlist", "related")
 # How YouTube Music's videoType maps to a row's kind: an "ATV" is the
 # official audio track (a song); music videos and uploads are videos.
@@ -717,7 +674,6 @@ def is_link(text: str) -> bool:
     return _looks_like_id_or_url(text)
 
 
-# (kind, ID) of a link: one classifier for Open and for notes (notes.link_kind, 14.3.2).
 _link_kind = link_kind
 
 
@@ -817,7 +773,7 @@ def open_link(yt: YouTubeMusic, text: str, limit: int = 100) -> Listing:
 
 
 def lookup_listing(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None) -> Listing:
-    """`song|album|artist|playlist|related ID_OR_URL` as rows (the Browse page; 14.3.1).
+    """`song|album|artist|playlist|related ID_OR_URL` as rows.
 
     The same lookups as lookup(), but rows you can play, queue, download or
     open, instead of JSON. Called by: the window's Browse page.
@@ -836,7 +792,6 @@ def lookup_listing(yt: YouTubeMusic, what: str, target: str, limit: Optional[int
     if what == "playlist":
         return open_link(yt, target if "list=" in target else extract_id(target, prefer="list"),
                          100 if limit is None else limit)
-    # song or album: what the link holds, checked to be the kind asked for.
     listing = open_link(yt, target)
     if listing.kind != what:
         raise YTMusicWrapperError(f"That is a link to a {listing.kind}, not a {what}. "
@@ -845,7 +800,7 @@ def lookup_listing(yt: YouTubeMusic, what: str, target: str, limit: Optional[int
 
 
 def charts_listing(yt: YouTubeMusic, country: str = "US") -> Listing:
-    """`charts [--country CODE]` as rows: the chart's songs, videos and artists (14.3.1).
+    """`charts [--country CODE]` as rows: the chart's songs, videos and artists.
 
     Called by: the window's Browse page.
     """
@@ -895,7 +850,7 @@ def help_text(topic: Optional[str] = None) -> str:
     return _help_text(topic)
 
 
-# ---- notes (14.3.2) ----------------------------------------------------------
+# ---- notes ----------------------------------------------------------
 # One store for the whole window: it keeps the last read in memory, so selecting
 # rows does not parse notes.json again unless it changed (see notes.NotesStore).
 _NOTES = NotesStore()
@@ -951,7 +906,7 @@ def notes_file() -> Path:
     return _NOTES.path
 
 
-# ---- notes: archival copies and bundles (14.4.1) ------------------------------
+# ---- notes: archival copies and bundles ------------------------------
 
 def notes_copies_choice() -> str:
     """Which archival copies are kept: none, file, tags or both (note_copies.py)."""

@@ -1,20 +1,6 @@
 """ytmusic_gui/queue_panel.py: QueuePanel, the stored queue and what you can do with it.
 
-    Queue: 12 track(s)
-    > 1. Artist - Title  [local]        (">" marks the track playing now)
-      2. ...
-    [Play queue] [Remove] [Clear] [Clear all] [Shuffle] [Undo shuffle]
-    More options ▸   (the command line's options for queue add and queue play)
-        Add: [ link, ID or song search ] [Song v] result [1] [Add]   (queue add)
-             album gaps and playlist tracks: as set in the search panel's options
-        Play queue: [ ] add to the running playlist (--no-clear)  [ ] show video
-             (--video)
-    The track playing now is in bold. The login for Play queue is the
-    window's one login, in the sidebar (14.2.0; --cookies).
-
-The list is the same stored queue the command line uses (`queue list`),
-so changes made in a terminal show up here too: it is re-read every few
-seconds and after every change. Play queue starts at the selected track.
+Overview: Beginner Guide, chapter "ytmusic_gui/queue_panel.py".
 """
 
 from pathlib import Path
@@ -31,7 +17,7 @@ from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS, YTMusicWrapperError
 from .common import HintList, OptionsSection, ask_yes_no, clean, number_box, plain_label, primary, text_box
 from .workers import JobRunner
 
-_REFRESH_MS = 3000        # re-read the stored queue this often
+_REFRESH_MS = 3000
 _EMPTY_HINT = ("The queue is empty.\nAdd songs, albums or playlists from the search results "
                "(Add to queue, or double-click an album).")
 
@@ -55,11 +41,9 @@ class QueuePanel(QWidget):
         self._work, self._poll, self._report, self._login = work, poll, report, login
         self._root: Optional[Path] = None
         self._entries: list[services.QueueEntry] = []
-        self._again = False                   # a refresh was asked while the poller was busy
-        # What the list shows now (entries and the playing one): a refresh that
-        # finds the same skips redrawing (show_state).
+        self._again = False
         self._shown: Optional[tuple] = None
-        self._shuffle_saved = False           # a shuffle can be undone (from queue_state)
+        self._shuffle_saved = False
 
         self.heading = plain_label("Queue", stretch=True)
         self.entries = HintList(_EMPTY_HINT)
@@ -94,8 +78,6 @@ class QueuePanel(QWidget):
             add_layout.addWidget(widget)
         self.no_clear = QCheckBox("Add to the running playlist instead of replacing it (--no-clear)")
         self.video = QCheckBox("Show video (--video)")
-        # row_widget, not widget: the loop above already uses `widget` for
-        # its own, narrower kinds of widget (mypy keeps one type per name).
         for label, row_widget in (("Queue add:", add_row), ("Play queue:", self.no_clear),
                                   ("", self.video)):
             self.options.add_row(label, row_widget)
@@ -179,7 +161,7 @@ class QueuePanel(QWidget):
         The queue is re-read every 3 seconds, and usually nothing changed:
         then the list is left as it is (redrawing 1,000 rows took ~35 ms, and
         it scrolled you back to the top every time). When it did change, the
-        scroll position is kept (14.2.1).
+        scroll position is kept.
         """
         shown = (tuple((e.video_id, e.label(), e.source) for e in state.entries), state.playing_index,
                  state.shuffle_saved)
@@ -196,14 +178,14 @@ class QueuePanel(QWidget):
             item = QListWidgetItem(f"{'>' if playing else ' '} {number:>3}. {entry.label()}  "
                                    f"[{entry.source or 'remote'}]")
             item.setData(Qt.ItemDataRole.UserRole, entry.video_id)
-            if playing:                                     # the track playing now stands out
+            if playing:
                 font = item.font()
                 font.setBold(True)
                 item.setFont(font)
             self.entries.addItem(item)
             if selected is not None and entry.video_id == selected:
                 self.entries.setCurrentItem(item)
-        self.entries.verticalScrollBar().setValue(scroll)   # clamped by Qt if the list got shorter
+        self.entries.verticalScrollBar().setValue(scroll)
         self.heading.setText(f"Queue: {len(state.entries)} track(s)"
                              + ("" if state.playing_index is None
                                 else f", playing entry {state.playing_index + 1}"))

@@ -1,37 +1,16 @@
 #!/usr/bin/env python3
 """14.4.2.py — starts the YouTube Music CLI.
 
-For the packaged tool, start commands through its launcher:
-    ./ytmusic <command> ...
-    ./ytmusic gui
-
-Developers can run this file directly after installing the pinned
-dependencies in a trusted Python environment:
-    python 14.4.2.py <command> ...
-
-All of the program is in the ytmusic_cli folder next to this file. Keep the
-two together. To read the code, start at ytmusic_cli/__init__.py (the module
-map and the full guide) or ytmusic_cli/cli.py (main()).
-
-The window code is in the ytmusic_gui folder, also next to this file. The
-package launcher supplies its pinned PySide6 dependency.
-
-This file does one thing before loading that code: it makes sure no other
-account could have changed it. Python runs whatever .py (or cached .pyc)
-files it finds, so a folder another account can write to would let that
-account run code as you. Checked: the ytmusic_cli folder and, when it is
-there, the ytmusic_gui folder (_check_package), and your library folders'
-.pth files (_check_libraries); the libraries themselves are checked by the
-package right before it loads each one.
+Overview: Beginner Guide, chapter "14.4.2.py".
 """
 import os
 import stat
 import sys
 from pathlib import Path
 
-_PROJECT = Path(__file__).resolve().parent      # this file's folder
-_PACKAGE = _PROJECT / "ytmusic_cli"             # the program's code
-_GUI_PACKAGE = _PROJECT / "ytmusic_gui"         # the window's code (optional)
+_PROJECT = Path(__file__).resolve().parent
+_PACKAGE = _PROJECT / "ytmusic_cli"
+_GUI_PACKAGE = _PROJECT / "ytmusic_gui"
 _GROUP_OK: dict[int, bool] = {}                 # group id -> "only you are in it" (checked once)
 def _others_can_write(st: os.stat_result) -> bool:
     """True when an account other than the owner could modify the file or folder.
@@ -129,7 +108,7 @@ def _check_folder(package: Path) -> int:
     me = os.getuid()
     try:
         sources = sorted(package.glob("*.py"))
-        targets = [package, *sources]           # the folder itself is checked first
+        targets = [package, *sources]
         cache = package / "__pycache__"
         if cache.exists():
             targets += [cache, *sorted(cache.iterdir())]
@@ -163,7 +142,7 @@ def _check_package() -> None:
 if __name__ == "__main__":
     _check_package()
     _check_libraries()
-    if str(_PROJECT) not in sys.path:           # `python -I` leaves this folder off the path
+    if str(_PROJECT) not in sys.path:
         sys.path.insert(0, str(_PROJECT))
     from ytmusic_cli.cli import main
     sys.exit(main())

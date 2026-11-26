@@ -1,9 +1,6 @@
 """ytmusic_cli/keyring_logins.py: logins saved encrypted in your keyring (section 5c-2).
 
-Opened (decrypted) copies live only in your in-memory runtime folder and
-are deleted when the command ends. Passwords are asked here, checked with
-gpg, and, with `cookies keep on`, held by this tool's own gpg-agent for at
-most 15 minutes (13.0.0). Nothing here starts a browser: see signin.py.
+Overview: Beginner Guide, chapter "ytmusic_cli/keyring_logins.py".
 """
 
 
@@ -35,40 +32,18 @@ from .cookie_files import (
 # ============================================================================
 # 5c-2. SIGN IN WITH A BROWSER, AND LOGINS SAVED IN THE KEYRING
 # ============================================================================
-#
-# `cookies login` (and "sign in now?" after a sign-in error, when no login
-# is saved; or the window's Logins tab) opens a NEW, EMPTY browser profile
-# used only for this. You sign in
-# to YouTube there yourself: the tool never sees your Google password. When
-# you close that browser, its YouTube/Google cookies are read (with
-# yt-dlp's own cookie reader) and the profile folder is deleted.
-#
-# Then the login is either
-#   used once   kept only in your in-memory runtime folder, then deleted, or
-#   saved      ENCRYPTED with a password you choose (gpg, AES-256), and the
-#              encrypted text stored in your desktop keyring (secret-tool).
-#              The password is never stored on disk. It is asked every time a
-#              saved login is opened, unless `cookies keep on` is set: then the
-#              tool's OWN gpg-agent (not yours) holds the password in its memory
-#              for at most 15 minutes (_KEEP_SECONDS), and the opened login is
-#              still deleted when each command ends. The encrypted text alone
-#              cannot be read without the password, not even by root.
-#
-# An opened ("unlocked") login is a 0600 file in
-# $XDG_RUNTIME_DIR/ytmusic-cli/unlocked/, which is in memory, never on disk.
-# It is deleted when the command ends or, for a background download, when
-# the downloader no longer needs it (DownloaderSession._release_unlocked).
+# Overview: Beginner Guide, chapter "ytmusic_cli/keyring_logins.py".
 
-_KEYRING_APP = "ytmusic-cli"         # the keyring entry's "application" attribute
-_UNLOCKED_DIR_NAME = "unlocked"      # folder for opened logins, inside the runtime folder
-_ONCE_NAME = "once.txt"              # a "use once" login waiting for the next command
+_KEYRING_APP = "ytmusic-cli"
+_UNLOCKED_DIR_NAME = "unlocked"
+_ONCE_NAME = "once.txt"
 _ONCE_MAX_AGE = 1800.0               # seconds a "use once" login may wait
 _PASSWORD_MIN = 10                   # characters, for a new saved-login password
 _PASSWORD_MAX = 1024
 _PASSWORD_TRIES = 3
-_KEEP_SECONDS = 900                  # `cookies keep on`: gpg-agent holds a saved login's password this long (15 min)
-_OLD_KEEP_PREFIX = "keep-"           # 12.2.1 left opened logins as keep-<name>.txt; any left over is deleted
-_GPG_HOME_NAME = "gnupg"             # the tool's own gpg folder: ~/.local/share/ytmusic-cli/gnupg
+_KEEP_SECONDS = 900
+_OLD_KEEP_PREFIX = "keep-"
+_GPG_HOME_NAME = "gnupg"
 # The tool's own gpg-agent settings. default- and max-cache-ttl together mean a
 # password is held at most 15 minutes after it was typed, however often it is used.
 # allow-preset-passphrase lets the tool hand over a password it has just checked.
@@ -79,10 +54,10 @@ _GPG_AGENT_CONF = (
     "allow-preset-passphrase\n"
     "allow-loopback-pinentry\n"
 ).encode("ascii")
-_GPG_SALT_RE = re.compile(rb"\bsalt ([0-9A-Fa-f]{16})\b")   # in `gpg --list-packets` output
+_GPG_SALT_RE = re.compile(rb"\bsalt ([0-9A-Fa-f]{16})\b")
 _UNLOCKED_COPIES: list[Path] = []    # opened-login files this command must delete
 # Each process that holds opened logins lists them in .owner-<pid>.list in the
-# same folder (14.1.0), so the copies of a process that crashed (no atexit)
+# same folder, so the copies of a process that crashed (no atexit)
 # can be deleted later by _sweep_dead_owners().
 _OWNER_LIST_RE = re.compile(r"^\.owner-(\d{1,10})\.list$")
 _OPENED_NAME_RE = re.compile(r"^use-[0-9a-f]{16}\.txt$")
@@ -207,11 +182,11 @@ def _sweep_dead_owners() -> int:
             continue
         try:
             os.kill(int(match.group(1)), 0)
-            continue                          # still running
+            continue
         except ProcessLookupError:
-            pass                              # gone: clean up after it
+            pass
         except (PermissionError, OverflowError):
-            continue                          # someone else's, or not a real process id
+            continue
         try:
             names = owner.read_text(encoding="ascii", errors="replace").split()
         except OSError:
@@ -442,7 +417,7 @@ def _seal_cookie_profile(data: bytes, name: str) -> bytes:
 
     Called by: _cookies_import() (cookies_command).
     """
-    AES = _aes()                      # checked before it is loaded (constants._aes)
+    AES = _aes()
     from .macos import keychain_store
     password = _ask_new_password()
     key_id = secrets.token_hex(8)
@@ -466,7 +441,7 @@ def _open_cookie_profile(sealed: bytes, name: str) -> bytes:
 
     Called by: _private_cookie_copy() (cookie_files).
     """
-    AES = _aes()                      # checked before it is loaded (constants._aes)
+    AES = _aes()
     from .macos import keychain_lookup
     key_id = _cookie_profile_key_id(sealed)
     if not key_id:
@@ -545,7 +520,6 @@ def _gpg_base(home: Path) -> list[str]:
     try:
         gpg = _resolve_tool("gpg", _gpg_tool_paths("gpg"))
     except YTMusicWrapperError:
-        # 14.4.1: the launcher only warns when GPG is missing; the features that need it say how to get it.
         raise YTMusicWrapperError("Saved logins and saved cookie profiles are encrypted with GPG (GNU "
                                   "Privacy Guard), which was not found. To use them, install Homebrew (brew.sh), then run: brew install gnupg") from None
     return [gpg, "--homedir", str(home),
@@ -565,7 +539,7 @@ def _gpg(arguments: list[str], data: bytes, password: str,
     base = _gpg_base(_tool_gnupg_home(home))
     read_end, write_end = os.pipe()
     try:
-        os.write(write_end, password.encode("utf-8") + b"\n")   # small: fits the pipe
+        os.write(write_end, password.encode("utf-8") + b"\n")
     finally:
         os.close(write_end)
     try:
@@ -610,7 +584,7 @@ def _gpg_cached_decrypt(sealed: bytes, home: Optional[Path] = None) -> Optional[
     """
     base = _gpg_base(_tool_gnupg_home(home))
     read_end, write_end = os.pipe()
-    os.close(write_end)                      # nothing to read: "no password from us"
+    os.close(write_end)
     try:
         done = subprocess.run(
             [*base, "--pinentry-mode", "loopback", "--command-fd", str(read_end),
@@ -678,7 +652,7 @@ def _stop_tool_agent(home: Path) -> bool:
 
 
 def _forget_kept_passwords() -> None:
-    """Make our gpg-agent forget every saved-login password it holds, and delete 12.2.1 left-overs.
+    """Make our gpg-agent forget every saved-login password it holds, and delete left-overs.
 
     If stopping the agent fails, say so with the command that does it by
     hand (the password would otherwise stay up to 15 minutes).
@@ -696,7 +670,7 @@ def _forget_kept_passwords() -> None:
 
 
 def _remove_old_kept_files() -> None:
-    """Delete opened logins that 12.2.1 kept as keep-<name>.txt (13.0.0 never writes them).
+    """Delete opened logins that kept as keep-<name>.txt.
 
     Called by: _unlock_keyring_login(), _forget_kept_passwords().
     """
@@ -759,15 +733,35 @@ def _keyring_lookup(name: str) -> Optional[bytes]:
     return found.stdout
 
 
-def _keyring_delete(name: str) -> None:
-    """Remove a login's encrypted text. A missing one is not an error.
+def _keyring_still_holds(name: str) -> bool:
+    """Linux, after a failed `secret-tool clear`: True unless the keyring clearly no longer has the login.
 
+    "Clearly gone" is a lookup that finds nothing and reports no error.
+    Anything else (found, or an error such as a locked keyring) counts as
+    still there, so a failure is never taken for success.
+    Called by: _keyring_delete().
+    """
+    found = _secret_tool(["lookup", "application", _KEYRING_APP, "login", name])
+    if found.returncode == 0:
+        return bool(found.stdout.strip())
+    return bool(found.stderr.strip())
+
+
+def _keyring_delete(name: str) -> None:
+    """Remove a login's encrypted text. A missing one is not an error; a failure is raised.
+
+    A Mac: keychain_delete() raises when the Keychain refuses (or does not
+    answer in time). Linux: a failed `secret-tool clear` is raised unless the
+    login is clearly gone already (before, that failure was ignored).
     Called by: _delete_keyring_login().
     """
     if IS_MAC:
         keychain_delete(name)
         return
-    _secret_tool(["clear", "application", _KEYRING_APP, "login", name])
+    cleared = _secret_tool(["clear", "application", _KEYRING_APP, "login", name])
+    if cleared.returncode != 0 and _keyring_still_holds(name):
+        detail = _clamp_text(cleared.stderr.decode("utf-8", "replace").strip(), 160)
+        raise YTMusicWrapperError(f"the keyring did not delete it ({detail or f'secret-tool exit {cleared.returncode}'})")
 
 
 def _save_keyring_login(data: bytes) -> str:
@@ -866,9 +860,19 @@ def _unlock_keyring_login(name: str) -> Path:
 def _delete_keyring_login(name: str) -> None:
     """Remove a saved login from the keyring and cookies.json; defaults that used it are turned off.
 
+    If the keyring (or on a Mac the Keychain) does not delete it, YTMusicWrapperError
+    is raised and the login stays listed, so the list never claims a login is gone
+    while it is still stored. Kept passwords are forgotten either way.
     Called by: _cookies_logout(), _clear_all_logins().
     """
-    _keyring_delete(name)
+    try:
+        _keyring_delete(name)
+    except YTMusicWrapperError as exc:
+        _forget_kept_passwords()
+        raise YTMusicWrapperError(
+            f"The saved login '{name}' could not be removed from the "
+            f"{'Keychain' if IS_MAC else 'keyring'}: {_clamp_text(str(exc), 200)}. It is still listed; "
+            f"unlock the {'Keychain' if IS_MAC else 'keyring'} and try again.") from None
     _forget_kept_passwords()
     cfg = _load_cookie_config()
     cfg["keyring_logins"] = [n for n in _keyring_names(cfg) if n != name]

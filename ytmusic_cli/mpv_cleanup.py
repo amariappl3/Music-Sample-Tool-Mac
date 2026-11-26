@@ -1,23 +1,22 @@
 """ytmusic_cli/mpv_cleanup.py: stopping mpv players this tool started and lost track of (section 5e).
 
-Kept small on purpose: every command runs this cleanup, and it needs
-nothing of the much larger playback code (playback.py), so most commands
-start without loading that.
+Overview: Beginner Guide, chapter "ytmusic_cli/mpv_cleanup.py".
 """
 
-import contextlib
 import os
+import select
 import shutil
 import signal
 import socket
 import stat
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from .constants import _MPV_TAG_ENV, _MPV_TAG_FG_PREFIX, _ORPHAN_MIN_AGE
-from .hardening import _mpv_parent_dirs
+from .hardening import _mpv_parent_dirs, _trace
 from . import macos
 from .storage import _read_last_socket, _say_once_a_day
 
@@ -25,15 +24,17 @@ from .storage import _read_last_socket, _say_once_a_day
 # ============================================================================
 # 5e. STRAY MPV CLEANUP
 # ============================================================================
+# Overview: Beginner Guide, chapter "ytmusic_cli/mpv_cleanup.py".
 
-_PROC = Path("/proc")        # Linux's live list of processes; a Mac has none (14.1.3_Mac: psutil)
+_PROC = Path("/proc")
+
 
 def _pid_alive(pid: int) -> bool:
     """True while process `pid` exists (or exists as someone else's process).
 
     Linux: its /proc folder. Elsewhere (a Mac): os.kill(pid, 0), which
     sends nothing and only asks whether the process is there. 14.1.3_Mac.
-    Called by: _kill_with_escalation(), _reap_orphan_mpv().
+    Called by: _reap_orphan_mpv() (is a foreground player's owner still running?).
     """
     if _PROC.is_dir():
         return Path(f"/proc/{pid}").exists()
@@ -46,35 +47,117 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-def _kill_with_escalation(pid: int) -> None:
-    """Stop a process: ask politely (SIGTERM), then force it after 2 seconds.
+def _proc_start_ticks(pid: int) -> Optional[int]:
+    """Linux: when a process started, in clock ticks since boot (field 22 of /proc/<pid>/stat); None if unknown.
 
-    Called by: _reap_orphan_mpv().
-    """
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, signal.SIGTERM)
-    deadline = time.monotonic() + 2.0
-    while time.monotonic() < deadline:
-        if not _pid_alive(pid):
-            return
-        time.sleep(0.05)
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, signal.SIGKILL)
-
-
-def _proc_age_seconds(pid: int) -> Optional[float]:
-    """How long a process has been running, read from /proc (Linux only).
-
-    Called by: _scan_proc().
+    Called by: _proc_age_seconds(), _start_marker().
     """
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        fields = text.rsplit(")", 1)[1].split()
-        start_ticks = int(fields[19])
+        # The command name (field 2) is in parentheses and may contain spaces or ")",
+        # so the fields are counted from the LAST ")".
+        return int(text.rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _proc_age_seconds(pid: int, start_ticks: Optional[int] = None) -> Optional[float]:
+    """Linux: how long a process has been running, read from /proc; None if unknown.
+
+    Called by: _scan_proc().
+    """
+    if start_ticks is None:
+        start_ticks = _proc_start_ticks(pid)
+    if start_ticks is None:
+        return None
+    try:
         uptime = float(Path("/proc/uptime").read_text().split()[0])
         return uptime - start_ticks / os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError):
         return None
+
+
+def _start_marker(pid: int) -> Optional[float]:
+    """When process `pid` started, as a number that identifies it together with pid; None if unknown.
+
+    A process ID can be reused after its process ends; the pair (pid, start
+    time) cannot. Linux: /proc's start ticks. A Mac: psutil's create_time.
+    Called by: _scan_proc(), _scan_psutil(), _kill_with_escalation().
+    """
+    if _PROC.is_dir():
+        ticks = _proc_start_ticks(pid)
+        return None if ticks is None else float(ticks)
+    try:
+        import psutil
+    except ImportError:
+        return None
+    try:
+        return float(psutil.Process(pid).create_time())
+    except (psutil.Error, OSError, ValueError):
+        return None
+
+
+def _kill_with_escalation(pid: int, start: float) -> bool:
+    """Stop one process: ask politely (SIGTERM), then force it (SIGKILL) after 2 seconds.
+
+    `start` is the start marker read when the process was judged; if the
+    number now belongs to another process, nothing is sent. Returns True if
+    a signal was sent. Linux 5.3+: the process is pinned with a pidfd first
+    and every signal goes through it. Elsewhere (a Mac): the start time is
+    checked again right before each signal.
+    Called by: _reap_orphan_mpv().
+    """
+    pidfd: Optional[int] = None
+    if hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
+        try:
+            pidfd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return False
+        except OSError as exc:
+            _trace("_kill_with_escalation", f"no pidfd ({type(exc).__name__}); using start-time checks")
+    try:
+        # Checked AFTER pinning: if the start time still matches, the pidfd is our process.
+        if _start_marker(pid) != start:
+            _trace("_kill_with_escalation", "the process changed before it was stopped; left alone")
+            return False
+        if not _send(pid, pidfd, signal.SIGTERM):
+            return False
+        if pidfd is not None:
+            ended, _, _ = select.select([pidfd], [], [], 2.0)
+            if ended:
+                return True
+        else:
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if _start_marker(pid) != start:
+                    return True
+                time.sleep(0.05)
+            if _start_marker(pid) != start:
+                return True
+        _trace("_kill_with_escalation", "mpv did not stop within 2 s; forcing it")
+        _send(pid, pidfd, signal.SIGKILL)
+        return True
+    finally:
+        if pidfd is not None:
+            os.close(pidfd)
+
+
+def _send(pid: int, pidfd: Optional[int], sig: int) -> bool:
+    """Send `sig` through the pidfd if there is one, else by number. False if the process is gone or not ours.
+
+    Called by: _kill_with_escalation().
+    """
+    try:
+        if pidfd is not None and sys.platform.startswith("linux"):   # only Linux has pidfds
+            signal.pidfd_send_signal(pidfd, sig)
+        else:
+            os.kill(pid, sig)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        _trace("_send", "not allowed to signal that process; left alone")
+        return False
 
 
 @dataclass
@@ -85,17 +168,19 @@ class _TaggedProcess:
         tag      the tag's value: b"1" (kept-alive) or b"fg-<owner pid>"
         command  its command line, one item per word
         age      seconds it has been running, or None if unknown
+        start    its start marker (_start_marker), or None if unknown
     """
     pid: int
     tag: bytes
     command: list[str]
     age: Optional[float]
+    start: Optional[float]
 
 
 def _tag_value(environment: list[bytes]) -> Optional[bytes]:
     """The value of our tag in a list of b"NAME=value" items, or None.
 
-    Called by: _scan_proc(), _scan_psutil().
+    Called by: _scan_proc().
     """
     prefix = f"{_MPV_TAG_ENV}=".encode()
     return next((item[len(prefix):] for item in environment if item.startswith(prefix)), None)
@@ -104,7 +189,6 @@ def _tag_value(environment: list[bytes]) -> Optional[bytes]:
 def _scan_proc() -> list[_TaggedProcess]:
     """Linux: your tagged processes, read from /proc. Called by: _reap_orphan_mpv()."""
     found = []
-    # /proc has one numbered folder per running process.
     for entry in _PROC.iterdir():
         if not entry.name.isdigit():
             continue
@@ -113,15 +197,15 @@ def _scan_proc() -> list[_TaggedProcess]:
                 continue
             env_bytes = (entry / "environ").read_bytes()
             cmdline = (entry / "cmdline").read_bytes()
-        except (OSError, PermissionError):
+        except OSError:
             continue
         tag = _tag_value(env_bytes.split(b"\x00"))
         if tag is None:
             continue
         pid = int(entry.name)
-        found.append(_TaggedProcess(pid, tag, [c.decode("utf-8", "replace")
-                                               for c in cmdline.split(b"\x00") if c],
-                                    _proc_age_seconds(pid)))
+        ticks = _proc_start_ticks(pid)
+        found.append(_TaggedProcess(pid, tag, [c.decode("utf-8", "replace") for c in cmdline.split(b"\x00") if c],
+                                    _proc_age_seconds(pid, ticks), None if ticks is None else float(ticks)))
     return found
 
 
@@ -150,9 +234,47 @@ def _scan_psutil() -> Optional[list[_TaggedProcess]]:
         except (psutil.Error, OSError):
             continue
         created = proc.info["create_time"]
+        known = isinstance(created, (int, float)) and not isinstance(created, bool)
         found.append(_TaggedProcess(proc.info["pid"], tag_text.encode("utf-8", "replace"), command,
-                                    now - created if isinstance(created, (int, float)) else None))
+                                    now - created if known else None, float(created) if known else None))
     return found
+
+
+def _in_our_mpv_area(sock_path: Path) -> bool:
+    """True if `sock_path` lies in a ytm-* folder directly inside one of _mpv_parent_dirs().
+
+    That is where open_persistent makes mpv's private folders. Says nothing
+    about who owns the folder; callers check that too.
+    Called by: _remove_socket_dir(), _socket_folder_is_ours().
+    """
+    parent = Path(sock_path).parent
+    if not parent.name.startswith("ytm-"):
+        return False
+    try:
+        return parent.parent.resolve() in _mpv_parent_dirs()
+    except (OSError, RuntimeError):
+        return False
+
+
+def _socket_folder_is_ours(sock: Path) -> bool:
+    """True if mpv's socket `sock` is in a private folder this tool made.
+
+    The path must be absolute and in a ytm-* folder inside _mpv_parent_dirs()
+    (_in_our_mpv_area). If that folder still exists it must be a real folder
+    (not a link) that you own. A folder that is already gone is accepted:
+    an mpv whose folder was removed is exactly the stray player this cleanup
+    is for, and the other checks (your account, our tag, the name mpv) hold.
+    Called by: _reap_orphan_mpv().
+    """
+    if not sock.is_absolute() or not _in_our_mpv_area(sock):
+        return False
+    try:
+        st = sock.parent.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
 
 
 def _remove_socket_dir(sock_path: Path) -> None:
@@ -165,11 +287,7 @@ def _remove_socket_dir(sock_path: Path) -> None:
     player_quit().
     """
     parent = Path(sock_path).parent
-    try:
-        inside = parent.parent.resolve() in _mpv_parent_dirs()
-    except (OSError, RuntimeError):
-        inside = False                   # cannot tell where it is: never delete
-    if not inside or not parent.name.startswith("ytm-"):
+    if not _in_our_mpv_area(Path(sock_path)):
         return
     try:
         st = parent.lstat()
@@ -195,9 +313,10 @@ def _reap_orphan_mpv() -> None:
     "1" for the kept-alive player, "fg-<pid>" for a --no-keep-alive one.
     A kept-alive mpv is spared if it is the remembered live session. A
     foreground mpv is spared while its owner process is alive. Anything
-    younger than 15 seconds is spared. The processes are found through
-    /proc on Linux and through psutil on a Mac (14.1.3_Mac); the rules that
-    decide are the same. On a Mac without psutil it says so, once a day.
+    younger than 15 seconds, or whose age cannot be read, is spared. The
+    processes are found through /proc on Linux and through psutil on a Mac
+    (14.1.3_Mac); the rules that decide are the same, and are listed at the
+    top of this section. On a Mac without psutil it says so, once a day.
     Called by: _prepare_run() at start and at exit, and MpvSession.refresh().
     """
     if _PROC.is_dir():
@@ -218,10 +337,9 @@ def _reap_orphan_mpv() -> None:
     live_ok = False
     if live_socket is not None:
         try:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.settimeout(0.3)
-            s.connect(str(live_socket))
-            s.close()
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.3)
+                s.connect(str(live_socket))
             live_ok = True
         except OSError:
             live_ok = False
@@ -236,16 +354,22 @@ def _reap_orphan_mpv() -> None:
                 continue
         if proc.pid == os.getpid():
             continue
-        if not any("mpv" in os.path.basename(word) for word in proc.command[:2]):
+        # The program itself must be mpv: its name exactly, not a name that merely
+        # contains "mpv". The second word covers mpv started through a wrapper script.
+        if not any(os.path.basename(word) == "mpv" for word in proc.command[:2]):
             continue
-        if proc.age is not None and proc.age < _ORPHAN_MIN_AGE:
+        if proc.start is None or proc.age is None or proc.age < _ORPHAN_MIN_AGE:
             continue
         sock_arg = next((part.split("=", 1)[1] for part in proc.command
                          if part.startswith("--input-ipc-server=")), None)
         if sock_arg is None:
             continue
-        # This is the live kept-alive player. Never stop it.
-        if live_ok and live_socket is not None and Path(sock_arg) == live_socket:
+        sock = Path(sock_arg)
+        if live_ok and live_socket is not None and sock == live_socket:
             continue
-        _kill_with_escalation(proc.pid)
-        _remove_socket_dir(Path(sock_arg))
+        if not _socket_folder_is_ours(sock):
+            _trace("_reap_orphan_mpv", "a tagged mpv whose folder is not one of ours; left alone")
+            continue
+        if _kill_with_escalation(proc.pid, proc.start):
+            _trace("_reap_orphan_mpv", "stopped an mpv that nothing uses any more")
+            _remove_socket_dir(sock)

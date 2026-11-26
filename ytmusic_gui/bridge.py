@@ -1,24 +1,6 @@
 """ytmusic_gui/bridge.py: QtUI, the window's "user interface" for the shared core.
 
-The shared core (ytmusic_cli) talks to the user only through get_ui()
-(see ytmusic_cli/ui.py). The command line installs TerminalUI; the window
-installs QtUI, defined here:
-
-    say(text, error)     -> a line in the message log (LogPanel)
-    ask_line(prompt)     -> a dialog with a text box
-    ask_secret(prompt)   -> the same, hiding what you type (passwords)
-    choose(question, options, on_no_answer)
-                         -> a dialog with a list to pick from
-    pick(intro, options, default, notes)
-                         -> the same, for a menu where no answer cancels the
-                            action (the browser sign-in; 14.0.1)
-    can_show_menus()     -> True: the window can show any menu
-
-The core calls these from a background thread (workers.py), but dialogs
-may only be shown on the window's thread. So a question is packed into a
-_Question, sent to the window's thread with a Qt signal, and the
-background thread waits until it is answered. Closing the window answers
-every waiting question with "no answer", so nothing waits forever.
+Overview: Beginner Guide, chapter "ytmusic_gui/bridge.py".
 """
 
 import threading
@@ -35,7 +17,7 @@ from ytmusic_cli.ui import TerminalUI
 
 from .common import plain_label
 
-_MAX_ANSWER = 1000            # longest text answer accepted (the core checks again)
+_MAX_ANSWER = 1000
 
 
 class _Question:
@@ -43,20 +25,20 @@ class _Question:
 
     def __init__(self, kind: str, prompt: str, options: Optional[list[str]] = None,
                  default: int = 0) -> None:
-        self.kind = kind                    # "line", "secret" or "choose"
+        self.kind = kind
         self.prompt = prompt
         self.options = options or []
-        self.default = default              # the row selected at first ("choose")
-        self.answer: Any = None             # the text, or the chosen index
-        self.answered = False               # False: cancelled / no answer
-        self.done = threading.Event()       # set when the window has an answer
+        self.default = default
+        self.answer: Any = None
+        self.answered = False
+        self.done = threading.Event()
 
 
 class _Dispatcher(QObject):
     """Lives on the window's thread; receives messages and questions sent from any thread."""
 
-    message = Signal(str, bool)             # (text, is_error) -> LogPanel.add
-    question = Signal(object)               # a _Question -> _ask (on the window's thread)
+    message = Signal(str, bool)
+    question = Signal(object)
 
     def __init__(self, ui: "QtUI") -> None:
         super().__init__()
@@ -83,7 +65,7 @@ class QtUI(TerminalUI):
         self._lock = threading.Lock()
         self._waiting: set[_Question] = set()
         self.closing = False
-        self.parent_window: Optional[QWidget] = None   # dialogs open over this window
+        self.parent_window: Optional[QWidget] = None
 
     @property
     def message(self) -> Any:
@@ -139,11 +121,11 @@ class QtUI(TerminalUI):
     def _wait_for(self, question: _Question) -> _Question:
         """Show `question` on the window's thread; wait for the answer when called from another thread."""
         if threading.get_ident() == self._gui_thread:
-            self.show_dialog(question)          # already on the window's thread
+            self.show_dialog(question)
             return question
         with self._lock:
             if self.closing:
-                return question                 # unanswered
+                return question
             self._waiting.add(question)
         try:
             self._dispatcher.question.emit(question)
@@ -191,7 +173,7 @@ class QtUI(TerminalUI):
             choices = QListWidget()
             choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
             for text in question.options:
-                choices.addItem(_clamp_text(text, 300))     # list items are plain text
+                choices.addItem(_clamp_text(text, 300))
             choices.setCurrentRow(min(question.default, len(question.options) - 1))
             choices.itemDoubleClicked.connect(lambda _item: dialog.accept())
             layout.addWidget(choices)
@@ -199,8 +181,6 @@ class QtUI(TerminalUI):
             field = QLineEdit()
             field.setMaxLength(_MAX_ANSWER)
             if question.kind == "secret":
-                # A password is hidden, cannot be copied, dragged or put in a menu's
-                # clipboard actions, and is cleared from the box after OK.
                 field.setEchoMode(QLineEdit.EchoMode.Password)
                 field.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
                 field.setDragEnabled(False)
@@ -210,14 +190,13 @@ class QtUI(TerminalUI):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
-        # exec() returns 1 for OK (Accepted) and 0 for Cancel or closing the dialog.
         accepted = bool(dialog.exec())
         if accepted and choices is not None and choices.currentRow() >= 0:
             question.answer, question.answered = choices.currentRow(), True
         elif accepted and field is not None:
             question.answer, question.answered = field.text(), True
         if field is not None:
-            field.clear()                       # do not leave a password in the widget
+            field.clear()
         dialog.deleteLater()
         # A dialog shown while the window was closing does not count.
         if self.closing:

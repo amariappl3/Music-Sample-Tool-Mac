@@ -1,21 +1,6 @@
 """ytmusic_gui/player_bar.py: PlayerBar, the controls for the kept-alive mpv.
 
-    [|<]  ( > )  [>|]  [#]    Title of the track            [====o--------]  1:23 / 3:45
-                              Playing / Paused
-
-The bar asks mpv what it is doing about once a second (services.
-player_status, on the "poll" runner) and shows it. The buttons run on the
-"player" runner, so they never wait behind a slow search. Stop closes the
-player; closing the window does not (music keeps playing, like the
-command line's keep-alive).
-
-Jumping (14.2.0): click or drag the bar, or use the arrow keys on it. The
-jump is sent when you let go (or 0.2 s after the last key), never while
-dragging, so mpv gets one request, not dozens; meanwhile the once-a-second
-refresh leaves the bar where you put it.
-
-The icons are drawn by icons.make_icon, in the palette's colours, so they
-match the light and dark themes; Qt's built-in media icons are dark-only.
+Overview: Beginner Guide, chapter "ytmusic_gui/player_bar.py".
 """
 
 from typing import Callable, Optional
@@ -33,9 +18,9 @@ from .common import format_time, plain_label
 from .icons import make_icon
 from .workers import JobRunner
 
-_POLL_MS = 1000          # how often to ask mpv what it is doing
-_SEEK_DELAY_MS = 200     # keys on the bar: jump this long after the last press
-_STEPS = 1000            # the bar's resolution (positions from 0 to _STEPS)
+_POLL_MS = 1000
+_SEEK_DELAY_MS = 200
+_STEPS = 1000
 
 
 class _ClickJumpsStyle(QProxyStyle):
@@ -63,15 +48,15 @@ class PlayerBar(QWidget):
                  report: Callable[[str, bool], None], parent: QWidget | None = None) -> None:
         """`player` runs the buttons, `poll` the status; `report(message, is_error)` shows results."""
         super().__init__(parent)
-        self.setObjectName("playerBar")                 # theme.py styles the bar by this name
+        self.setObjectName("playerBar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._player, self._poll, self._report = player, poll, report
-        self._last_position = -2              # to notice a change of track
+        self._last_position = -2
         self._running = False
         self._paused = False
         self._length: Optional[float] = None  # the current track's length (seconds), for jumps
-        self._seeking = False                 # a jump was sent and has not come back yet
-        self._again = False                   # a refresh was asked while the poller was busy
+        self._seeking = False
+        self._again = False
 
         # Tooltips are fixed text, set where the button is made (test_14_gui reads the code to check).
         self.previous_button = self._button("Previous track", 32)
@@ -89,7 +74,6 @@ class PlayerBar(QWidget):
         self.time_label = plain_label(format_time(None) + " / " + format_time(None))
         self.time_label.setMinimumWidth(self.time_label.fontMetrics().horizontalAdvance("00:00:00 / 00:00:00"))
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        # The slider keeps the old name `progress`: it still shows the progress.
         self.progress = QSlider(Qt.Orientation.Horizontal)
         self.progress.setRange(0, _STEPS)
         self.progress.setPageStep(_STEPS // 20)
@@ -97,7 +81,7 @@ class PlayerBar(QWidget):
         self.progress.setToolTip("Click or drag to jump in the track; arrow keys move in small steps")
         self.progress.setAccessibleName("Position in the track")
         jump_style = _ClickJumpsStyle()
-        jump_style.setParent(self.progress)            # Qt deletes it with the slider
+        jump_style.setParent(self.progress)
         self.progress.setStyle(jump_style)
         self.progress.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._seek_timer = QTimer(self)
@@ -113,15 +97,14 @@ class PlayerBar(QWidget):
         for button in (self.previous_button, self.pause_button, self.next_button, self.stop_button):
             row.addWidget(button)
         row.addSpacing(10)
-        row.addLayout(titles, 2)                     # the title takes room ...
-        row.addWidget(self.progress, 3)              # ... the bar a little more
+        row.addLayout(titles, 2)
+        row.addWidget(self.progress, 3)
         row.addWidget(self.time_label)
 
         self.previous_button.clicked.connect(self.previous_track)
         self.pause_button.clicked.connect(self.play_pause)
         self.next_button.clicked.connect(self.next_track)
         self.stop_button.clicked.connect(self.stop_player)
-        # A mouse jump is sent on release; keys and page clicks after a short pause.
         self.progress.sliderReleased.connect(self._seek_now)
         self.progress.actionTriggered.connect(self._seek_soon)
         self._seek_timer.timeout.connect(self._seek_now)
@@ -252,7 +235,6 @@ class PlayerBar(QWidget):
 
         self._player.submit(lambda: services.player_seek(seconds), done, failed, "Jump")
 
-    # The menu and the keyboard use these, like the buttons (MainWindow).
     def play_pause(self) -> None:
         """Pause or resume (Space, the media key, Playback > Play / Pause)."""
         self._act(services.player_pause, "Play/Pause")

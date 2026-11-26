@@ -1,10 +1,6 @@
-"""ytmusic_cli/cookie_files.py: saved cookie files (section 5c, added in 12.1.9).
+"""ytmusic_cli/cookie_files.py: saved cookie files.
 
-Where cookie files are kept and how they are checked, the settings file
-(cookies.json) with the default login for downloads and for mpv, the
-private per-run copies handed to yt-dlp and mpv, the ytmusicapi auth
-file saved for album lookups (14.0.1), and the one-line question the
-cookie actions ask (_cookie_question; numbered menus are get_ui().pick()).
+Overview: Beginner Guide, chapter "ytmusic_cli/cookie_files.py".
 """
 
 
@@ -31,18 +27,9 @@ from .ui import get_ui
 
 
 # ============================================================================
-# 5c. SAVED COOKIE FILES (added in 12.1.9)
+# 5c. SAVED COOKIE FILES
 # ============================================================================
-#
-# A "cookie source" is one of these, written the same way on the command line
-# and in cookies.json:
-#   a browser name     firefox, chrome ...       yt-dlp reads that browser
-#   a profile name     work                      an AES-GCM NAME.enc profile; its wrapped key is in Keychain
-#   a file path        ~/Downloads/cookies.txt   any Netscape cookies.txt file
-#   none               no login (overrides a saved default for one run)
-# Files are only read through _checked_cookie_file(). yt-dlp only ever sees
-# a private temporary copy of them (see _cookie_copy()), so it cannot rewrite
-# the file you saved.
+# Overview: Beginner Guide, chapter "ytmusic_cli/cookie_files.py".
 
 
 def _config_dir() -> Path:
@@ -100,9 +87,9 @@ def _check_cookie_text(data: bytes, what: str) -> tuple[int, int]:
         if not line.strip():
             continue
         if line.startswith("#") and not line.startswith("#HttpOnly_"):
-            continue  # a comment, such as the "# Netscape HTTP Cookie File" header
+            continue
         if line.startswith("#HttpOnly_"):
-            line = line[len("#HttpOnly_"):]  # an HttpOnly cookie line, same format
+            line = line[len("#HttpOnly_"):]
         fields = line.split("\t")
         if len(fields) != 7:
             raise YTMusicWrapperError(
@@ -131,7 +118,6 @@ def _checked_cookie_file(path_str: str, what: str) -> tuple[str, int, int]:
     then the size limit (1 MB) and the cookies.txt format checks.
     Called by: _cookie_location(), _cookies_import(), _cookies_status().
     """
-    # _validate_private_file adds the word "file" itself ("Cookie file ...").
     checked = _validate_private_file(path_str, what.removesuffix(" file"))
     path = Path(checked)
     data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True)
@@ -230,7 +216,7 @@ def _cookie_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def saved_download_format() -> str:
-    """The audio format downloads use when none is given (14.3.1): the saved one, else m4a.
+    """The audio format downloads use when none is given: the saved one, else m4a.
 
     Kept in the settings file (cookies.json, "download_format"). A value this
     version does not know (a damaged or hand-edited file) is ignored with a
@@ -251,7 +237,7 @@ def saved_download_format() -> str:
 
 
 def store_download_format(value: str) -> str:
-    """Save `value` as the default download format; returns what to say (14.3.1).
+    """Save `value` as the default download format; returns what to say.
 
     Called by: _cmd_download() (--default-format), services.set_download_format_default().
     """
@@ -260,15 +246,13 @@ def store_download_format(value: str) -> str:
         raise YTMusicWrapperError(f"Choose a format from: {', '.join(AUDIO_FORMATS)}.")
     cfg = _load_cookie_config()
     if value == DEFAULT_AUDIO_FORMAT:
-        cfg.pop("download_format", None)      # the built-in default: nothing to keep
+        cfg.pop("download_format", None)
     else:
         cfg["download_format"] = value
     _save_cookie_config(cfg)
     return f"Downloads now use {value} unless you choose another format for one download."
 
 
-# Settings kept per format (14.3.2 quality, 14.4.1 sample rate, 14.4.2 channels): the key in the
-# settings file, what the setting is called, its check and its built-in default.
 _PER_FORMAT_SETTINGS: dict[str, tuple[str, str, Callable[[str, str], Optional[str]], Callable[[str], str]]] = {
     "quality": ("download_quality", "quality", quality_problem, default_quality),
     "sample_rate": ("download_sample_rate", "sample rate", sample_rate_problem, lambda _fmt: DEFAULT_SAMPLE_RATE),
@@ -312,7 +296,7 @@ def _store_per_format(setting: str, audio_format: str, value: str) -> str:
     saved = cfg.get(key)
     saved = {k: v for k, v in saved.items() if k in AUDIO_FORMATS} if isinstance(saved, dict) else {}
     if value == builtin(audio_format):
-        saved.pop(audio_format, None)         # the built-in default: nothing to keep
+        saved.pop(audio_format, None)
     else:
         saved[audio_format] = value
     if saved:
@@ -342,7 +326,7 @@ def store_download_quality(audio_format: str, value: str) -> str:
 
 
 def saved_sample_rate(audio_format: str) -> str:
-    """The sample rate downloads in `audio_format` use when none is given (14.4.1): saved, else "auto".
+    """The sample rate downloads in `audio_format` use when none is given: saved, else "auto".
 
     Called by: _cmd_download(), services.download_sample_rate_default().
     """
@@ -350,7 +334,7 @@ def saved_sample_rate(audio_format: str) -> str:
 
 
 def store_sample_rate(audio_format: str, value: str) -> str:
-    """Save `value` as the default sample rate for `audio_format` (14.4.1); returns what to say.
+    """Save `value` as the default sample rate for `audio_format`; returns what to say.
 
     Called by: _cmd_download() (--default-sample-rate), services.set_download_sample_rate_default().
     """
@@ -358,7 +342,7 @@ def store_sample_rate(audio_format: str, value: str) -> str:
 
 
 def saved_channels(audio_format: str) -> str:
-    """The channels downloads in `audio_format` use when none are given (14.4.2): saved, else "auto".
+    """The channels downloads in `audio_format` use when none are given: saved, else "auto".
 
     Called by: _cmd_download(), services.download_channels_default().
     """
@@ -366,7 +350,7 @@ def saved_channels(audio_format: str) -> str:
 
 
 def store_channels(audio_format: str, value: str) -> str:
-    """Save `value` as the default channels for `audio_format` (14.4.2); returns what to say.
+    """Save `value` as the default channels for `audio_format`; returns what to say.
 
     Called by: _cmd_download() (--default-channels), services.set_download_channels_default().
     """
@@ -376,8 +360,7 @@ def store_channels(audio_format: str, value: str) -> str:
 def saved_settings_problem(audio_format: str) -> Optional[str]:
     """Why the saved quality, sample rate and channels of `audio_format` cannot make a file together, or None.
 
-    Each one is checked alone when it is saved; this checks them together
-    (14.4.2), so saving a low sample rate can warn that the saved bitrate
+    Each one is checked alone when it is saved; this checks them together, so saving a low sample rate can warn that the saved bitrate
     no longer fits it, instead of every later download being refused
     without notice. Called by: _cmd_download(), services.download_defaults_problem().
     """
@@ -386,7 +369,7 @@ def saved_settings_problem(audio_format: str) -> Optional[str]:
 
 
 def _saved_auth_file() -> Optional[str]:
-    """The ytmusicapi auth file saved for album lookups, or None (14.0.1).
+    """The ytmusicapi auth file saved for album lookups, or None.
 
     Set with `cookies auth FILE` or in the window's Logins tab; stored as a
     path ("ytmusic_auth" in cookies.json), never the file's contents. The
@@ -452,9 +435,9 @@ def _list_profiles(folder: Path) -> list[str]:
 
 
 def _legacy_profiles(folder: Path) -> list[str]:
-    """The names of older unencrypted profiles (NAME.txt) in `folder`, sorted (14.4.1).
+    """The names of older unencrypted profiles (NAME.txt) in `folder`, sorted.
 
-    14.4.0 stopped using them (saved profiles are encrypted now);
+    stopped using them (saved profiles are encrypted now);
     `cookies encrypt-old` turns them into encrypted ones.
     Called by: _cookies_status_lines(), _cookies_encrypt_old(), services.login_settings().
     """
@@ -658,7 +641,7 @@ def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> 
 def _cookie_file_bytes(src: str) -> bytes:
     """The Netscape text of a cookie file: a saved profile (.enc) is decrypted (password asked).
 
-    The one way the tool reads a cookie file's contents (14.4.1), so every
+    The one way the tool reads a cookie file's contents, so every
     use of a saved profile decrypts it: the yt-dlp and mpv copies
     (_private_cookie_copy) and album-lookup sign-in (signin). A plain
     cookies.txt keeps its 1 MB limit; an encrypted profile may be up to
@@ -703,7 +686,6 @@ def _cookie_copy(text: Optional[str]):
 def _ydl_cookie_opts(chosen: Optional[tuple[str, str]]) -> dict[str, Any]:
     """Turn a _cookie_copy() value into yt-dlp Python API options.
 
-    A browser becomes cookiesfrombrowser, a file becomes cookiefile.
     Called by: _download_once(), _ytdlp_flat_playlist().
     """
     if chosen is None:
@@ -739,7 +721,7 @@ def _mpv_cookie_entry(private_dir: Path) -> Optional[tuple[str, str]]:
         return None
     _trace("_mpv_cookie_entry", "this mpv got its own private cookie copy")
     return ("cookies", str(copy))
-_KEYRING_PREFIX = "keyring:"        # how a saved login is named in --cookies and defaults
+_KEYRING_PREFIX = "keyring:"
 
 
 def _keyring_names(cfg: dict[str, Any]) -> list[str]:

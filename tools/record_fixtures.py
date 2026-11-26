@@ -23,14 +23,16 @@ WHAT IT DOES
        the charts. About 12 calls, spaced out, so it is a light load.
     3. Shrinks the answers (thumbnails and feedback tokens are dropped: the
        tool never reads them) and writes them atomically to
-       tests/fixtures/youtube_live.json (refused if that is a symlink, or
-       if the result is over 5 MB).
+       tests/fixtures/youtube_live.json (refused if that is a symlink, if
+       the result is over 5 MB, or if any answer holds a login or cookie
+       field: the file is committed with git, so it must never carry one).
 Nothing else is written, and nothing is sent anywhere but YouTube Music.
 """
 import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -49,6 +51,35 @@ QUERIES: list[tuple[str, list[str], dict[str, Any]]] = [
            ("search", ["daft punk discovery"], {"filter": "albums"}),
            ("get_search_suggestions", ["daft p"], {})]
 _DROP_KEYS = {"thumbnails", "thumbnail", "feedbackTokens", "trackingParams"}
+# Things that exist only in a signed-in session. The client here is anonymous, so
+# finding one means something went wrong (a changed library, a login picked up by
+# accident), and the recording is NOT written. Keys are compared in lower case; the
+# cookie names are matched exactly, so a song called "Cookie Jar" is no problem.
+_SECRET_KEYS = {"cookie", "cookies", "set-cookie", "authorization", "x-goog-authuser", "sapisidhash"}
+_SECRET_VALUE_RE = re.compile(r"SAPISID|__Secure-[13]P(?:SID|APISID|SIDTS|SIDCC)|LOGIN_INFO|\bBearer [A-Za-z0-9._~+/=-]{20,}")
+
+
+def secret_markers(value: Any, depth: int = 0) -> list[str]:
+    """The login/cookie markers found anywhere in an answer: key names and cookie names, never values.
+
+    Called by: record(), before anything is written.
+    """
+    found: list[str] = []
+    if depth > 60:
+        return found
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str) and key.lower() in _SECRET_KEYS:
+                found.append(f"key {key!r}")
+            found += secret_markers(key, depth + 1) + secret_markers(item, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            found += secret_markers(item, depth + 1)
+    elif isinstance(value, str):
+        # A Bearer match carries the token itself, so only its kind is reported.
+        found += ["a Bearer token" if m.startswith("Bearer") else f"cookie name {m!r}"
+                  for m in _SECRET_VALUE_RE.findall(value)]
+    return found
 
 
 def shrink(value: Any, depth: int = 0) -> Any:
@@ -142,6 +173,11 @@ def record() -> int:
             "refresh_after_days": REFRESH_AFTER_DAYS,
             "about": "Real, anonymous YouTube Music answers, recorded by tools/record_fixtures.py.",
             "calls": calls}
+    markers = sorted(set(secret_markers(calls)))
+    if markers:
+        print("An answer holds login or cookie data (" + ", ".join(markers[:5])
+              + "); the file was NOT changed. Nothing of it was printed or saved.", file=sys.stderr)
+        return 1
     data = (json.dumps(body, indent=1, ensure_ascii=True) + "\n").encode("utf-8")
     if len(data) > MAX_BYTES:
         print(f"The answers came to {len(data)} bytes (over {MAX_BYTES}); the file was NOT changed.",

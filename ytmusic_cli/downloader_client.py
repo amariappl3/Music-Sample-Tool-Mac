@@ -1,14 +1,6 @@
 """ytmusic_cli/downloader_client.py: talking to the background downloader.
 
-Everything a command (or the window) needs to reach the downloader session
-without loading the session itself: the answers each kind of question
-offers (_QUESTION_CHOICES), the desktop notice, the saved reports of
-finished downloads, and the private socket (connect, start the session,
-send one request, read one answer). The session itself, which runs the
-download threads, is in background.py.
-
-14.0.1: moved here unchanged from background.py, to keep every module
-under 1,300 lines; `download --status` now loads only this part.
+Overview: Beginner Guide, chapter "ytmusic_cli/downloader_client.py".
 """
 
 import contextlib
@@ -37,11 +29,9 @@ from .cookie_files import _atomic_write_private
 from .downloader_state import _dl_file
 
 
-# What each kind of question offers: (answer word, text shown to you).
 _QUESTION_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
     "exists": (("replace", "Replace the track"), ("retag", "Re-tag only"),
                ("skip", "Do nothing")),
-    # "login" offers your saved login (opened where you answer) or Firefox.
     "login": (("login", "Retry with a login"),
               ("nologin", "Do not use one (the track stays undownloaded)")),
     "tags": (("keep", "Keep YouTube's tags"), ("acoustid", "Use AcoustID's tags")),
@@ -169,7 +159,7 @@ def _dl_read_line(sock: socket.socket) -> bytes:
     downloader up forever. (The socket's own timeout covers each single read.)
     Called by: _dl_request(), DownloaderSession._handle().
     """
-    data = bytearray()                      # grows in place: no copy per chunk
+    data = bytearray()
     deadline = time.monotonic() + _DL_READ_TIMEOUT
     while b"\n" not in data:
         if time.monotonic() > deadline:

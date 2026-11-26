@@ -1,13 +1,6 @@
 """ytmusic_cli/download.py: downloading with yt-dlp.
 
-yt-dlp postprocessors (built on first use), the AcoustID fingerprint
-check (sidecar), downloading one track, the login question (403, age
-check ...), listing a playlist with yt-dlp, and many tracks at once (--wait).
-
-Sections in this file (same numbers as in 12.2.1):
-    6. YT-DLP POSTPROCESSORS
-    7. SIDECAR (AcoustID fingerprint verification)
-    8. DOWNLOAD (yt-dlp wrapper)
+Overview: Beginner Guide, chapter "ytmusic_cli/download.py".
 """
 
 
@@ -40,7 +33,7 @@ from .tagging import (
     _prompt_conflict_resolution, _prompt_redownload_action, _retag_existing, _sidecar_verify,
 )
 from .login_errors import (
-    _ask_cookie_fallback, _classify_error, _COOKIE_FALLBACK_BROWSER, _fallback_login,
+    _ask_cookie_fallback, _classify_error, _COOKIE_FALLBACK_BROWSER, _fallback_login, _residual_note,
     _login_problem, _UNRECOGNISED_TAG,
 )
 
@@ -50,7 +43,7 @@ from .login_errors import (
 # ============================================================================
 
 # These two classes extend yt-dlp, so they can only be defined once yt-dlp is
-# imported. _postprocessor_classes() builds them on first use (13.0.0), so
+# imported. _postprocessor_classes() builds them on first use, so
 # yt-dlp is not imported by commands that never download.
 @functools.lru_cache(maxsize=1)
 def _postprocessor_classes() -> tuple[Any, Any]:
@@ -125,27 +118,38 @@ def _check_ytdlp_version(*, enforce: bool = False) -> None:
 
 @functools.lru_cache(maxsize=1)
 def _check_mpv_version() -> None:
-    """Warn once when mpv is older than 0.42.0 (CVE-2026-123095).
+    """Warn once when mpv is older than 0.42.0 (CVE-2026-123095), or when its version cannot be read.
 
+    A version that cannot be read is said too: staying quiet would look the
+    same as "mpv is new enough". A missing or untrusted mpv is only traced,
+    because starting it fails right after with its own message.
     Called by: MpvSession._open_persistent_now(), just before mpv is started.
     """
     try:
         mpv_bin = _resolve_tool("mpv", _TRUSTED_MPV)
+    except YTMusicWrapperError as exc:
+        _trace("_check_mpv_version", f"mpv not usable, version not checked: {type(exc).__name__}")
+        return
+    try:
         result = subprocess.run(
             [mpv_bin, "--version"], capture_output=True, text=True, timeout=3.0,
         )
         line = (result.stdout or "").splitlines()[0] if result.stdout else ""
         match = re.search(r"mpv v?(\d+)\.(\d+)\.(\d+)", line)
-        if not match:
-            return
-        major, minor, patch = (int(g) for g in match.groups())
-        if (major, minor, patch) < _MIN_MPV_VERSION:
-            get_ui().say(f"Warning: mpv {major}.{minor}.{patch} is vulnerable to "
-                "CVE-2026-123095 (ytdl_hook playlist injection). "
-                "Upgrade to mpv 0.42.0 or later before playing URLs "
-                "from untrusted sources.", error=True)
-    except (YTMusicWrapperError, OSError, subprocess.TimeoutExpired, ValueError):
-        pass
+    except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        _trace("_check_mpv_version", f"mpv --version failed: {type(exc).__name__}")
+        match = None
+    if not match:
+        get_ui().say("Warning: could not read mpv's version, so it was not checked for "
+                     "CVE-2026-123095 (ytdl_hook playlist injection). mpv 0.42.0 or later "
+                     "is needed before playing URLs from untrusted sources.", error=True)
+        return
+    major, minor, patch = (int(g) for g in match.groups())
+    if (major, minor, patch) < _MIN_MPV_VERSION:
+        get_ui().say(f"Warning: mpv {major}.{minor}.{patch} is vulnerable to "
+            "CVE-2026-123095 (ytdl_hook playlist injection). "
+            "Upgrade to mpv 0.42.0 or later before playing URLs "
+            "from untrusted sources.", error=True)
 
 
 def _run_ytdlp(url: str, outdir: Path, audio_format: str, *,
@@ -175,11 +179,11 @@ def _run_ytdlp(url: str, outdir: Path, audio_format: str, *,
                                   keep_video=keep_video, chosen=chosen, artist=artist, album=album,
                                   title=title, track_number=track_number,
                                   track_total=track_total)
-    except YTMusicWrapperError as exc:            # the chosen login cannot be used
+    except YTMusicWrapperError as exc:
         return False, Path(), _ToolMessage(exc), {}
 
 
-# The ffmpeg options for a lossless bit depth (14.3.2). Fixed lists, never
+# The ffmpeg options for a lossless bit depth. Fixed lists, never
 # built from text, so nothing typed can reach ffmpeg's command line.
 _BIT_DEPTH_ARGS: dict[tuple[str, str], list[str]] = {
     ("flac", "16bit"): ["-sample_fmt", "s16"],
@@ -189,13 +193,12 @@ _BIT_DEPTH_ARGS: dict[tuple[str, str], list[str]] = {
 }
 
 
-# The encoders the tool runs itself for m4a and opus (14.4.1, _reencode).
 _OWN_ENCODERS = {"m4a": "aac", "opus": "libopus"}
 
 
 @dataclass(frozen=True)
 class _EncodingPlan:
-    """How one download is encoded (14.4.1). Made by _encoding_plan().
+    """How one download is encoded. Made by _encoding_plan().
 
         extract_quality   yt-dlp's preferredquality (kbps as text), or None
         extract_args      extra ffmpeg options for yt-dlp's conversion
@@ -222,9 +225,8 @@ def _encoding_plan(audio_format: str, audio_quality: str, sample_rate: str = "au
     problem = encoding_problem(audio_format, audio_quality, sample_rate, channels)
     if problem:
         raise YTMusicWrapperError(problem)
-    # The sample rate and the channels ("shape" of the sound), each only when asked for.
     shape_args: tuple[str, ...] = ("-ar", SAMPLE_RATE_HZ[sample_rate]) if sample_rate != "auto" else ()
-    if channels != "auto":                               # 14.4.2: "-ac 1" (mono) or "-ac 2" (stereo)
+    if channels != "auto":
         shape_args += ("-ac", CHANNEL_COUNT[channels])
     if audio_format in _OWN_ENCODERS:
         if audio_quality == "auto" and not shape_args:
@@ -303,8 +305,6 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
         return False, Path(), _ToolMessage("yt-dlp Python module not available"), {}
     _check_ytdlp_version(enforce=True)
     _ytdlp_isolated()
-    # Options for yt-dlp. "ignoreconfig" means your yt-dlp config is not read.
-    # The file is named "<title> [<video id>].<ext>".
     outtmpl = str(outdir / "%(title).150B [%(id)s].%(ext)s")
     ydl_opts: dict[str, Any] = {
         "outtmpl": outtmpl,
@@ -319,8 +319,6 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
     }
     with contextlib.suppress(YTMusicWrapperError):
         ydl_opts["ffmpeg_location"] = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
-    # --video keeps the picture; otherwise take the best audio and convert
-    # it to the requested format.
     plan = _EncodingPlan()
     if keep_video:
         ydl_opts["format"] = "bestvideo*+bestaudio/best"
@@ -331,7 +329,7 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                 plan = _encoding_plan(audio_format, audio_quality, sample_rate, channels)
             except YTMusicWrapperError as exc:
                 return False, Path(), _ToolMessage(str(exc)), {}
-            if not plan.own:                      # yt-dlp converts (else _reencode does, below)
+            if not plan.own:
                 extract: dict[str, Any] = {"key": "FFmpegExtractAudio", "preferredcodec": audio_format}
                 if plan.extract_quality:
                     extract["preferredquality"] = plan.extract_quality
@@ -386,7 +384,6 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                         break
             if not final_path.is_file():
                 return False, Path(), _ToolMessage("yt-dlp produced no file"), info
-            # Last safety checks: an audio file, and inside the staging folder.
             if final_path.suffix.lower() not in _AUDIO_EXTS:
                 return False, Path(), _ToolMessage(
                     f"refusing unexpected extension: {final_path.suffix}"), {}
@@ -397,10 +394,10 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
                 inside = False
             if not inside:
                 return False, Path(), _ToolMessage("refusing a file outside the staging folder"), {}
-            if plan.own:                          # 14.4.1: bitrate, sample rate, channels: always applied
+            if plan.own:
                 final_path = _reencode(final_path, audio_format, plan.own_args)
             return True, final_path, "ok", info
-    except YTMusicWrapperError as exc:            # this tool's own checks (yt-dlp too old, ...)
+    except YTMusicWrapperError as exc:
         return False, Path(), _ToolMessage(_clamp_text(str(exc), 500)), {}
     except Exception as exc:  # noqa: BLE001 - yt-dlp's errors and its crashes; sorted by _classify_error
         # yt-dlp's own errors read "ERROR: ...". Anything else is an
@@ -425,7 +422,7 @@ def _download_one(url: str, outdir: Path, audio_format: str, *,
     check, bot check, members-only, Premium-only, private, sign-in
     required) and no login was chosen for this run, it asks
     _ask_cookie_fallback() before retrying once with a login: your saved
-    login for downloads if you have one (anonymous first, 14.0.0), else
+    login for downloads if you have one, else
     the Firefox login.
     `ask_cookies` says whether a question may be asked at all.
     Called by: _download_to_staging().
@@ -609,7 +606,6 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
     return tasks
 
 
-# What _download_track() and its steps return: (url, ok, message, question).
 _TrackResult = tuple[str, bool, str, Optional[Question]]
 
 
@@ -684,7 +680,6 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
         done = _settle_existing_track(task, lib, names, existing, mode=mode, answer=answer)
         if done is not None:
             return done
-    # From here on, an existing file is replaced (no check asked for, or "replace").
 
     failed, produced = _download_to_staging(task, staging, names, mode=mode, answer=answer)
     if failed is not None:
@@ -703,7 +698,7 @@ def _download_track(task: TrackTask, lib: "LibraryIndex", staging: Path, *,
 
 
 def _copy_note_to_track(video_id: str, library_root: Path, final_path: Path) -> None:
-    """A song you have a note on was downloaded: write its archival copies, if you keep them (14.4.1).
+    """A song you have a note on was downloaded: write its archival copies, if you keep them.
 
     A copy that cannot be written is said as a warning; the download itself
     has succeeded and stays so. Called by: _download_track().
@@ -787,7 +782,7 @@ def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
     )
     if ok and produced.is_file():
         return None, produced
-    if ok:                    # yt-dlp said "ok", yet there is no file
+    if ok:
         msg = _ToolMessage("yt-dlp produced no file")
     if (mode == "park" and answer is None and not task.cookie_source
             and not _env_flag("YTMUSIC_NO_COOKIE_FALLBACK")):
@@ -799,6 +794,10 @@ def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
                 "login", {"reason": problem[0], "note": problem[1]})), Path()
     if _classify_error(msg)[0] == "unknown":
         msg = f"{_UNRECOGNISED_TAG} {msg}"
+    else:
+        residual = _residual_note(msg)
+        if residual:
+            msg = f"{msg} ({residual})"
     return (task.url, False, msg, None), Path()
 
 
@@ -962,7 +961,6 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
 
     by_index: dict[int, tuple[str, bool, str]] = {}
     try:
-        # One at a time, or several at once in a thread pool (--parallel).
         if parallel <= 1:
             for task in tasks:
                 by_index[task.number] = _run_safe(task)
@@ -976,8 +974,6 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
     return [by_index[k] for k in sorted(by_index)]
 
 
-# (13.0.0: moved here from section 5f. Library and album matching, so that no module has to
-# import from a module above it.)
 def _ytdlp_flat_playlist(playlist_id: str) -> tuple[list[dict[str, Any]], str]:
     """List a playlist's tracks with yt-dlp, without downloading anything.
 
@@ -1000,8 +996,6 @@ def _ytdlp_flat_playlist(playlist_id: str) -> tuple[list[dict[str, Any]], str]:
         "extract_flat": "in_playlist", "skip_download": True, "socket_timeout": 30,
     }
     try:
-        # _cookie_copy() gives yt-dlp a private copy of the chosen login, and
-        # deletes that copy when the block ends.
         with _cookie_copy(os.environ.get("MPV_YTDL_COOKIES", "")) as chosen:
             opts.update(_ydl_cookie_opts(chosen))
             with yt_dlp.YoutubeDL(opts) as ydl:

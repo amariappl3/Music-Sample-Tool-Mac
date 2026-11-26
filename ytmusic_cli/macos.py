@@ -1,80 +1,6 @@
 """ytmusic_cli/macos.py: what the tool does differently on a Mac (14.1.3_Mac).
 
-Everything Mac-only is in this one file, so the rest of the code reads the
-same on Linux and a Mac, and a Linux reader can skip it. Each function is
-safe to call on Linux too: it answers "not here" (None, False, []) instead
-of failing, so callers never need their own platform checks for it.
-
-WHAT A MAC NEEDS INSTEAD OF A LINUX PART
-    Linux                          Mac (this file)
-    $XDG_RUNTIME_DIR (in memory)   user_temp_dir(): macOS's private per-user
-                                   temp folder ($TMPDIR, /var/folders/../T),
-                                   0700 and wiped at reboot, but on disk;
-                                   filevault_on() says whether that disk is
-                                   encrypted
-    secret-tool (desktop keyring)  keychain_store/lookup/delete(): the macOS
-                                   Keychain, through the keyring library,
-                                   which must really be the Keychain
-    browsers in /usr/bin, root's   browser_apps() + app_signature_ok(): apps
-                                   in /Applications, trusted when macOS
-                                   confirms their maker's signature
-                                   (codesign) and Gatekeeper accepts them (spctl)
-    notify-send                    desktop_notice(): macOS notifications,
-                                   with the text passed as data, never as
-                                   AppleScript code
-    /proc (orphan reaper)          the psutil library (mpv_cleanup.py)
-
-SAFETY RULES KEPT HERE
-    - Apple's own tools (codesign, spctl, fdesetup, osascript) are run only
-      from their fixed system paths and only when root owns them and nobody
-      else can change them (_system_tool); never through PATH.
-    - Every tool runs with a fixed argument list (no shell), a timeout, and
-      text from outside only ever as a separate argument.
-    - The Keychain is used only when keyring's active backend IS the macOS
-      Keychain: a plain-text "keyring" some other library installed is
-      refused (keychain_backend_ok).
-
-COOKIE PROFILE SECURITY (14.4.0)
-    Imported `cookies.txt` profiles use AES-GCM in private `.enc` files. A
-    random profile key is wrapped by the shared AES-256 GPG password and that
-    ciphertext is stored in the macOS Keychain. Browser-login ciphertext is
-    stored there too. Decrypted temporary copies are private and removed when the
-    command or player session ends. The app asks for the password once per
-    GUI session; it does not save it to disk. Older `.txt` profiles remain
-    plaintext until the user re-imports them and removes the old files.
-
-WHO IS ON THE OTHER END OF A SOCKET (14.2.2; fix 7 of the 14.2.1 audit)
-    hardening._peer_credentials_ok() asks Linux (SO_PEERCRED) which account
-    runs the program on the other end of the mpv and downloader sockets, and
-    refuses any other account. macOS has no SO_PEERCRED; it has
-    LOCAL_PEERCRED, read here by peer_uid(). It is brought in in three
-    stages, because the Mac version has not yet run on a real Mac and a
-    wrong reading would cut it off from its own player:
-
-      1. report  (done)  tests/test_14_macos.py, section 9, asks macOS on a
-                         real Mac and checks the answer is your own account.
-      2. shadow  (now)   on a Mac, _peer_credentials_ok() asks peer_uid()
-                         but still allows the connection: another account
-                         on the other end is WARNED about (once per run);
-                         no answer is a trace line (YTMUSIC_TRACE=1).
-      3. enforce (next)  once section 9 has passed on a real Mac: refuse
-                         when peer_uid() is not your account, as on Linux.
-                         The change is one line in _peer_credentials_ok().
-
-    Until stage 3, what protects a Mac: the sockets are in the private temp
-    folder (0700, user_temp_dir), and the side that connects checks that
-    the socket file is yours (S_ISSOCK, st_uid).
-
-    What macOS provides (<sys/un.h>, <sys/ucred.h>):
-        SOL_LOCAL = 0, LOCAL_PEERCRED = 0x001     (Python names neither)
-        struct xucred {                            76 bytes
-            u_int  cr_version;     offset 0   must be XUCRED_VERSION (0)
-            uid_t  cr_uid;         offset 4   the account to compare with os.getuid()
-            short  cr_ngroups;     offset 8   (+2 bytes padding)
-            gid_t  cr_groups[16];  offset 12  (not needed)
-        };
-
-This module imports only from constants.py, so every other module may use it.
+Overview: Beginner Guide, chapter "ytmusic_cli/macos.py".
 """
 
 import functools
@@ -84,8 +10,9 @@ import stat
 import struct
 import subprocess
 import sys
+import threading
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from .constants import YTMusicWrapperError
 
@@ -93,6 +20,9 @@ IS_MAC = sys.platform == "darwin"
 
 # The Keychain entry's "service" (like secret-tool's "application" attribute).
 KEYCHAIN_SERVICE = "ytmusic-cli"
+# Longest wait for one Keychain answer: time enough to read and answer macOS's
+# "allow access" window, short enough that a stuck Keychain cannot hang the tool.
+_KEYCHAIN_TIMEOUT = 120.0
 # macOS socket paths are limited to 104 bytes (Linux: 108). A temp folder
 # longer than this leaves too little room for ".../ytmusic-cli/mpv/ytm-XXXXXXXX/mpv.sock".
 _MAX_TEMP_DIR_LEN = 60
@@ -100,7 +30,7 @@ _MAX_TEMP_DIR_LEN = 60
 # LOCAL_PEERCRED (see "WHO IS ON THE OTHER END OF A SOCKET" above).
 SOL_LOCAL = 0
 LOCAL_PEERCRED = 0x001
-_XUCRED_SIZE = 76           # sizeof(struct xucred)
+_XUCRED_SIZE = 76
 _XUCRED_VERSION = 0         # the only layout macOS has used
 
 # Apple's tools, at their fixed paths (they are part of macOS).
@@ -237,17 +167,50 @@ def _keychain() -> "object":
     return keyring
 
 
+def _keychain_call(action: Callable[[], Any], doing: str) -> Any:
+    """Run one Keychain call with a time limit; return its result or raise what it raised.
+
+    The call runs on a helper thread (keyring talks to macOS inside this
+    process, so it cannot be given a timeout itself). If no answer comes
+    within _KEYCHAIN_TIMEOUT, YTMusicWrapperError is raised; the helper
+    thread is a daemon, so it never keeps the tool from exiting. `doing`
+    says what was being done ("saving the login").
+    Called by: keychain_store(), keychain_lookup(), keychain_delete().
+    """
+    outcome: dict[str, Any] = {}
+
+    def run() -> None:
+        """The call itself; its result or its exception is handed back through `outcome`."""
+        try:
+            outcome["value"] = action()
+        except BaseException as exc:     # noqa: BLE001 - re-raised in the caller's thread below
+            outcome["error"] = exc
+
+    helper = threading.Thread(target=run, name="keychain-call", daemon=True)
+    helper.start()
+    helper.join(_KEYCHAIN_TIMEOUT)
+    if helper.is_alive():
+        raise YTMusicWrapperError(
+            f"The Keychain did not answer within {_KEYCHAIN_TIMEOUT:.0f} s while {doing}. If a "
+            "Keychain window is waiting (for example \"allow access\"), answer it and try again.")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("value")
+
+
 def keychain_store(name: str, sealed: bytes) -> None:
     """Save a login's ENCRYPTED text (gpg's armored output) in the Keychain.
 
-    Raises YTMusicWrapperError if the Keychain refuses (for example, locked).
+    Raises YTMusicWrapperError if the Keychain refuses (for example, locked)
+    or does not answer in time (_keychain_call).
     Called by: _keyring_store() (keyring_logins).
     """
     keyring = _keychain()
     from keyring.errors import KeyringError
     try:
-        keyring.set_password(KEYCHAIN_SERVICE, f"login:{name}",           # type: ignore[attr-defined]
-                             sealed.decode("ascii"))
+        text = sealed.decode("ascii")
+        _keychain_call(lambda: keyring.set_password(KEYCHAIN_SERVICE, f"login:{name}",  # type: ignore[attr-defined]
+                                                    text), "saving the login")
     except (KeyringError, UnicodeDecodeError) as exc:
         raise YTMusicWrapperError(f"The Keychain did not take the login: {type(exc).__name__}; "
                                   "nothing was saved.") from None
@@ -257,12 +220,14 @@ def keychain_lookup(name: str) -> Optional[bytes]:
     """A login's encrypted text from the Keychain, or None if there is none.
 
     macOS may ask you to allow access (the first time, or after Python was
-    updated). Called by: _keyring_lookup() (keyring_logins).
+    updated); an unanswered request stops after _KEYCHAIN_TIMEOUT (_keychain_call).
+    Called by: _keyring_lookup() (keyring_logins).
     """
     keyring = _keychain()
     from keyring.errors import KeyringError
     try:
-        value = keyring.get_password(KEYCHAIN_SERVICE, f"login:{name}")    # type: ignore[attr-defined]
+        value = _keychain_call(lambda: keyring.get_password(KEYCHAIN_SERVICE,  # type: ignore[attr-defined]
+                                                            f"login:{name}"), "reading the login")
     except KeyringError as exc:
         raise YTMusicWrapperError(f"The Keychain could not be read: {type(exc).__name__} "
                                   "(is it locked, or was access denied?).") from None
@@ -272,12 +237,14 @@ def keychain_lookup(name: str) -> Optional[bytes]:
 def keychain_delete(name: str) -> bool:
     """Remove a login from the Keychain. True if one was removed, False if there was none.
 
-    Called by: _keyring_delete() (keyring_logins).
+    Raises YTMusicWrapperError if the Keychain refuses or does not answer in
+    time (_keychain_call). Called by: _keyring_delete() (keyring_logins).
     """
     keyring = _keychain()
     from keyring.errors import KeyringError, PasswordDeleteError
     try:
-        keyring.delete_password(KEYCHAIN_SERVICE, f"login:{name}")         # type: ignore[attr-defined]
+        _keychain_call(lambda: keyring.delete_password(KEYCHAIN_SERVICE,  # type: ignore[attr-defined]
+                                                       f"login:{name}"), "deleting the login")
     except PasswordDeleteError:
         return False
     except KeyringError as exc:

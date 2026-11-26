@@ -1,36 +1,6 @@
-"""ytmusic_gui/notes_box.py: NotesBox, your note on what you are looking at (14.3.2; reworked in 14.4.1).
+"""ytmusic_gui/notes_box.py: NotesBox, your note on what you are looking at.
 
-It sits at the bottom of the sidebar:
-
-    Notes            [Each track] [Pop out]
-    Discovery  (album)
-    +---------------------------+
-    | the best Daft Punk album  |
-    +---------------------------+
-    Saved.
-
-What the note is on:
-  - an album, playlist or artist that is open (from a link, Open, or the
-    Browse page): that whole item's note. Its tracks have notes too, as a
-    separate option: press "Each track", and the box follows the track you
-    click instead (press it again to go back to the whole list);
-  - otherwise (a search, the queue): the row you click.
-
-Typing saves the note about a second after you stop (and when you pick
-something else, and when the window closes). The notes are the terminal's
-too (`note`), in notes.json in the settings folder: reading and saving need
-no connection.
-
-Pop out opens a bigger editor on the same note (it also opens by itself the
-first time a note grows past _POP_OUT_AT characters). From there "Open in
-text editor" hands the note to a basic text editor of your choice (asked
-the first time the pop-out opens; File > Settings changes it): the editor
-works on a private copy, and every save there comes back as the note.
-
-Errors are never quiet: a note that cannot be saved says so under the box
-and in the message log, and your text stays. A note saved somewhere else
-since it was shown (a terminal, another window) is never replaced: you are
-told, and your text stays for you to copy.
+Overview: Beginner Guide, chapter "ytmusic_gui/notes_box.py".
 """
 
 from pathlib import Path
@@ -48,9 +18,9 @@ from ytmusic_cli.notes import _MAX_NOTE_CHARS
 
 from .common import plain_label
 
-_SAVE_AFTER_MS = 900          # save this long after the last key press
+_SAVE_AFTER_MS = 900
 _POP_OUT_AT = 600             # characters: a note this long opens the pop-out editor (once per note)
-_EDITOR_SETTLE_MS = 400       # an outside editor's save is read this long after its last write
+_EDITOR_SETTLE_MS = 400
 _ROW, _LISTING = "row", "listing"
 EditorChoice = Callable[[], Optional[str]]
 SaveEditorChoice = Callable[[str], None]
@@ -102,7 +72,7 @@ class NotesPopout(QDialog):
         self.subject = plain_label("", stretch=True)
         self.text = QPlainTextEdit()
         self.text.setAccessibleName("Note (pop-out editor)")
-        self.text.setDocument(box.text.document())       # the very same text: typing here is typing there
+        self.text.setDocument(box.text.document())
         self.state = plain_label("", stretch=True)
         self.state.setWordWrap(True)
         self.external_button = QPushButton("Open in text editor")
@@ -137,17 +107,16 @@ class NotesBox(QWidget):
         self._report = report
         self._editor_choice = editor_choice or (lambda: note_editors.BUILT_IN)
         self._save_editor_choice = save_editor_choice or (lambda _choice: None)
-        # The two things a note can be on: (key, title, kind) of the row and of the list shown.
         self._targets: dict[str, Optional[tuple[str, str, str]]] = {_ROW: None, _LISTING: None}
-        self._key: Optional[str] = None          # the note shown now
+        self._key: Optional[str] = None
         self._title = ""
         self._kind = ""
-        self._expected: Optional[float] = None   # its `updated` when shown (0.0: none yet); None: not loaded
-        self._dirty = False                      # typed since the last save
-        self._filling = False                    # setPlainText() below is not typing
-        self._popped_for: set[str] = set()       # notes whose pop-out opened by itself already
+        self._expected: Optional[float] = None
+        self._dirty = False
+        self._filling = False
+        self._popped_for: set[str] = set()
         self.popout: Optional[NotesPopout] = None
-        self._edit_files: dict[str, Path] = {}   # note key -> its private editing copy (open_external)
+        self._edit_files: dict[str, Path] = {}
         # note key -> (the copy's text as last written or taken, the note's `updated` then): a save in
         # the editor is a change only if the copy differs, and it replaces only that version of the note.
         self._edit_seen: dict[str, tuple[str, float]] = {}
@@ -168,10 +137,10 @@ class NotesBox(QWidget):
                                 "folder (~/.config/ytmusic-cli), plain text, the same as the `note` command's.")
         self.text = QPlainTextEdit()
         self.text.setAccessibleName("Note")
-        self.text.setTabChangesFocus(True)       # Tab moves on, as everywhere else in the window
+        self.text.setTabChangesFocus(True)
         self.text.setMinimumHeight(70)
         self.state = plain_label("", stretch=True)
-        self.state.setObjectName("noteState")    # theme.py: in the warning colour when error="true"
+        self.state.setObjectName("noteState")
         self.state.setWordWrap(True)
 
         head = QHBoxLayout()
@@ -246,7 +215,7 @@ class NotesBox(QWidget):
         chosen = self._chosen()
         key, title, kind = chosen if chosen is not None else (None, "", "")
         if key == self._key and key is not None:
-            return                                # the same item: nothing to change
+            return
         self.save()
         self._key, self._title, self._kind, self._expected = key, title, kind, None
         self._filling = True
@@ -305,7 +274,7 @@ class NotesBox(QWidget):
         self._set_state("Not saved yet...")
         self._timer.start()
         if length >= _POP_OUT_AT and self._key not in self._popped_for and not self.is_popped_out():
-            self._popped_for.add(self._key)       # once per note: closing it is respected
+            self._popped_for.add(self._key)
             self.pop_out()
 
     def save(self) -> None:
@@ -315,7 +284,6 @@ class NotesBox(QWidget):
             return
         text = self.text.toPlainText()
         if len(text) > _MAX_NOTE_CHARS:
-            # Not saved; already said under the box. Said in the log too, since the item is changing.
             self._report(f"Notes: the note on {self._title or self._key} was not saved (over "
                          f"{_MAX_NOTE_CHARS:,} characters).", True)
             self._dirty = False
@@ -329,10 +297,10 @@ class NotesBox(QWidget):
             return
         self._dirty = False
         self._expected = saved.updated if saved else 0.0
-        if self._key in self._edit_seen:                # an editor's copy is open: this is now its base
+        if self._key in self._edit_seen:
             self._edit_seen[self._key] = (self._edit_seen[self._key][0], self._expected)
         self._set_state("Saved." if saved else "Note deleted (empty).")
-        self.note_saved.emit(self._key)            # MainWindow updates the archival copies (on a worker)
+        self.note_saved.emit(self._key)
 
     def _set_state(self, message: str, *, error: bool = False) -> None:
         """The line under the box (and the pop-out): saved, not saved yet, or what went wrong."""
@@ -415,7 +383,7 @@ class NotesBox(QWidget):
         told (your text stays in the editor's copy).
         Called by: the settle timer, close_editing().
         """
-        for watched in self._edit_files.values():   # a file replaced by a save is a new file: watch it again
+        for watched in self._edit_files.values():
             if watched.exists() and str(watched) not in self._watcher.files():
                 self._watcher.addPath(str(watched))
         for key, path in list(self._edit_files.items()):
@@ -432,7 +400,7 @@ class NotesBox(QWidget):
             if key == self._key:
                 self._edit_seen[key] = (text, base)
                 if text != self.text.toPlainText():
-                    self.text.setPlainText(text)    # counts as typing: saved after the usual pause
+                    self.text.setPlainText(text)
                     self._set_state("Taken from the text editor; saving ...")
                 continue
             try:
@@ -453,7 +421,7 @@ class NotesBox(QWidget):
     def close_editing(self) -> None:
         """The window closes: take the editors' last saves, save, close the pop-out, delete the copies."""
         self._edit_timer.stop()
-        self._take_edit_file()                     # a save made in the editor just before closing counts
+        self._take_edit_file()
         self.save()
         if self.popout is not None:
             self.popout.close()

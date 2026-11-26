@@ -1,22 +1,6 @@
-"""ytmusic_cli/commands_notes.py: the `note` command (14.3.2).
+"""ytmusic_cli/commands_notes.py: the `note` command.
 
-    note TARGET              show the note on a song, album, playlist or artist
-    note TARGET TEXT ...     save TEXT as its note (replaces the old one)
-    note TARGET --clear      delete its note
-    note --list              every note, newest first
-    note --copies none|file|tags|both
-                             archival copies with each downloaded song (14.4.1;
-                             note_copies.py); turning them on writes them for
-                             every note now
-    note --export FILE.zip [TARGET ...] [--no-audio]
-    note --import FILE.zip [--replace] [--no-audio]
-                             a bundle of notes and their tracks (notes_bundle.py)
-
-TARGET is a link or an ID (the same as `queue add` takes); the note's key
-is worked out from it offline (notes.note_key). Only an album link in its
-playlist form (OLAK5uy_...) asks YouTube Music for the album's own ID, so
-both forms share one note. The notes are the window's too (the Notes box
-in the sidebar): same file, ~/.config/ytmusic-cli/notes.json.
+Overview: Beginner Guide, chapter "ytmusic_cli/commands_notes.py".
 """
 
 import argparse
@@ -124,7 +108,7 @@ def _library(args: argparse.Namespace) -> Path:
 def _refresh_copies(key: str, args: argparse.Namespace, store: NotesStore) -> None:
     """Keep the archival copies of `key` in step (if you keep them); a failure is a warning, the note is saved."""
     if copies_setting() == (False, False):
-        return                                   # no copies kept: the library is not even looked at
+        return
     try:
         update_copies(key, _library(args), store=store)
     except (OSError, YTMusicWrapperError) as exc:

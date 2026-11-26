@@ -1,8 +1,6 @@
 """ytmusic_cli/models.py: the small data containers passed between modules
-(SearchResult, QueueEntry, AlbumResolution).
 
-Sections in this file (same numbers as in 12.2.1):
-    4. DATA CONTAINERS
+Overview: Beginner Guide, chapter "ytmusic_cli/models.py".
 """
 
 

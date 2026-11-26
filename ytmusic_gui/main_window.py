@@ -1,39 +1,6 @@
 """ytmusic_gui/main_window.py: MainWindow, which puts the panels together.
 
-    File  View  Playback  Logins  Help                      the menus (14.2.0)
-    +-----------+------------------------------------------+
-    | Sidebar   | the page chosen on the left:             |
-    | (pages,   |   Listen     SearchPanel | QueuePanel    |
-    |  and the  |   Downloads  DownloadsPanel              |
-    |  window's |   Logins     LoginsPanel                 |
-    |  login)   |   Browse     BrowsePanel                 |
-    |           |   Help       HelpPanel                   |
-    |           +------------------------------------------+
-    |           | LogPanel (View > Show message log)       |
-    +-----------+------------------------------------------+
-    | PlayerBar                                            |
-    +------------------------------------------------------+
-      status bar: the latest message | the job running | [Log]
-
-The sidebar counts the download questions waiting for your answer. With
-the log hidden, a problem is never missed: the status bar shows it, and
-the [Log] button says how many came in while the log was hidden.
-
-Keyboard (also in Help > Keyboard shortcuts):
-    Ctrl+1 ... Ctrl+5   the pages          Ctrl+F   the search box
-    Space               play / pause, in the result and queue lists
-    Ctrl+Left / Right   previous / next track (in a text box they move by word)
-    Esc                 drop the jobs still waiting their turn (workers.py)
-    Ctrl+L  the log     Ctrl+,  Settings    F1  Help    Ctrl+Q  close the window
-
-Start-up (start()): the same preparation as every command (services.
-startup), the YouTube Music client and the library folder are made on the
-work runner; until then search and the queue are disabled.
-Closing (closeEvent): timers stop, waiting questions get "no answer", the
-runners stop, and the logins this window opened are deleted at once (a
-crash leaves a note, so the next start deletes them: services.startup).
-The player is NOT stopped: music keeps playing, as with the command
-line's keep-alive. Press Stop to close it.
+Overview: Beginner Guide, chapter "ytmusic_gui/main_window.py".
 """
 
 from pathlib import Path
@@ -68,10 +35,9 @@ from .search_panel import SearchPanel
 from .sidebar import BROWSE, DOWNLOADS, HELP, LISTEN, LOGINS, PAGES, Sidebar
 from .workers import JobRunner
 
-_STATUS_MS = 8000         # how long a message stays in the status bar
-_COPIES_AFTER_MS = 4000   # a note's archival copies are written this long after its last save
+_STATUS_MS = 8000
+_COPIES_AFTER_MS = 4000
 
-# Help > Keyboard shortcuts (fixed text; shown as plain text).
 SHORTCUTS = """\
 Ctrl+1 ... Ctrl+5     Listen, Downloads, Logins, Browse, Help
 Ctrl+F                the search box
@@ -96,7 +62,6 @@ class MainWindow(QMainWindow):
         """Build the panels and runners. Nothing slow happens here (see start())."""
         super().__init__()
         self._ui = ui
-        # Options given to `gui` win for this run; otherwise the saved settings count.
         self._settings = window_settings.load()
         self._given = (outdir != _DEFAULT_LIBRARY, auth is not None, not use_tracker)
         self._outdir = outdir if self._given[0] else self._settings.outdir
@@ -105,14 +70,12 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"YouTube Music {services.__version__}")
         self.resize(1100, 700)
 
-        # Four background threads; see ytmusic_gui/__init__.py, THREADS.
         self.work = JobRunner("work", self)
         self.player = JobRunner("player", self)
         self.poll = JobRunner("poll", self)
         self.logins_runner = JobRunner("logins", self)
         self._runners = (self.work, self.player, self.poll, self.logins_runner)
 
-        # The sidebar holds the window's one login (14.2.0); the panels ask it when they act.
         self.sidebar = Sidebar()
         login = self.sidebar.login.value
         self.log = LogPanel()
@@ -124,7 +87,7 @@ class MainWindow(QMainWindow):
         self.browse = BrowsePanel(self.work, self.report)
         self.help = HelpPanel()
         self.notes = NotesBox(self.report, lambda: self._settings.notes_editor, self._save_notes_editor)
-        # Archival copies (14.4.1) are refreshed a few seconds after a note's last save, not at every
+        # Archival copies are refreshed a few seconds after a note's last save, not at every
         # pause in typing: writing a tag rewrites the whole track file.
         self._library_root: Optional[Path] = None
         self._copies_due: set[str] = set()
@@ -161,13 +124,12 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.player_bar)
         self.setCentralWidget(body)
 
-        # The status bar: messages on the left; the job running and the log button on the right.
         self.busy_label = plain_label("")
         self.log_button = QToolButton()
         self.log_button.setObjectName("logButton")
         self.log_button.setAutoRaise(True)
         self.log_button.setToolTip("Show or hide the message log (Ctrl+L)")
-        self._unseen_problems = 0                  # problems reported while the log was hidden
+        self._unseen_problems = 0
         self.statusBar().addPermanentWidget(self.busy_label)
         self.statusBar().addPermanentWidget(self.log_button)
 
@@ -176,32 +138,24 @@ class MainWindow(QMainWindow):
         self.set_log_visible(self._settings.show_log, save=False)
         self._use_theme(save=False)
 
-        # Messages from the shared core (get_ui().say) go to the log.
         ui.parent_window = self
         ui.message.connect(self.report)
         for runner in self._runners:
             runner.problem.connect(self.report)
         self.work.busy_changed.connect(self._show_busy)
         self.work.job_started.connect(self._show_job)
-        # Changes that move the "now playing" mark or the queue refresh it.
         self.search.queue_changed.connect(self.queue.refresh)
         self.player_bar.changed.connect(self.queue.refresh)
-        # The search panel's Download button hands the result to the Downloads page.
         self.search.download_requested.connect(self.downloads.download)
-        # The Browse page's rows act like the Listen page's (14.3.1): Play and Add
-        # use the Listen page's options; Download goes to the Downloads page.
         self.browse.view.play_requested.connect(self.search.play_result)
         self.browse.view.add_requested.connect(
             lambda target, kind, title: self.search.add(target, kind, 1, title))
         self.browse.view.download_requested.connect(self.downloads.download)
         self.browse.search_requested.connect(self.search_for)
         self.downloads.waiting_changed.connect(self._show_waiting)
-        # "Add" in the queue's options uses the search panel's album and playlist options.
         self.queue.add_requested.connect(self.search.add)
-        # The window's login offers the logins the Logins page read.
         self.logins.choices_loaded.connect(self._set_login_choices)
         self.sidebar.page_chosen.connect(self._show_page)
-        # The Notes box follows the last row clicked: a result, a list's track or a queue entry (14.3.2).
         self.search.view.focus_changed.connect(lambda: self._note_follow(self.search.view))
         self.browse.view.focus_changed.connect(lambda: self._note_follow(self.browse.view))
         self.queue.entries.currentItemChanged.connect(lambda *_: self._note_follow_queue())
@@ -227,7 +181,6 @@ class MainWindow(QMainWindow):
         self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
         self.settings_action.triggered.connect(self.edit_settings)
         file_menu.addSeparator()
-        # 14.4.1: notes as a bundle (a .zip with the notes and their songs' tracks).
         self.export_notes_action = file_menu.addAction("&Export notes ...")
         self.export_notes_action.triggered.connect(self.export_notes)
         self.import_notes_action = file_menu.addAction("&Import notes ...")
@@ -235,7 +188,7 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         close_action = file_menu.addAction("&Close window (the music keeps playing)")
         close_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Quit))
-        if close_action.shortcut().isEmpty():          # some desktops define no "Quit" key
+        if close_action.shortcut().isEmpty():
             close_action.setShortcut(QKeySequence("Ctrl+Q"))
         close_action.triggered.connect(self.close)
 
@@ -253,7 +206,6 @@ class MainWindow(QMainWindow):
         self.log_action.setCheckable(True)
         self.log_action.setShortcut(QKeySequence("Ctrl+L"))
         self.log_action.toggled.connect(lambda on: self.set_log_visible(on))
-        # View > Theme: light/dark and the accent colour, applied at once and saved.
         theme_menu = view.addMenu("&Theme")
         self.mode_actions = QActionGroup(self)
         self.accent_actions = QActionGroup(self)
@@ -318,7 +270,6 @@ class MainWindow(QMainWindow):
         if 0 <= index < self.pages.count():
             self.pages.setCurrentIndex(index)
             self.page_actions.actions()[index].setChecked(True)
-            # Listen and Browse each keep their own selection: the Notes box follows the page shown.
             if index == LISTEN:
                 self._note_follow(self.search.view)
             elif index == BROWSE:
@@ -501,7 +452,7 @@ class MainWindow(QMainWindow):
         Called by: View > Show message log (Ctrl+L), the [Log] button, and at start.
         """
         if self.log_action.isChecked() != on:
-            self.log_action.setChecked(on)             # comes back here through toggled
+            self.log_action.setChecked(on)
             return
         self.log.setVisible(on)
         if on:
@@ -525,7 +476,7 @@ class MainWindow(QMainWindow):
             text = "Show log"
         self.log_button.setText(text)
         self.log_button.setProperty("problems", bool(problems))
-        self.log_button.style().unpolish(self.log_button)      # re-read the style sheet for the property
+        self.log_button.style().unpolish(self.log_button)
         self.log_button.style().polish(self.log_button)
 
     def _set_login_choices(self, choices: object) -> None:
@@ -574,7 +525,7 @@ class MainWindow(QMainWindow):
         first_line = message.splitlines()[0] if message else ""
         self.statusBar().showMessage(("Problem: " if error else "") + first_line, _STATUS_MS)
         if error and not self.log_action.isChecked():
-            self._unseen_problems += 1                 # the [Log] button says so until the log is shown
+            self._unseen_problems += 1
             self._show_log_button()
 
     def _show_waiting(self, count: int) -> None:
@@ -602,7 +553,7 @@ class MainWindow(QMainWindow):
         if any(self._given):
             self.report("Options given to `gui` are used for this run instead of the saved settings.")
         outdir, auth, use_tracker = self._outdir, self._auth, self._use_tracker
-        self.search.set_ready(None, None)            # nothing runs against the old client meanwhile
+        self.search.set_ready(None, None)
         self.downloads.set_ready(None)
         self.browse.set_ready(None)
 
@@ -640,14 +591,13 @@ class MainWindow(QMainWindow):
         The player keeps playing (keep-alive); the window says so in the log
         if it is running.
         """
-        self.notes.close_editing()                 # a note typed in the last second is kept
-        self._write_note_copies(now=True)          # and its archival copies, if you keep them
+        self.notes.close_editing()
+        self._write_note_copies(now=True)
         self.player_bar.stop_polling()
         self.queue.stop_polling()
         self.downloads.stop_polling()
         self._ui.shutdown()
         for runner in self._runners:
             runner.stop()
-        # Logins this window opened (a password was typed) are deleted now, not at exit.
         _delete_unlocked_copies()
         super().closeEvent(event)

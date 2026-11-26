@@ -1,29 +1,6 @@
-"""ytmusic_cli/notes.py: your notes on songs, albums, playlists and artists (14.3.2).
+"""ytmusic_cli/notes.py: your notes on songs, albums, playlists and artists.
 
-A note belongs to one item on YouTube Music, named by its kind and ID:
-
-    song:Jb6gcoR266U        album:MPREb_dMHztPsrDgN
-    playlist:PLx...          artist:UCRr1xG_2WIDs18a6cIiCxeA
-
-so the same song has the same note wherever it shows up (a search, a
-playlist, the queue, a link you paste). The key is worked out from the
-link or ID alone (note_key), offline: no connection is needed to read or
-write a note. One exception needs YouTube Music: an album link in its
-playlist form (OLAK5uy_...) is turned into the album's own ID first, so
-both forms share one note.
-
-Where: notes.json in your settings folder (~/.config/ytmusic-cli, 0600,
-written atomically under a lock, so the window and a terminal can both
-write it). Plain text only; it is not encrypted, so do not keep secrets in
-it. Limits, so a mistake or a hostile file cannot grow without end:
-_MAX_NOTE_CHARS per note, _MAX_NOTES notes, _MAX_NOTES_BYTES for the file.
-A damaged file is never overwritten: notes refuse to save until it is
-fixed or moved away (the message says which file).
-
-    note_key(text)            the key of a link or ID (offline)
-    NotesStore.get(key)       one note, or None
-    NotesStore.set(key, ...)  save or (empty text) delete one note
-    NotesStore.all()          every note, newest first
+Overview: Beginner Guide, chapter "ytmusic_cli/notes.py".
 """
 
 import contextlib
@@ -39,12 +16,10 @@ from .hardening import _clamp_text, _is_valid_id, _read_small_file, _strip_contr
 from .storage import _file_lock
 
 _NOTES_NAME = "notes.json"
-_MAX_NOTE_CHARS = 10_000          # about four printed pages
+_MAX_NOTE_CHARS = 10_000
 _MAX_NOTES = 5_000
 _MAX_NOTES_BYTES = 8 * 1024 * 1024
 NOTE_KINDS = ("song", "album", "playlist", "artist")
-# Control characters a note may keep: new lines and tabs. Everything else in
-# _CONTROL_RE (escape codes, NUL ...) is removed before saving.
 _KEEP_IN_NOTES = {"\n", "\t"}
 
 

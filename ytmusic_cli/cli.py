@@ -1,12 +1,6 @@
 """ytmusic_cli/cli.py: the command line: argparse setup and main().
 
-main() is what 14.4.2.py calls. It parses the arguments, applies the
-login choice, runs the command from commands_*.py (or cookies_command.py for
-`cookies`), and prints errors cleanly.
-
-Sections in this file (same numbers as in 12.2.1):
-    13. ARGPARSE PLUMBING
-    15. MAIN
+Overview: Beginner Guide, chapter "ytmusic_cli/cli.py".
 """
 
 
@@ -39,7 +33,7 @@ from .downloader_state import _show_notice_banners
 from .signin import _prepare_login
 # The modules that do the work of one command (downloading, playback, the
 # YouTube Music client, ...) are imported inside main(), in the branch of the
-# command that needs them, so a command only loads its own code (13.0.0).
+# command that needs them, so a command only loads its own code.
 if TYPE_CHECKING:                       # for the type hints only: no import at run time
     from .commands_player import PlayOutcome
     from .ytmusic_api import YouTubeMusic
@@ -52,8 +46,6 @@ if TYPE_CHECKING:                       # for the type hints only: no import at 
 
 def _positive_int(value: str, maximum: int) -> int:
     """Turn option text into a whole number from 1 to `maximum`.
-
-    argparse shows the ArgumentTypeError text to the user.
 
     Called by: _index_arg(), _limit_arg(), _parallel_arg(), _start_arg().
     """
@@ -169,7 +161,7 @@ def _audio_quality_arg(value: str) -> str:
 
 
 def _sample_rate_arg(value: str) -> str:
-    """Check --sample-rate / --default-sample-rate (14.4.1): auto, 48k, 44.1k, 32k, 22.05k or 16k.
+    """Check --sample-rate / --default-sample-rate: auto, 48k, 44.1k, 32k, 22.05k or 16k.
 
     Whether the format takes it is checked by _cmd_download() (sample_rate_problem).
     """
@@ -180,7 +172,7 @@ def _sample_rate_arg(value: str) -> str:
 
 
 def _channels_arg(value: str) -> str:
-    """Check --channels / --default-channels (14.4.2): auto, stereo or mono.
+    """Check --channels / --default-channels: auto, stereo or mono.
 
     Whether the format takes it is checked by _cmd_download() (encoding_problem).
     """
@@ -257,7 +249,7 @@ class _FriendlyParser(argparse.ArgumentParser):
             elif close:
                 hint = f"\nDid you mean '{close[0]}'?"
         self.print_usage(sys.stderr)
-        message = _safe_terminal_text(message)       # it can quote what you typed
+        message = _safe_terminal_text(message)
         self.exit(2, f"{self.prog}: error: {message}{hint}\nNeed help? Run:  {PROG} help\n")
 
 
@@ -690,19 +682,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     Called by: 14.4.2.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
-    # 1. Internal helper modes (started by this program, not by users).
     internal = _internal_mode(raw_args)
     if internal is not None:
         return internal
-    # 2. Parse the command line. `args` now holds every option as an attribute.
-    # getattr(args, "x", default) is used because not every command defines
-    # every option.
     args = _build_parser().parse_args(argv)
     _announce_command(args)
     debug = bool(os.environ.get("YTMUSIC_DEBUG"))
     use_json = getattr(args, "json", False)
     auth_path = getattr(args, "auth", None)
-    # 3. Preparation that every real command needs.
     if auth_path and args.command not in (None, "help"):
         try:
             auth_path = sanitize_and_validate_auth_path(auth_path)
@@ -856,7 +843,6 @@ def _run_command(args: argparse.Namespace, use_json: bool, auth_path: Optional[s
     code = _run_module_command(args, use_json)
     if code is not None:
         return code
-    # Every command below talks to YouTube Music.
     from .ytmusic_api import YouTubeMusic
     yt = YouTubeMusic(auth=auth_path, use_tracker=use_tracker, library_root=outdir_arg)
     return _run_youtube_command(yt, args, use_json)
@@ -888,7 +874,7 @@ def _run_module_command(args: argparse.Namespace, use_json: bool) -> Optional[in
     """Run skip, pause, queue, download or cookies (each in its own module); None for any other command.
 
     Each module is imported only here, when its command runs, so a command
-    loads only its own code (13.0.0).
+    loads only its own code.
     Called by: _run_command().
     """
     if args.command == "skip":
@@ -934,8 +920,6 @@ def _run_youtube_command(yt: "YouTubeMusic", args: argparse.Namespace, use_json:
     elif args.command == "charts":
         _print_json(yt.get_charts(args.country))
     else:
-        # The simple lookup commands share one pattern: pick the matching
-        # get_* method from this table, call it, print the result as JSON.
         getter = {
             "song": lambda: yt.get_song(args.id),
             "album": lambda: yt.get_album(args.id),

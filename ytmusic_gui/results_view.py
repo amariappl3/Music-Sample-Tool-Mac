@@ -1,21 +1,6 @@
-"""ytmusic_gui/results_view.py: ResultsView, the list of result rows the Listen and Browse pages share (14.3.1).
+"""ytmusic_gui/results_view.py: ResultsView, the list of result rows the Listen and Browse pages share.
 
-    Playlist · Someone · 42 track(s) shown                       (the heading)
-    | SONG  | Title (bold)                                       [In library]
-    |       | Artist, Artist · Album · 3:07 · 2019
-    [Back] [Play] [Add to queue] [Download] [Open]    [Add all] [Download all]
-
-What a row can do depends on its kind:
-    song, video          Play, Add to queue, Download
-    album, playlist      Add to queue, Download, Open (list its tracks here)
-    artist               Open (the artist's songs, albums and videos)
-"Add all" and "Download all" act on the whole album or playlist being shown
-(one queue add / one download of the link, so --album-fill and --limit
-apply as usual). "Back" returns to what was shown before Open.
-
-The view only shows rows and says what was asked for; the page that owns it
-does the work (it connects the signals). Every row is drawn as plain text
-(ResultDelegate): nothing in a title can format itself or open a link.
+Overview: Beginner Guide, chapter "ytmusic_gui/results_view.py".
 """
 
 from typing import Optional
@@ -32,14 +17,11 @@ from ytmusic_cli import services
 from . import theme
 from .common import HintList, plain_label, primary
 
-# How a result type is added to the queue or downloaded (artists cannot be).
 QUEUE_KIND = {"song": "song", "video": "song", "album": "album", "playlist": "playlist"}
 PLAYABLE = ("song", "video")
 OPENABLE = ("album", "playlist", "artist")
-# Where a result's marks ("In library", "Unavailable") are kept on its list row.
 _MARKS_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 IN_LIBRARY, UNAVAILABLE = "In library", "Unavailable"
-# How many earlier lists Back can return to.
 _BACK_DEPTH = 10
 
 
@@ -95,7 +77,7 @@ class ResultDelegate(QStyledItemDelegate):
         """Two lines of text plus padding."""
         title, _small = self._fonts(option.font)
         height = QFontMetrics(title).height() + option.fontMetrics.height() + 3 * self._PAD
-        return QSize(200, height)                      # the width: whatever the list gives
+        return QSize(200, height)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem,
               index: QModelIndex | QPersistentModelIndex) -> None:
@@ -123,7 +105,6 @@ class ResultDelegate(QStyledItemDelegate):
 
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # The kind, in a lavender label of the same width on every row (so titles line up).
         kind = (result.type or "?").upper()[:9]
         chip_w = max(small_fm.horizontalAdvance(word) for word in ("PLAYLIST", "EPISODE", kind)) + 14
         chip = QRect(area.left(), area.center().y() - chip_h // 2, chip_w, chip_h)
@@ -137,7 +118,6 @@ class ResultDelegate(QStyledItemDelegate):
         painter.setFont(small_font)
         painter.drawText(chip, int(Qt.AlignmentFlag.AlignCenter), kind)
 
-        # The marks, from the right edge leftwards, outlined.
         right = area.right()
         for mark in reversed(index.data(_MARKS_ROLE) or ()):
             width = small_fm.horizontalAdvance(mark) + 14
@@ -152,7 +132,6 @@ class ResultDelegate(QStyledItemDelegate):
             painter.drawText(box, int(Qt.AlignmentFlag.AlignCenter), mark)
             right = box.left() - pad
 
-        # The two lines: the title (bold), then who, album, length, year.
         left = chip.right() + pad + 4
         width = max(right - left - pad, 10)
         title_fm = QFontMetrics(title_font)
@@ -181,7 +160,6 @@ class ResultsView(QWidget):
         open_requested(target, title)          Open / double-click on an album,
                                                playlist or artist: list what it holds
         focus_changed()                        the selected row or the list shown changed
-                                               (the Notes box follows it, 14.3.2)
     """
 
     play_requested = Signal(object)
@@ -201,8 +179,7 @@ class ResultsView(QWidget):
         self.results = HintList(empty_hint)
         self.results.setItemDelegate(ResultDelegate(self.results))
         self.results.setAlternatingRowColors(True)
-        self.results.setUniformItemSizes(True)        # every row is two lines: faster layout
-        # Rows fit the width (long text ends in "…"); never a sideways scroll bar.
+        self.results.setUniformItemSizes(True)
         self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.back_button = QPushButton("Back")
         self.back_button.setToolTip("Show the list you had before Open")
@@ -303,9 +280,8 @@ class ResultsView(QWidget):
         self.results.clear()
         self.results.set_hint(hint or self._empty_hint)
         for result, found_marks in rows:
-            # The row's text (copying, screen readers) names the marks too; the delegate draws them.
             item = QListWidgetItem(describe(result) + "".join(f"  [{m}]" for m in found_marks))
-            item.setData(Qt.ItemDataRole.UserRole, result)   # the result itself travels with its line
+            item.setData(Qt.ItemDataRole.UserRole, result)
             item.setData(_MARKS_ROLE, found_marks)
             self.results.addItem(item)
         if rows:

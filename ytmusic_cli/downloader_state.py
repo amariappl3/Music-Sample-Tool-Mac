@@ -1,9 +1,6 @@
 """ytmusic_cli/downloader_state.py: the background downloader's small state files and the notice banners (part of section 8b).
 
-_dl_file() names the downloader's files in your private state folder;
-the notice functions show, at the start of a command, that downloads
-finished or that questions are waiting. Kept apart from background.py so
-that commands which only show the banners do not load the downloader.
+Overview: Beginner Guide, chapter "ytmusic_cli/downloader_state.py".
 """
 
 import contextlib
@@ -34,7 +31,6 @@ def _dl_file(name: str) -> Path:
             "($XDG_RUNTIME_DIR or ~/.cache). Run the same command with --wait."
         )
     return base / name
-# The two banners: kind -> (file name, fixed sentence).
 _NOTICES: dict[str, tuple[str, str]] = {
     "questions": (_DL_ATTENTION_NAME, _ATTENTION_TEXT),
     "albumfill": (_DL_ALBUMFILL_NAME, _ALBUMFILL_TEXT),

@@ -18,4 +18,4 @@ more quality and sample-rate choices, the notes pop-out and outside editor,
 archival note copies, note bundles, `cookies encrypt-old`, and fixes found
 reviewing `14.4.0` (password-encrypted saved cookie profiles; on macOS the
 wrapped profile keys and browser-login data stay in Keychain).
-`ytmusic_cli/__init__.py` has the full change log.
+`CHANGELOG.md` (next to `14.4.2.py`) has the full change log.

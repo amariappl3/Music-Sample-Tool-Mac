@@ -1,27 +1,6 @@
 """ytmusic_gui/workers.py: JobRunner, which runs slow work off the window's thread.
 
-Why it is needed: Qt draws the window and reacts to clicks on one thread.
-If that thread waited 3 seconds for a search, the window would freeze for
-3 seconds. So each slow call is handed to a JobRunner, which runs it on its
-own background thread, then sends the result back to the window's thread
-with a Qt signal. Signals are Qt's safe way to pass data between threads.
-
-    runner.submit(work, on_done)          # returns at once
-        background thread:  value = work()
-        window's thread:    on_done(value)       (or on_error(message, is_bug))
-
-One runner runs one job at a time, in the order they were submitted. The
-window uses three runners so a quick action (Pause) never waits behind a
-slow one (a search): see ytmusic_gui/__init__.py, THREADS.
-
-Esc (cancel_waiting, 14.2.0): a job that is already talking to YouTube or
-mpv cannot be stopped safely half-way, so Esc never interrupts one. It
-DROPS the jobs still waiting their turn, and, for jobs that only read
-(searches, lookups: submit(..., discard_on_esc=True)), ignores the result
-of one that is running. Every dropped job still reaches its on_error with
-a message starting with CANCELLED, so the panel tidies up (re-enables its
-button) and the log says what did not happen. Jobs submitted with
-keep_on_esc=True (start-up) are never dropped.
+Overview: Beginner Guide, chapter "ytmusic_gui/workers.py".
 """
 
 import queue
@@ -35,11 +14,9 @@ from PySide6.QtCore import QObject, Signal, Slot
 from ytmusic_cli.constants import YTMusicWrapperError
 from ytmusic_cli.hardening import _clamp_text, _trace
 
-# on_done(value) and on_error(message, is_bug), both run on the window's thread.
 OnDone = Callable[[Any], None]
 OnError = Callable[[str, bool], None]
 
-# The start of the message a job dropped by Esc hands to its on_error.
 CANCELLED = "Cancelled (Esc)"
 
 
@@ -55,7 +32,6 @@ class JobRunner(QObject):
     problem = Signal(str, bool)
     busy_changed = Signal(bool)
     job_started = Signal(str)
-    # Internal: carries (callback, outcome) from the background thread back.
     _finished = Signal(object, object)
 
     def __init__(self, name: str, parent: Optional[QObject] = None) -> None:
@@ -132,7 +108,6 @@ class JobRunner(QObject):
                 return
             work, on_done, on_error, label, ticket, discard = job
             if 0 <= ticket < self._cancel_below:
-                # Dropped by Esc before it started: work() never runs.
                 outcome: tuple = ("cancelled", f"{CANCELLED}: {label or 'a job'} (it had not started).")
                 self._finished.emit(on_error, outcome + (ticket, discard, label))
                 continue
@@ -164,7 +139,7 @@ class JobRunner(QObject):
         A read-only job whose result arrives after Esc (discard_on_esc) gets
         the cancel message instead of its result: Esc said "never mind".
         A callback that raises is a bug: it is reported through `problem`
-        (the window's log) as well as printed, never lost (14.2.1).
+        (the window's log) as well as printed, never lost.
         """
         self._pending -= 1
         kind, value, ticket, discard, label = outcome
@@ -184,7 +159,7 @@ class JobRunner(QObject):
                 self.problem.emit(value, kind == "bug")
         except Exception as exc:  # noqa: BLE001 - a bug in a handler: shown in the window AND printed in full
             # Without this, Qt would only print the traceback to a terminal, which
-            # a window started from the desktop does not have (14.2.1).
+            # a window started from the desktop does not have.
             traceback.print_exc(file=sys.stderr)
             self.problem.emit(f"Showing the result of {label or 'a job'} failed unexpectedly "
                               f"({type(exc).__name__}: {_clamp_text(str(exc), 300)}). "

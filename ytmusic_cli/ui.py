@@ -1,35 +1,6 @@
 """ytmusic_cli/ui.py: how the program talks to the person using it.
 
-Every message and question that the shared code (search, play, queue, the
-player, logins) has for the user goes through ONE object, the "user
-interface". The command line uses TerminalUI below: it prints and reads
-from the terminal, exactly as the program always has. The PySide6 window
-(ytmusic_gui) installs its own subclass with set_ui(), which shows the same
-messages in the window and asks the same questions in dialogs.
-
-So the code that does the work never needs to know whether a terminal or
-a window is in front of it. It calls:
-
-    get_ui().say("text")                   a message (error=True: a warning/error)
-    get_ui().interactive()                 True if questions can be asked at all
-    get_ui().ask_line("Prompt: ")          one line of text (EOFError = no answer)
-    get_ui().ask_secret("Password: ")      a password, not shown while typed
-    get_ui().choose(question, options, on_no_answer="...")
-                                           pick one of several options; returns
-                                           the 0-based index, or None for "no answer"
-    get_ui().pick(intro, options, default=2)
-                                           a numbered menu where no answer CANCELS
-                                           the whole action (logins, sign-in)
-    get_ui().can_show_menus()              True if a menu like `cookies login`'s
-                                           can be shown (a full terminal, or a window)
-
-Imports nothing from the other modules except hardening (for the answer
-check) and constants, so every module may use it.
-
-Still terminal-only: the questions of `download --wait` (tagging.py,
-login_errors.py, download.py) and of `download --status` in a terminal
-(commands_download.py). The window answers the background downloader's
-questions in its Downloads tab instead (services.answer_download_question).
+Overview: Beginner Guide, chapter "ytmusic_cli/ui.py".
 """
 
 import getpass
@@ -98,7 +69,7 @@ class TerminalUI:
         Unlike choose(), no answer is not a choice: Ctrl-D raises
         YTMusicWrapperError("No answer given; nothing was changed."), and so
         do five invalid answers in a row. Printed to stdout, as the `cookies`
-        menus always were (14.0.1: was _pick_number in cookie_files.py).
+        menus always were.
         Called by: _choose_signin_browser(), _signin_flow() (signin).
         """
         if intro:
@@ -157,13 +128,8 @@ class TerminalUI:
             print(f"Please enter one of {', '.join(keys)}.", file=sys.stderr)
 
 
-# Only one terminal question may be on screen at a time, even when tracks
-# download in parallel or the queue watcher runs (14.0.1: moved here from
-# download.py, so every module that asks can share it).
 _PROMPT_LOCK = threading.Lock()
 
-# The interface in use. One per process: the command line never changes it;
-# the window replaces it once, at start, before any work begins.
 _current: TerminalUI = TerminalUI()
 _current_lock = threading.Lock()
 

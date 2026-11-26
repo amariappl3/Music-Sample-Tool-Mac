@@ -125,9 +125,16 @@ def download_hash(name: str, version: str, folder: Path) -> tuple[str, str]:
     """Download name==version with pip (no dependencies, nothing installed); return (file name, sha256)."""
     target = folder / name
     target.mkdir()
-    done = subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps", "--prefer-binary",
-                           "--disable-pip-version-check", "--dest", str(target), f"{name}=={version}"],
-                          capture_output=True, text=True, timeout=600)
+    try:
+        done = subprocess.run([sys.executable, "-m", "pip", "download", "--no-deps", "--prefer-binary",
+                               "--disable-pip-version-check", "--dest", str(target), f"{name}=={version}"],
+                              capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"Could not download {name}=={version}: pip took over 10 minutes "
+                         "(check the network); requirements.lock was NOT changed.") from None
+    except OSError as exc:
+        raise SystemExit(f"Could not run pip for {name}=={version}: {exc}; "
+                         "requirements.lock was NOT changed.") from None
     files = sorted(target.iterdir())
     if done.returncode != 0 or len(files) != 1:
         raise SystemExit(f"Could not download {name}=={version}:\n{done.stdout[-400:]}{done.stderr[-400:]}")
