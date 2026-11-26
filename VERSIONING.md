@@ -10,12 +10,12 @@ file and stress-test names.
 - Increase **PERFORMANCE** only for speed or resource-use improvements that
   do not change behavior. Example: `14.3.2` → `14.3.3`.
 
-The current release is `14.4.2` (`14.4.2_Mac`), the name you gave it. It
-builds on `14.4.1` with lower sample rates (32k, 22.05k, 16k) and a channels
-choice (auto, stereo, mono) for smaller files on purpose; settings an encoder
-cannot really give together are refused with the limit named. `14.4.1` added
-more quality and sample-rate choices, the notes pop-out and outside editor,
-archival note copies, note bundles, `cookies encrypt-old`, and fixes found
-reviewing `14.4.0` (password-encrypted saved cookie profiles; on macOS the
-wrapped profile keys and browser-login data stay in Keychain).
-`CHANGELOG.md` (next to `14.4.2.py`) has the full change log.
+The current release is `14.4.3` (`14.4.3_Mac`), the name you gave it: it adds no new
+functions, but fixes, checks and hardens what `14.4.2` already did (silent
+errors, the orphan-mpv cleanup, sign-out and keyring gaps, the mpv
+CVE-2026-123095 guard, network errors read as sign-in problems), with leaner
+comments and a beginner guide. `14.4.2` added lower sample rates (32k,
+22.05k, 16k) and a channels choice (auto, stereo, mono); `14.4.1` added more
+quality and sample-rate choices, the notes pop-out and outside editor,
+archival note copies, note bundles and `cookies encrypt-old`.
+`CHANGELOG.md` (next to `14.4.3.py`) has the full change log.

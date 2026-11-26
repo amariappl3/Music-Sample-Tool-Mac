@@ -1,4 +1,4 @@
-"""tests/test_14_speed.py: how long the things you wait for take (14.4.2). Offline unless --network.
+"""tests/test_14_speed.py: how long the things you wait for take (14.4.3). Offline unless --network.
 
 Start-up time per command is measured by the stress test (section J). This
 file measures the rest, with the tool's own code on your own machine:
@@ -36,7 +36,7 @@ if os.getuid() == 0:
     sys.exit(0)
 
 PROJECT = Path(__file__).resolve().parent.parent
-ENTRY = PROJECT / "14.4.2.py"
+ENTRY = PROJECT / "14.4.3.py"
 ROOT = Path(tempfile.mkdtemp(prefix="t14-speed-"))
 HOME = ROOT / "home"
 HOME.mkdir()

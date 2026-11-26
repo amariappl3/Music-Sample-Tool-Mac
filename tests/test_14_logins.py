@@ -542,7 +542,7 @@ WORDINGS = [
 wrong = [(want, text[:60]) for want, text in WORDINGS if login_errors._classify_error(text)[0] != want]
 check(f"all {len(WORDINGS)} wordings sort as login / other / unknown", not wrong, str(wrong))
 
-# Reworded sign-in messages (14.4.2): YouTube changes its wording now and then. A new wording
+# Reworded sign-in messages (14.4.3): YouTube changes its wording now and then. A new wording
 # that still asks for a sign-in must never pass as a plain "unavailable" video: it is either
 # recognised (login) or reported loudly (unknown), and in both cases the login is offered.
 REWORDED = [

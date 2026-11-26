@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""14.4.2.py — starts the YouTube Music CLI.
+"""14.4.3.py — starts the YouTube Music CLI.
 
-Overview: Beginner Guide, chapter "14.4.2.py".
+Overview: Beginner Guide, chapter "14.4.3.py".
 """
 import os
 import stat
@@ -12,6 +12,8 @@ _PROJECT = Path(__file__).resolve().parent
 _PACKAGE = _PROJECT / "ytmusic_cli"
 _GUI_PACKAGE = _PROJECT / "ytmusic_gui"
 _GROUP_OK: dict[int, bool] = {}                 # group id -> "only you are in it" (checked once)
+
+
 def _others_can_write(st: os.stat_result) -> bool:
     """True when an account other than the owner could modify the file or folder.
 
@@ -131,10 +133,10 @@ def _check_package() -> None:
     """
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 14.4.2.py.")
+                 "Keep the ytmusic_cli folder next to 14.4.3.py.")
     if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 14.4.2 download.")
+                 "Copy the whole ytmusic_cli folder from the 14.4.3 download.")
     if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
         _check_folder(_GUI_PACKAGE)
 

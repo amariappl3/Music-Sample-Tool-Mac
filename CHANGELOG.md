@@ -57,45 +57,69 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
-## UNRELEASED (after 14.4.2) — review round 4: network errors, CVE guard fails closed, leaner comments, beginner guide
+## CHANGES IN 14.4.3 (over 14.4.2) — review fixes: no silent errors, safer cleanup and sign-out, the mpv CVE guard, leaner comments
 
-    Not yet given a version number; see VERSIONING.md (a security
-    improvement is a MINOR step).
+    No new functions: existing ones were fixed, checked and hardened (review
+    rounds 1 to 4, 24 to 26 Nov 2026). The name 14.4.3 was chosen by you for
+    that reason (see VERSIONING.md).
 
-    - FIX  Connection and server errors are no longer read as sign-in
-           problems. Transport errors (SSL "certificate verify failed",
-           HTTP 429, 5xx, timeouts) are checked before the weak sign-in
-           words ("verify", "cookies", "bot"), so they are not shown as
-           "unrecognised" and no login is offered (login_errors.py).
-    - CHG  A connection or server error that also carries a bare sign-in
-           word stays classed as "other", with a one-line note naming the
-           word; it shows on a playback failure and in the download
-           message (login_errors._residual_note).
-    - FIX  The sign-in advice after a failed playback matched parts of
-           words ("age" inside "message", "storage", "page"). It now uses
-           one compiled whole-word pattern (playback.py).
-    - SEC  mpv's yt-dlp launcher (the CVE-2026-123095 guard) checks every
-           string field of yt-dlp's answer, not only fields named like
-           URLs, and fails closed: an answer that is not JSON, is nested
-           too deep or holds control characters is refused (constants.py).
-    - SEC  A refused answer is never saved, and a saved answer that fails
-           the check is deleted, so a refused answer can never be replayed.
-    - DOC  Comments that restated the code, justified a choice or carried
-           version tags were cut (comment lines 1,075 -> 512; docstrings
-           6,469 -> 5,144 lines). The compiled code is unchanged (syntax
-           trees compared with docstrings blanked). Module overviews moved
-           to YTMusic_CLI_Beginner_Guide.docx; each module names its
-           chapter. The MODULE MAP and the "Called by:" lines stay.
-    - TST  test_14_logins.py sections 14 and 15 (network errors, the
-           residual note, whole-word advice); test_14_fixes.py checks that
-           non-JSON, too-deep and control-character answers are refused
-           and never kept.
-    - OPEN Not yet fixed: the CVE refusal is still not explained to the
-           user; the keyring delete trusts unverified secret-tool output;
-           a Mac Keychain answer can land after the 120 s limit.
+    - FIX  Silent failures now say so: a failed save in mpv's yt-dlp helper
+           leaves a trace line and removes its .tmp file; mpv's version that
+           cannot be read is reported (playback.py); the background
+           prefetcher's stderr collector leaves a trace line (background.py).
+    - SEC  The orphan-mpv cleanup (mpv_cleanup.py) needs the exact name mpv
+           and one of the tool's own ytm-* socket folders, checks the start
+           time and signals through a pidfd, so it cannot hit another
+           program or a reused process ID; an unknown age is not "old".
+    - SEC  hardening._ensure_not_symlink refuses the write when its own check
+           fails (it used to allow it).
+    - SEC  mpv 0.29.0 up to 0.42.0 (CVE-2026-123095): yt-dlp's answer to mpv
+           is checked before mpv sees it. Every string field is checked, not
+           only fields named like URLs, and the check fails closed: an
+           answer that is not JSON, is nested too deep or holds control
+           characters is refused. A refused answer is never saved, and a
+           saved one that fails the check is deleted (constants.py).
+    - FIX  Keyring: a failed `secret-tool clear` was ignored, so a login could
+           leave the list while still stored; it now raises and stays listed.
+    - FIX  "Sign out of everything" stopped at the first failure and could
+           leave opened logins (decrypted cookies) on disk; it now runs every
+           step and names what it could not delete. The wait after closing
+           the browser is bounded (signin.py).
+    - FIX  Reworded sign-in messages: one that also asks for a sign-in is
+           reported loudly and the login offered (5 of 7 plausible wordings
+           were filed as "removed or unavailable"). Connection and server
+           errors (certificate, HTTP 429, 5xx, timeouts) are checked first,
+           so they are no longer read as sign-in problems; one that carries a
+           bare sign-in word gets a one-line note naming it (login_errors.py).
+    - FIX  The sign-in advice after a failed playback matches whole words only
+           ("age" no longer matches inside "message", "storage", "page").
+    - FIX  tools/lock_dependencies.py stops with a clear message on a timeout
+           and writes requirements.lock only after every download succeeded;
+           tools/record_fixtures.py refuses a recording that holds login or
+           cookie fields, naming the field but never its value.
+    - DOC  The change log moved out of ytmusic_cli/__init__.py into this file;
+           the MODULE MAP stays there. Comments that restated the code,
+           justified a choice or carried version tags were cut (comment lines
+           1,075 -> 512); module overviews moved to
+           YTMusic_CLI_Beginner_Guide.docx, and each module names its chapter.
+           The compiled code of those edits is unchanged (syntax trees
+           compared with docstrings blanked).
+    - TST  tests/test_14_fixes.py (the fixes above, against fake players and
+           helpers), tests/test_14_speed.py (playback start, skip, encode,
+           re-tag; slow is a WARN), more checks in tests/test_14_logins.py;
+           the stress test runs both.
+    - SEC  Mac: the same cleanup rules use psutil's start time (macOS has no
+           pidfd); every Keychain call has a 120 s limit, and a failed
+           Keychain delete keeps the login listed.
     - DOC  Mac: the Mac-only overview text (macos.py, and the parts of
-           cookie_files.py, mpv_cleanup.py and ytmusic_gui that differ) is
-           in the guide's chapter "The Mac copy".
+           cookie_files.py, mpv_cleanup.py and ytmusic_gui that differ) is in
+           the guide's chapter "The Mac copy".
+    - CHG  14.4.2.py is now 14.4.3.py; tests/stress_14_4_2.py and
+           tests/test_14_4_2.py are now tests/stress_14_4_3.py and
+           tests/test_14_4_3.py.
+    - OPEN Not yet fixed: a refused mpv answer is explained only in mpv's
+           log; the keyring delete still trusts secret-tool's "not found";
+           a slow Keychain answer can land after the 120 s limit (Mac).
 
 ## CHANGES IN 14.4.2 (over 14.4.1) — lower sample rates and mono, for small files on purpose
 
