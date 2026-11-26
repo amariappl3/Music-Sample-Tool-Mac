@@ -18,5 +18,5 @@ PySide6-Essentials
 # requirements-macos.lock, made on the Mac by tools/lock_dependencies.py.
 psutil; sys_platform == "darwin"
 keyring; sys_platform == "darwin"
-# Optional, for the AcoustID check of downloaded tracks (uncomment to lock it too):
-# pyacoustid
+# The AcoustID check of downloaded tracks (only used with an AcoustID key).
+pyacoustid

@@ -269,6 +269,10 @@ VERIFICATION
     The key file must be a regular file you own, inside your home
     folder or your private runtime folder (`echo $XDG_RUNTIME_DIR`),
     and not a symlink; it is made 0600. A key file in /tmp is ignored.
+    With a key, the check also needs the pyacoustid library (installed with
+    the tool) and the fpcalc program (Chromaprint). If a key is set but the check cannot
+    run (no pyacoustid, no fpcalc, or the key is not a valid key), each
+    download says so in a Note before it starts, and keeps YouTube's tags.
 """,
     "commands": """\
 COMMAND REFERENCE   (global options go BEFORE the command)

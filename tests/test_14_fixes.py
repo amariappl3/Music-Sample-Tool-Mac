@@ -17,6 +17,11 @@ before the fix, so a FAIL there means that problem is back. Covers:
   8. deleting saved logins: a keyring that does not delete is said, the
      login stays listed, and signing out of everything still removes the
      rest (opened logins are decrypted cookies) before naming what is left.
+  9. AcoustID: a key that is set (variable or key file) but cannot be used
+     (not a key, no pyacoustid library, no trusted fpcalc) is said before the
+     download starts, in the terminal and in the window, and the check is
+     not asked for (before: every download skipped it without a word);
+     pyacoustid is a locked library, and everything it loads is checked first.
 
 SAFE ON YOUR OWN MACHINE: it runs in a throw-away HOME and runtime folder,
 and its fake mpv players carry a test-only tag, so the cleanup under test
@@ -546,6 +551,125 @@ if MAC_VERSION:
     check("delete on a Mac: a Keychain that refuses or does not answer is said, and the login stays listed",
           "could not be removed from the Keychain" in res and "did not answer" in res and still_listed() == ["gamma"],
           res)
+
+# ============================================================== 9. AcoustID: a key the check cannot use is said
+print("9. AcoustID: a key that is set but cannot be used is said, never skipped quietly")
+secret_files = importlib.import_module("ytmusic_cli.secret_files")
+tagging = importlib.import_module("ytmusic_cli.tagging")
+services = importlib.import_module("ytmusic_cli.services")
+real_find_spec = importlib.util.find_spec
+real_resolve = tagging._resolve_tool
+GOOD_KEY = "AbCdEf1234"
+key_file = ROOT / "home" / "acoustid-key.txt"
+
+
+def ready(env_key=None, file_text=None, library=True, fpcalc=True):
+    """_acoustid_ready() with this key setup, library and fpcalc; the key lookup starts fresh."""
+    os.environ.pop("ACOUSTID_API_KEY", None)
+    if env_key is not None:
+        os.environ["ACOUSTID_API_KEY"] = env_key
+    if file_text is None:
+        key_file.unlink(missing_ok=True)
+    else:
+        key_file.write_text(file_text)
+        key_file.chmod(0o600)
+    os.environ["YT_ACOUSTID_KEY_FILE"] = str(key_file)
+    secret_files._ACOUSTID_KEY_CACHE = None
+
+    def find_spec(name, *a, **k):
+        """Stand-in: says whether the optional acoustid library is installed."""
+        if name == "acoustid":
+            return object() if library else None
+        return real_find_spec(name, *a, **k)
+
+    def resolve(name, allow, prefer=()):
+        """Stand-in for _resolve_tool: a trusted fpcalc, or the error a missing one gives."""
+        if name == "fpcalc" and not fpcalc:
+            raise Err("fpcalc not found in a trusted location.")
+        return "/usr/bin/" + name
+    importlib.util.find_spec, tagging._resolve_tool = find_spec, resolve
+    try:
+        return tagging._acoustid_ready()
+    finally:
+        importlib.util.find_spec, tagging._resolve_tool = real_find_spec, real_resolve
+
+
+verify, note = ready()
+check("no key at all: no check and nothing to say", (verify, note) == (False, ""), (verify, note))
+verify, note = ready(env_key="abc")
+check("ACOUSTID_API_KEY that is not a key: said, check off (before: treated as no key, silently)",
+      not verify and "ACOUSTID_API_KEY is set but is not an AcoustID key" in note, note)
+verify, note = ready(file_text="not a key!")
+check("a key file that holds no key: said with its path, check off (before: silent)",
+      not verify and "does not hold an AcoustID key" in note and str(key_file) in note, note)
+verify, note = ready(env_key=GOOD_KEY, library=False)
+check("a key but no pyacoustid library: said, check off (before: every download skipped it silently)",
+      not verify and "pyacoustid library is not installed" in note and GOOD_KEY not in note, note)
+verify, note = ready(file_text=GOOD_KEY, fpcalc=False)
+check("a key but no trusted fpcalc: said with how to install it, check off",
+      not verify and "no trusted fpcalc program was found" in note and "install:" in note, note)
+verify, note = ready(env_key=GOOD_KEY, library=False, fpcalc=False)
+check("both missing: one note names both", "pyacoustid" in note and "fpcalc" in note, note)
+verify, note = ready(env_key=GOOD_KEY)
+check("a key, the library and fpcalc: the check runs and nothing is said", (verify, note) == (True, ""), (verify, note))
+verify, note = ready(env_key=GOOD_KEY, file_text="not a key!")
+check("a good ACOUSTID_API_KEY wins over a bad key file: no note", (verify, note) == (True, ""), (verify, note))
+
+# The window: services.start_download shows the note and does not ask for the check.
+built = {}
+
+
+class _Plan:
+    """The smallest download plan start_download reads."""
+    tracks = [object()]
+    artist_map = album_map = track_number_map = {}
+    track_total = None
+
+
+class _YT:
+    library_root = ROOT / "home" / "Music"
+
+
+saved = {name: getattr(services, name) for name in
+         ("_checked_login", "_collect_download", "_build_tasks", "_send_download", "_resolve_login",
+          "_acoustid_ready")}
+services._checked_login = lambda login: None
+services._collect_download = lambda yt, *a, **k: (yt, _Plan())
+services._resolve_login = lambda *a, **k: None
+services._send_download = lambda tasks, *a, **k: {"job": 7, "tracks": 1, "placed": [1]}
+services._build_tasks = lambda *a, **k: built.update(k) or ["task"]
+services._acoustid_ready = lambda: (False, "an AcoustID key is set, but AcoustID tag checks are off "
+                                           "for this download: the pyacoustid library is not installed.")
+try:
+    lines = services.start_download(_YT(), "dQw4w9WgXcQ", "song", never_ask=True)
+finally:
+    for name, value in saved.items():
+        setattr(services, name, value)
+check("window: the download's lines include the note", any(line.startswith("Note: an AcoustID key is set")
+                                                          for line in lines), lines)
+check("window: the download does not ask for a check that cannot run", built.get("verify_sidecar") is False,
+      built.get("verify_sidecar"))
+
+# The command line: both ways of downloading use the same answer, and the note is printed first.
+cmd_source = Path(PROJECT / "ytmusic_cli" / "commands_download.py").read_text(encoding="utf-8")
+check("command line: background and --wait downloads both use _acoustid_ready()",
+      cmd_source.count("verify_sidecar=verify_tags") == 2 and "bool(_acoustid_api_key())" not in cmd_source
+      and 'print(f"Note: {tag_note}", file=sys.stderr)' in cmd_source)
+os.environ.pop("ACOUSTID_API_KEY", None)
+os.environ.pop("YT_ACOUSTID_KEY_FILE", None)
+secret_files._ACOUSTID_KEY_CACHE = None
+
+# pyacoustid is a locked library, and everything it loads is checked before it loads.
+lock_text = (PROJECT / "requirements.lock").read_text(encoding="utf-8")
+in_text = (PROJECT / "requirements.in").read_text(encoding="utf-8")
+needed = ("pyacoustid==", "audioread==", "standard-aifc==", "standard-sunau==", "standard-chunk==", "audioop-lts==")
+check("pyacoustid and the five libraries it runs are pinned with a hash in requirements.lock",
+      "\npyacoustid\n" in in_text and all(("\n" + n) in lock_text for n in needed),
+      [n for n in needed if ("\n" + n) not in lock_text])
+group = set(constants._LIBRARY_GROUPS["acoustid"])
+check("before acoustid loads, its own files and every library it runs are checked (before: two of eleven)",
+      {"acoustid", "audioread", "aifc", "sunau", "chunk", "audioop", "requests", "urllib3", "certifi", "idna",
+       "charset_normalizer"} <= group, sorted(group))
 
 print()
 print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))

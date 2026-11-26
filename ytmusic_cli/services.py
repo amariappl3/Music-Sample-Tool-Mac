@@ -51,7 +51,7 @@ from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
 from .notes import Note, NoteChanged, NotesStore, link_kind, make_key, note_key
 from .notes_bundle import BundleReport
-from .secret_files import _acoustid_api_key
+from .tagging import _acoustid_ready
 from .commands_download import (
     _collect_download, _describe_question, _login_offered, _queued_lines, _recent_job_lines,
     _send_answer, _send_download, _status_lines, _stop_message, _waiting_questions,
@@ -382,6 +382,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
     if album_fill is not None and album_fill not in _ALBUM_FILL_MODES:
         raise YTMusicWrapperError(f"Choose an album fill from: {', '.join(_ALBUM_FILL_MODES)}.")
     chosen = _checked_login(login)
+    verify_tags, tag_note = _acoustid_ready()
     yt, plan = _collect_download(yt, target, kind, index=index, limit=limit, album_fill=album_fill,
                                  interactive=get_ui().interactive() and not never_ask)
     if not plan.tracks:
@@ -391,11 +392,11 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         album_map=plan.album_map, track_number_map=plan.track_number_map,
         track_total=plan.track_total, skip_existing=skip_existing, keep_video=video,
         cookie_source=_resolve_login("download", chosen),
-        verify_sidecar=bool(_acoustid_api_key()), audio_quality=audio_quality, sample_rate=sample_rate,
+        verify_sidecar=verify_tags, audio_quality=audio_quality, sample_rate=sample_rate,
         channels=channels)
     reply = _send_download(tasks, kind, plan.track_total if kind == "album" else None,
                            yes=never_ask)
-    return _queued_lines(reply)
+    return _queued_lines(reply) + ([f"Note: {tag_note}"] if tag_note else [])
 
 
 def download_status() -> DownloadStatus:

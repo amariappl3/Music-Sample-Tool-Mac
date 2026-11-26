@@ -3,7 +3,14 @@
 # run that tool again after upgrading a library.
 # Made 2026-11-21 18:48 with Python 3.14.4 on Linux x86_64.
 # Install exactly this:  pip install --require-hashes -r requirements.lock
+# pyacoustid and the libraries it runs added 2026-11-26 (Linux x86_64 wheels, same format).
 
+audioop-lts==0.2.2 \
+    --hash=sha256:51c916108c56aa6e426ce611946f901badac950ee2ddaf302b7ed35d9958970d
+    # audioop_lts-0.2.2-cp313-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
+audioread==3.1.0 \
+    --hash=sha256:b30d1df6c5d3de5dcef0fb0e256f6ea17bdcf5f979408df0297d8a408e2971b4
+    # audioread-3.1.0-py3-none-any.whl
 brotli==1.2.1 \
     --hash=sha256:a998857af4fcd19920bdf5f30f0f1a23f38472a703d33e49168cd4fd32438377
     # brotli-1.2.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
@@ -19,12 +26,24 @@ idna==3.20 \
 mutagen==1.48.1 \
     --hash=sha256:4f077fe87d3fc7fba259aa63d8c026b18382ca6a42ef37c61e16f1b1b5b82fe7
     # mutagen-1.48.1-py3-none-any.whl
+pyacoustid==1.3.1 \
+    --hash=sha256:4436732937ac40e4b2fec4808fc81934c0e07ad9e3f0ef5f2b225517c99bb1e4
+    # pyacoustid-1.3.1-py3-none-any.whl
 pycryptodomex==3.24.2 \
     --hash=sha256:e340408a601003f235b50117cd16f87b2a5b4760765aafe93340eeaadeb0414d
     # pycryptodomex-3.24.2-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
     # requests-2.34.2-py3-none-any.whl
+standard-aifc==3.13.0 \
+    --hash=sha256:f7ae09cc57de1224a0dd8e3eb8f73830be7c3d0bc485de4c1f82b4a7f645ac66
+    # standard_aifc-3.13.0-py3-none-any.whl
+standard-chunk==3.13.0 \
+    --hash=sha256:17880a26c285189c644bd5bd8f8ed2bdb795d216e3293e6dbe55bbd848e2982c
+    # standard_chunk-3.13.0-py3-none-any.whl
+standard-sunau==3.13.0 \
+    --hash=sha256:53af624a9529c41062f4c2fd33837f297f3baa196b0cfceffea6555654602622
+    # standard_sunau-3.13.0-py3-none-any.whl
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
     # urllib3-2.8.0-py3-none-any.whl

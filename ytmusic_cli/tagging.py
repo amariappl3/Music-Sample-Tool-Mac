@@ -6,6 +6,7 @@ Overview: Beginner Guide, chapter "ytmusic_cli/tagging.py".
 
 import contextlib
 import functools
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from .hardening import (
     _clamp_text, _ensure_not_symlink, _resolve_tool,
     _safe_metadata_value, _trace, _validate_prompt_input,
 )
-from .secret_files import _acoustid_api_key
+from .secret_files import _acoustid_api_key, _acoustid_key_problem
 from .ui import _PROMPT_LOCK
 
 
@@ -62,6 +63,35 @@ def _harden_acoustid() -> bool:
         with contextlib.suppress(YTMusicWrapperError):
             os.environ["FPCALC"] = _resolve_tool("fpcalc", _TRUSTED_FPCALC)
     return True
+
+
+def _acoustid_ready() -> tuple[bool, str]:
+    """(check downloads with AcoustID?, a note to show) for the download about to start.
+
+    Without a key there is nothing to say: (False, ""). A key that was given
+    but cannot be used, or a key the check cannot run with (no pyacoustid
+    library, no trusted fpcalc), gives (False, the reason): said in the
+    terminal or the window before the download starts, because the
+    background downloader's own output is discarded. Checks only whether
+    the library is installed; it is not imported here (commands stay fast).
+    Called by: _cmd_download(), services.start_download().
+    """
+    key, problem = _acoustid_api_key(), _acoustid_key_problem()
+    if not key:
+        return False, (f"AcoustID tag checks are off for this download: {problem}." if problem else "")
+    missing = []
+    if importlib.util.find_spec("acoustid") is None:
+        missing.append("the pyacoustid library is not installed (`./ytmusic launcher repair` "
+                       "installs it; in a venv: pip install --require-hashes -r requirements.lock)")
+    try:
+        _resolve_tool("fpcalc", _TRUSTED_FPCALC)
+    except YTMusicWrapperError:
+        install = "brew install chromaprint" if sys.platform == "darwin" else "sudo apt install libchromaprint-tools"
+        missing.append(f"no trusted fpcalc program was found (install: {install})")
+    if missing:
+        return False, ("an AcoustID key is set, but AcoustID tag checks are off for this download: "
+                       + "; ".join(missing) + ".")
+    return True, ""
 
 
 def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[str, Any]]:

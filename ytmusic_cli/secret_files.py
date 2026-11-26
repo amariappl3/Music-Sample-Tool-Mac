@@ -21,6 +21,8 @@ from .ui import get_ui
 
 # None = not looked up yet; "" = looked up, no key; otherwise the key.
 _ACOUSTID_KEY_CACHE: Optional[str] = None
+# Why a key that was given (variable or key file) could not be used; "" if none was.
+_ACOUSTID_KEY_PROBLEM = ""
 
 
 def _resolve_acoustid_key() -> str:
@@ -34,14 +36,17 @@ def _resolve_acoustid_key() -> str:
     Returns "" when no usable key exists; that turns tag checking off.
     Called by: _acoustid_api_key().
     """
-    global _ACOUSTID_KEY_CACHE
+    global _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM
     if _ACOUSTID_KEY_CACHE is not None:
         return _ACOUSTID_KEY_CACHE
 
+    problems = []
     env_value = os.environ.get("ACOUSTID_API_KEY", "").strip()
     if env_value and _SAFE_KEY_RE.match(env_value):
-        _ACOUSTID_KEY_CACHE = env_value
+        _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM = env_value, ""
         return env_value
+    if env_value:
+        problems.append("ACOUSTID_API_KEY is set but is not an AcoustID key (8 to 64 letters and digits)")
 
     raw_path = os.environ.get("YT_ACOUSTID_KEY_FILE", str(_DEFAULT_ACOUSTID_KEY_FILE))
     key_file: Optional[Path] = None
@@ -52,6 +57,7 @@ def _resolve_acoustid_key() -> str:
     except YTMusicWrapperError as exc:
         get_ui().say(f"Warning: AcoustID key file ignored: {exc}. Tag checking is off "
               "unless ACOUSTID_API_KEY is set.", error=True)
+        problems.append("the AcoustID key file was refused (see the warning above)")
     except (OSError, RuntimeError):
         key_file = None
     data = (_read_small_file(key_file, 4096, require_owner=True)
@@ -59,20 +65,31 @@ def _resolve_acoustid_key() -> str:
     if data is not None:
         contents = data.decode("utf-8", "replace").strip().strip("\"' \t\r\n")
         if _SAFE_KEY_RE.match(contents):
-            _ACOUSTID_KEY_CACHE = contents
+            _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM = contents, ""
             return contents
+        problems.append(f"the AcoustID key file {key_file} does not hold an AcoustID key "
+                        "(8 to 64 letters and digits)")
 
-    _ACOUSTID_KEY_CACHE = ""
+    _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM = "", "; ".join(problems)
     return ""
 
 
 def _acoustid_api_key() -> str:
     """Return the AcoustID key, or "" if there is none.
 
-    Called by: _cmd_download() (to decide whether to verify tags) and
+    Called by: _acoustid_ready() (to decide whether to verify tags) and
     _sidecar_verify().
     """
     return _resolve_acoustid_key()
+
+
+def _acoustid_key_problem() -> str:
+    """Why an AcoustID key that was given cannot be used, or "" (none given, or it is fine).
+
+    Called by: tagging._acoustid_ready().
+    """
+    _resolve_acoustid_key()
+    return _ACOUSTID_KEY_PROBLEM
 
 
 # ============================================================================

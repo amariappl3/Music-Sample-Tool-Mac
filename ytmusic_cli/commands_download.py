@@ -18,7 +18,7 @@ from .constants import (
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _validate_prompt_input, extract_id, song_url,
 )
-from .secret_files import _acoustid_api_key
+from .tagging import _acoustid_ready
 from .downloader_state import _notice_active, _notice_set
 from .keyring_logins import _hand_over_unlocked
 from .cookie_files import (
@@ -219,6 +219,9 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     artist_map, album_map, track_number_map = plan.artist_map, plan.album_map, plan.track_number_map
 
     cookie_source = args.cookie_source
+    verify_tags, tag_note = _acoustid_ready()
+    if tag_note:
+        print(f"Note: {tag_note}", file=sys.stderr)
     if not getattr(args, "wait", False):
         if args.parallel > 1:
             print("Note: --parallel only applies with --wait; background downloads "
@@ -228,7 +231,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
             album_map=album_map, track_number_map=track_number_map,
             track_total=album_track_total, skip_existing=args.skip_existing,
             keep_video=args.video, cookie_source=cookie_source,
-            verify_sidecar=bool(_acoustid_api_key()), audio_quality=args.quality,
+            verify_sidecar=verify_tags, audio_quality=args.quality,
             sample_rate=args.sample_rate, channels=args.channels,
         )
         return _queue_download(
@@ -249,7 +252,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         parallel=args.parallel, skip_existing=args.skip_existing,
         keep_video=args.video,
         cookie_source=cookie_source,
-        library=yt.library, verify_sidecar=bool(_acoustid_api_key()),
+        library=yt.library, verify_sidecar=verify_tags,
         show_progress=not getattr(args, "quiet", False),
         assume_yes=bool(getattr(args, "yes", False)),
         audio_quality=args.quality, sample_rate=args.sample_rate, channels=args.channels,
