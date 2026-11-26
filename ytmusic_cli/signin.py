@@ -567,11 +567,13 @@ def _clear_all_logins() -> list[str]:
     from .keyring_logins import _cookie_profile_key_id, _discard_cookie_profile_key
     removed: list[str] = []
     failed: list[str] = []
+    stuck: set[str] = set()          # keyring logins still in the keyring: their defaults must stay
     for name in _keyring_names(_load_cookie_config()):
         try:
             _delete_keyring_login(name)
             removed.append(f"saved login '{name}'")
         except YTMusicWrapperError as exc:
+            stuck.add(name)
             failed.append(_clamp_text(str(exc), 300))
     folder = _cookie_folder(create=False)
     for name in _list_profiles(folder):
@@ -608,8 +610,13 @@ def _clear_all_logins() -> list[str]:
                     failed.append(f"a sign-in browser profile ({entry.name})")
     _forget_kept_passwords()
     cfg = _load_cookie_config()
+    # A default is kept when it names a browser (never ours to delete), or a
+    # saved login that is still in the keyring: switching that off would hide
+    # a login that still exists.
     cfg["defaults"] = {context: value for context, value in _cookie_defaults(cfg).items()
-                       if isinstance(value, str) and value.lower() in _BROWSERS}
+                       if isinstance(value, str) and (
+                           value.lower() in _BROWSERS
+                           or (value.startswith(_KEYRING_PREFIX) and value[len(_KEYRING_PREFIX):] in stuck))}
     _save_cookie_config(cfg)
     _trace("_clear_all_logins", f"{len(removed)} kind(s) of saved login deleted, {len(failed)} not")
     if failed:
@@ -668,8 +675,12 @@ def _signin_flow(for_command: bool) -> Optional[str]:
                             "this tool? [y/N] ").lower() not in ("y", "yes"):
             get_ui().say("Nothing was deleted.")
             continue
-        removed = _clear_all_logins()
-        get_ui().say("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
+        try:
+            removed = _clear_all_logins()
+            get_ui().say("Deleted: " + (", ".join(removed) if removed else "nothing was saved") + ".")
+        except YTMusicWrapperError as exc:
+            # Said loudly, then the menu goes on: sign in again, with the rest deleted.
+            get_ui().say(f"NOT ALL DELETED: {exc}", error=True)
         get_ui().say("Your normal browsers' own logins were not touched. Now sign in again.")
         cleared = True
         data = _run_signin_browser(browser)

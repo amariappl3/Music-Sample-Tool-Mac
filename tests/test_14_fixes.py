@@ -239,7 +239,7 @@ def version_output(first_line: str, resolve_ok: bool = True) -> str:
     """What _check_mpv_version() prints for an mpv whose --version starts with `first_line`."""
     fake.write_text(f"#!/bin/sh\necho '{first_line}'\n")
     fake.chmod(0o755)
-    download._check_mpv_version.cache_clear()
+    download._MPV_VERSION_SETTLED = False
     saved = download._resolve_tool
 
     def resolve(name, trusted):
@@ -263,6 +263,40 @@ check("version: 0.42.0 prints nothing", version_output("mpv v0.42.0 Copyright") 
 said = version_output("something else entirely")
 check("version: an unreadable version is said (before: silent)", "could not read mpv's version" in said, said)
 check("version: a missing mpv prints nothing here (starting it reports that)", version_output("", resolve_ok=False) == "")
+
+# A slow mpv: its own warning, and the check is NOT settled, so the next start asks again (before: cached forever)
+slow = ROOT / "slow-mpv"
+slow.write_text("#!/bin/sh\nsleep 5\necho 'mpv v0.42.0'\n")
+slow.chmod(0o755)
+saved_fake, saved_timeout = fake, None
+download._MPV_VERSION_SETTLED = False
+saved = download._resolve_tool
+download._resolve_tool = lambda name, trusted: str(slow)
+_real_run = download.subprocess.run
+
+
+def _short_run(*args, **kwargs):
+    """Same as subprocess.run, but the wait is 0.3 s so the test stays quick."""
+    kwargs["timeout"] = 0.3
+    return _real_run(*args, **kwargs)
+
+
+download.subprocess.run = _short_run
+buf = io.StringIO()
+try:
+    with redirect_stderr(buf):
+        download._check_mpv_version()
+    first_settled = download._MPV_VERSION_SETTLED
+    with redirect_stderr(buf):
+        download._check_mpv_version()
+finally:
+    download.subprocess.run = _real_run
+    download._resolve_tool = saved
+said = buf.getvalue()
+check("version: a slow mpv gets its own warning (not 'could not read')",
+      "did not answer" in said and "could not read" not in said, said)
+check("version: a slow mpv is not settled, so the next start asks again", first_settled is False)
+
 
 # ============================================================== 3. symlink guard
 print("3. the symlink guard")

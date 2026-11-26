@@ -25,7 +25,7 @@ from .constants import (
     _PREFETCH_AHEAD, _PREFETCH_POLL, _TRUSTED_MPV, _yt_dlp, PROG, YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _mpv_common_args, _mpv_parent_dir, _mpv_safe_url, _peer_credentials_ok,
+    _clamp_text, _env_flag, _mpv_common_args, _mpv_parent_dir, _mpv_safe_url, _peer_credentials_ok,
     _resolve_tool, _resolve_ytdlp, _safe_mpv_ytdl_option, _safe_remote_url, _safe_socket_path,
     _ToolMessage, _trace, _validate_host, _ytdlp_binary_version, _ytdlp_command,
     _ytdlp_for_mpv,
@@ -75,6 +75,7 @@ class MpvSession:
         self._sock_path = sock_path
         self._stderr_pipe = stderr_pipe
         self._stderr_buf = bytearray()
+        self._trace_offset = 0           # how far the launcher's trace lines have been forwarded
         self._rbuf = bytearray()
         self._next_id = 0
         self._pid: Optional[int] = None
@@ -163,10 +164,31 @@ class MpvSession:
                 if not chunk:
                     break
                 self._stderr_buf.extend(chunk)
+                if _env_flag("YTMUSIC_TRACE"):
+                    self._forward_launcher_trace()
                 if len(self._stderr_buf) > _MAX_STDERR_BYTES:
-                    del self._stderr_buf[:_MAX_STDERR_BYTES // 2]
+                    cut = _MAX_STDERR_BYTES // 2
+                    del self._stderr_buf[:cut]
+                    self._trace_offset = max(0, self._trace_offset - cut)
         except (OSError, ValueError) as exc:
             _trace("MpvSession._drain_stderr", f"stopped reading mpv's messages: {type(exc).__name__}")
+
+    def _forward_launcher_trace(self) -> None:
+        """With YTMUSIC_TRACE=1, print each new trace line of the yt-dlp launcher once, as a [trace] line.
+
+        The launcher runs inside mpv and writes its trace to mpv's stderr,
+        which is otherwise only shown when playback fails. Only complete lines
+        are handled; the rest waits for the next read.
+        Called by: MpvSession._drain_stderr().
+        """
+        end = self._stderr_buf.rfind(b"\n") + 1
+        if end <= self._trace_offset:
+            return
+        for raw in bytes(self._stderr_buf[self._trace_offset:end]).splitlines():
+            text = raw.decode("utf-8", "replace").strip()
+            if text.startswith("ytdl-launcher: "):
+                _trace("ytdl-launcher", text[len("ytdl-launcher: "):])
+        self._trace_offset = end
 
     def log_tail(self, limit: int = 700) -> str:
         """The last warning/error lines from mpv's log file, for diagnostics.
@@ -1073,6 +1095,20 @@ _SIGN_IN_ADVICE_WORDS = re.compile(
     r"\b(?:age|sign[- ]?in|log[- ]?in|cookies?)\b|\bconfirm", re.IGNORECASE)
 
 
+def playback_reason(stderr_tail: str = "", probe: str = "") -> str:
+    """The single line that says why playback failed (the status line of the terminal and the window).
+
+    A yt-dlp safety refusal comes first, because it is the cause and the
+    probe and mpv's text can only hide it. Then yt-dlp's own answer, then
+    mpv's error text. Never empty: "no reason was reported" is said instead.
+    Called by: _playback_failed_hint(), services.playback_reason(),
+    ytmusic_gui.queue_panel, ytmusic_gui.search_panel.
+    """
+    if stderr_tail.startswith(_REFUSAL_PREFIX):
+        return stderr_tail.split(" | ", 1)[0].strip()
+    return (probe or stderr_tail or "no reason was reported by mpv or yt-dlp").strip()
+
+
 def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                           probe: str = "") -> None:
     """Print the "mpv is not playing" explanation and what to try next.
@@ -1081,6 +1117,7 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
     ForegroundStartFailed.report().
     """
     yt_dlp = _yt_dlp()
+    print(f"  Playback failed: {playback_reason(stderr_tail, probe)}", file=sys.stderr)
     if state:
         print(f"  mpv state: {state}", file=sys.stderr)
     if probe:

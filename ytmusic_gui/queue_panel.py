@@ -231,7 +231,7 @@ class QueuePanel(QWidget):
                 self._report(f"Playing {result.count} track(s) from entry {result.start_index + 1}.", False)
             else:
                 self._report(f"Queued {result.count} track(s), but mpv is not playing. "
-                             + (result.probe_msg or result.stderr_tail or ""), True)
+                             + services.playback_reason(result.stderr_tail, result.probe_msg), True)
 
         video, no_clear, login = self.video.isChecked(), self.no_clear.isChecked(), self._login()
         self._report("Starting the queue ...", False)

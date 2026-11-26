@@ -197,7 +197,9 @@ never = __import__("threading").Event()
 sys.modules["keyring"].get_password = lambda service, user: never.wait(30)
 sys.modules["keyring"].delete_password = lambda service, user: never.wait(30)
 saved_limit = macos._KEYCHAIN_TIMEOUT
+saved_recheck = (macos._KEYCHAIN_RECHECK_WAIT, macos._KEYCHAIN_RECHECK_TIMEOUT, macos._KEYCHAIN_ATTEMPTS)
 macos._KEYCHAIN_TIMEOUT = 0.5
+macos._KEYCHAIN_RECHECK_WAIT, macos._KEYCHAIN_RECHECK_TIMEOUT, macos._KEYCHAIN_ATTEMPTS = 0.1, 0.2, 3
 results = []
 for action in (lambda: macos.keychain_lookup("youtube"), lambda: macos.keychain_delete("youtube")):
     start = time.monotonic()
@@ -208,9 +210,10 @@ for action in (lambda: macos.keychain_lookup("youtube"), lambda: macos.keychain_
         results.append((str(exc), time.monotonic() - start))
 never.set()                                 # let the helper threads finish
 macos._KEYCHAIN_TIMEOUT = saved_limit
-check("a Keychain that does not answer: reading stops after the time limit with a clear error (before: hung)",
-      "did not answer" in results[0][0] and "reading" in results[0][0] and results[0][1] < 3, str(results[0]))
-check("... and so does deleting", "did not answer" in results[1][0] and results[1][1] < 3, str(results[1]))
+macos._KEYCHAIN_RECHECK_WAIT, macos._KEYCHAIN_RECHECK_TIMEOUT, macos._KEYCHAIN_ATTEMPTS = saved_recheck
+check("a Keychain that does not answer: reading gives up after 3 tries with a clear error (before: hung)",
+      "did not answer" in results[0][0] and "reading" in results[0][0] and results[0][1] < 5, str(results[0]))
+check("... and so does deleting", "did not answer" in results[1][0] and results[1][1] < 5, str(results[1]))
 
 
 def refusing_set(service, user, value):

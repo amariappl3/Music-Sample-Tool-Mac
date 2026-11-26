@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -22,7 +23,13 @@ IS_MAC = sys.platform == "darwin"
 KEYCHAIN_SERVICE = "ytmusic-cli"
 # Longest wait for one Keychain answer: time enough to read and answer macOS's
 # "allow access" window, short enough that a stuck Keychain cannot hang the tool.
-_KEYCHAIN_TIMEOUT = 120.0
+_KEYCHAIN_TIMEOUT = 100.0
+# After a timeout: wait this long, then check whether the change happened anyway
+# (the Keychain may answer late, or the change may have been made). Each check is
+# bounded too. After _KEYCHAIN_ATTEMPTS timeouts the tool stops and prints a box.
+_KEYCHAIN_RECHECK_WAIT = 5.0
+_KEYCHAIN_RECHECK_TIMEOUT = 15.0
+_KEYCHAIN_ATTEMPTS = 3
 # macOS socket paths are limited to 104 bytes (Linux: 108). A temp folder
 # longer than this leaves too little room for ".../ytmusic-cli/mpv/ytm-XXXXXXXX/mpv.sock".
 _MAX_TEMP_DIR_LEN = 60
@@ -167,15 +174,11 @@ def _keychain() -> "object":
     return keyring
 
 
-def _keychain_call(action: Callable[[], Any], doing: str) -> Any:
-    """Run one Keychain call with a time limit; return its result or raise what it raised.
+def _start_helper(action: Callable[[], Any]) -> tuple[threading.Thread, dict[str, Any]]:
+    """Run `action` on a daemon helper thread; return the thread and the dict its answer lands in.
 
-    The call runs on a helper thread (keyring talks to macOS inside this
-    process, so it cannot be given a timeout itself). If no answer comes
-    within _KEYCHAIN_TIMEOUT, YTMusicWrapperError is raised; the helper
-    thread is a daemon, so it never keeps the tool from exiting. `doing`
-    says what was being done ("saving the login").
-    Called by: keychain_store(), keychain_lookup(), keychain_delete().
+    The helper is a daemon, so a call that never answers cannot keep the tool
+    from exiting. Called by: _bounded_call(), _keychain_call().
     """
     outcome: dict[str, Any] = {}
 
@@ -183,19 +186,80 @@ def _keychain_call(action: Callable[[], Any], doing: str) -> Any:
         """The call itself; its result or its exception is handed back through `outcome`."""
         try:
             outcome["value"] = action()
-        except BaseException as exc:     # noqa: BLE001 - re-raised in the caller's thread below
+        except BaseException as exc:     # noqa: BLE001 - re-raised in the caller's thread
             outcome["error"] = exc
 
     helper = threading.Thread(target=run, name="keychain-call", daemon=True)
     helper.start()
-    helper.join(_KEYCHAIN_TIMEOUT)
+    return helper, outcome
+
+
+def _bounded_call(action: Callable[[], Any], limit: float) -> tuple[bool, Any]:
+    """Run `action` for at most `limit` seconds. Return (answered, value); re-raise its own errors.
+
+    Called by: _keychain_call() (the recheck).
+    """
+    helper, outcome = _start_helper(action)
+    helper.join(limit)
     if helper.is_alive():
-        raise YTMusicWrapperError(
-            f"The Keychain did not answer within {_KEYCHAIN_TIMEOUT:.0f} s while {doing}. If a "
-            "Keychain window is waiting (for example \"allow access\"), answer it and try again.")
+        return False, None
     if "error" in outcome:
         raise outcome["error"]
-    return outcome.get("value")
+    return True, outcome.get("value")
+
+
+def _failure_box(lines: list[str]) -> str:
+    """Print a boxed failure window to stderr (the user cannot miss it) and return its text."""
+    width = max(len(line) for line in lines) + 4
+    rows = ["+" + "-" * width + "+"]
+    rows += [f"|  {line.ljust(width - 2)}|" for line in lines]
+    rows.append("+" + "-" * width + "+")
+    text = "\n".join(rows)
+    print(text, file=sys.stderr)
+    return text
+
+
+def _keychain_call(action: Callable[[], Any], doing: str,
+                   verify: Optional[Callable[[], bool]] = None) -> Any:
+    """Run one Keychain call with a time limit and a bounded recheck; return its result or raise.
+
+    The call runs on a helper thread (keyring talks to macOS inside this
+    process, so it cannot be given a timeout itself). If no answer comes
+    within _KEYCHAIN_TIMEOUT: wait _KEYCHAIN_RECHECK_WAIT seconds, take a late
+    answer if one came, else ask `verify()` (True = the change is already in
+    place, so the call is done). Otherwise try again, up to _KEYCHAIN_ATTEMPTS
+    times. After the last try, a boxed failure is printed and
+    YTMusicWrapperError is raised. `doing` says what was being done.
+    Called by: keychain_store(), keychain_lookup(), keychain_delete().
+    """
+    for attempt in range(1, _KEYCHAIN_ATTEMPTS + 1):
+        helper, outcome = _start_helper(action)
+        helper.join(_KEYCHAIN_TIMEOUT)
+        if not helper.is_alive():
+            if "error" in outcome:
+                raise outcome["error"]
+            return outcome.get("value")
+        time.sleep(_KEYCHAIN_RECHECK_WAIT)
+        if not helper.is_alive():                       # a late answer is the real answer
+            if "error" in outcome:
+                raise outcome["error"]
+            return outcome.get("value")
+        if verify is not None:
+            answered, done = _bounded_call(verify, _KEYCHAIN_RECHECK_TIMEOUT)
+            if answered and done:
+                print(f"  The Keychain did not answer while {doing}, but the change is in place.",
+                      file=sys.stderr)
+                return None
+        print(f"  The Keychain did not answer while {doing} (try {attempt} of {_KEYCHAIN_ATTEMPTS}).",
+              file=sys.stderr)
+    _failure_box([
+        f"KEYCHAIN FAILED while {doing}.",
+        f"No answer after {_KEYCHAIN_ATTEMPTS} tries of {_KEYCHAIN_TIMEOUT:.0f} s each.",
+        "If a Keychain window is waiting (for example \"allow access\"), answer it.",
+        "Nothing was changed by this tool after the last try. Run the command again.",
+    ])
+    raise YTMusicWrapperError(f"The Keychain did not answer while {doing}, after {_KEYCHAIN_ATTEMPTS} "
+                              "tries. Details are in the box above; nothing was changed.")
 
 
 def keychain_store(name: str, sealed: bytes) -> None:
@@ -210,10 +274,16 @@ def keychain_store(name: str, sealed: bytes) -> None:
     try:
         text = sealed.decode("ascii")
         _keychain_call(lambda: keyring.set_password(KEYCHAIN_SERVICE, f"login:{name}",  # type: ignore[attr-defined]
-                                                    text), "saving the login")
+                                                    text), "saving the login",
+                       verify=lambda: _stored_text(keyring, name) == text)
     except (KeyringError, UnicodeDecodeError) as exc:
         raise YTMusicWrapperError(f"The Keychain did not take the login: {type(exc).__name__}; "
                                   "nothing was saved.") from None
+
+
+def _stored_text(keyring: Any, name: str) -> Optional[str]:
+    """The Keychain's text for a login name, read without the recheck (used by the verify steps)."""
+    return keyring.get_password(KEYCHAIN_SERVICE, f"login:{name}")  # type: ignore[attr-defined]
 
 
 def keychain_lookup(name: str) -> Optional[bytes]:
@@ -235,8 +305,11 @@ def keychain_lookup(name: str) -> Optional[bytes]:
 
 
 def keychain_delete(name: str) -> bool:
-    """Remove a login from the Keychain. True if one was removed, False if there was none.
+    """Remove a login from the Keychain. True if the login is gone afterwards, False if the Keychain had none.
 
+    After a Keychain timeout the result comes from a recheck (_keychain_call):
+    True then means only "the login is not in the Keychain now", because the
+    recheck cannot tell whether this call removed it or it was already gone.
     Raises YTMusicWrapperError if the Keychain refuses or does not answer in
     time (_keychain_call). Called by: _keyring_delete() (keyring_logins).
     """
@@ -244,7 +317,8 @@ def keychain_delete(name: str) -> bool:
     from keyring.errors import KeyringError, PasswordDeleteError
     try:
         _keychain_call(lambda: keyring.delete_password(KEYCHAIN_SERVICE,  # type: ignore[attr-defined]
-                                                       f"login:{name}"), "deleting the login")
+                                                       f"login:{name}"), "deleting the login",
+                       verify=lambda: _stored_text(keyring, name) is None)
     except PasswordDeleteError:
         return False
     except KeyringError as exc:

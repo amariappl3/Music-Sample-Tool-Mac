@@ -50,6 +50,7 @@ from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
 from .job_notes import read_job_log
 from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
+from . import playback as _playback
 from .notes import Note, NoteChanged, NotesStore, link_kind, make_key, note_key
 from .notes_bundle import BundleReport
 from .tagging import _acoustid_ready
@@ -456,6 +457,14 @@ def download_job_log(job_id: int) -> str:
     Called by: ytmusic_gui.job_logs (the Show logs window).
     """
     return read_job_log(job_id)
+
+
+def playback_reason(stderr_tail: str = "", probe: str = "") -> str:
+    """Why playback failed, in one line (a yt-dlp safety refusal first). See playback.playback_reason().
+
+    Called by: ytmusic_gui.queue_panel, ytmusic_gui.search_panel.
+    """
+    return _playback.playback_reason(stderr_tail, probe)
 
 
 def stop_downloader() -> str:

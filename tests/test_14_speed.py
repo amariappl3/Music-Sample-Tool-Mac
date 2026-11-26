@@ -164,11 +164,17 @@ if not OPT.network:
 else:
     env = dict(os.environ)
     start = time.monotonic()
-    done = subprocess.run([sys.executable, str(ENTRY), "search", "daft punk around the world", "--limit", "5"],
-                          capture_output=True, text=True, env=env, cwd=PROJECT, timeout=120, stdin=subprocess.DEVNULL)
-    if done.returncode == 0 and done.stdout.strip():
+    try:
+        done = subprocess.run([sys.executable, str(ENTRY), "search", "daft punk around the world", "--limit", "5"],
+                              capture_output=True, text=True, env=env, cwd=PROJECT, timeout=120,
+                              stdin=subprocess.DEVNULL)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        # A dropped connection is a named FAIL, and the run goes on to the summary.
+        broken("search", f"no answer: {type(exc).__name__} (check the connection and run again)")
+        done = None
+    if done is not None and done.returncode == 0 and done.stdout.strip():
         timing("search (a new command, start-up included)", time.monotonic() - start, 6.0)
-    else:
+    elif done is not None:
         broken("search", (done.stderr or done.stdout).strip()[-200:])
     video = None
     with open(PROJECT / "tests" / "fixtures" / "youtube_live.json", encoding="utf-8") as fh:
@@ -179,19 +185,27 @@ else:
     else:
         library = ROOT / "library"
         start = time.monotonic()
-        done = subprocess.run([sys.executable, str(ENTRY), "download", f"https://music.youtube.com/watch?v={video}",
-                               "--format", "m4a", "--wait", "--yes", "--outdir", str(library)],
-                              capture_output=True, text=True, env=env, cwd=PROJECT, timeout=600,
-                              stdin=subprocess.DEVNULL)
+        try:
+            done = subprocess.run([sys.executable, str(ENTRY), "download", f"https://music.youtube.com/watch?v={video}",
+                                   "--format", "m4a", "--wait", "--yes", "--outdir", str(library)],
+                                  capture_output=True, text=True, env=env, cwd=PROJECT, timeout=600,
+                                  stdin=subprocess.DEVNULL)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            # A connection that drops mid-download is a named FAIL; the cleanup below still runs.
+            broken("download one song", f"no answer: {type(exc).__name__} (the connection may have dropped)")
+            done = None
         secs = time.monotonic() - start
         files = [p for p in library.rglob("*.m4a")] if library.is_dir() else []
-        if done.returncode == 0 and files:
+        if done is not None and done.returncode == 0 and files:
             size_mb = files[0].stat().st_size / 1e6
             timing(f"download one song as m4a ({size_mb:.1f} MB, start-up included)", secs, 60.0)
-        else:
+        elif done is not None:
             broken("download one song", (done.stderr or done.stdout).strip()[-300:])
-        subprocess.run([sys.executable, str(ENTRY), "download", "--stop"], capture_output=True, env=env,
-                       cwd=PROJECT, timeout=60, stdin=subprocess.DEVNULL)
+        try:
+            subprocess.run([sys.executable, str(ENTRY), "download", "--stop"], capture_output=True, env=env,
+                           cwd=PROJECT, timeout=60, stdin=subprocess.DEVNULL)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            broken("stop the background downloader", type(exc).__name__)
 
 shutil.rmtree(ROOT, ignore_errors=True)
 print()

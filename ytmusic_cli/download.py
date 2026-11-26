@@ -117,40 +117,62 @@ def _check_ytdlp_version(*, enforce: bool = False) -> None:
         get_ui().say(f"Warning: {msg}", error=True)
 
 
-@functools.lru_cache(maxsize=1)
+_MPV_VERSION_SETTLED = False     # True once the check got an answer (a timeout does not count)
+
+
 def _check_mpv_version() -> None:
     """Warn once when mpv is older than 0.42.0 (CVE-2026-123095), or when its version cannot be read.
 
-    A version that cannot be read is said too: staying quiet would look the
-    same as "mpv is new enough". A missing or untrusted mpv is only traced,
+    Settled once mpv answered (or is missing): then it is not asked again in
+    this run. A check that timed out is NOT settled, so the next start asks
+    again and warns again. A missing or untrusted mpv is only traced,
     because starting it fails right after with its own message.
     Called by: MpvSession._open_persistent_now(), just before mpv is started.
+    """
+    global _MPV_VERSION_SETTLED
+    if _MPV_VERSION_SETTLED:
+        return
+    _MPV_VERSION_SETTLED = _mpv_version_answered()
+
+
+def _mpv_version_answered() -> bool:
+    """Ask mpv for its version and warn if it is too old or unreadable. False only if mpv did not answer in time.
+
+    Called by: _check_mpv_version().
     """
     try:
         mpv_bin = _resolve_tool("mpv", _TRUSTED_MPV)
     except YTMusicWrapperError as exc:
         _trace("_check_mpv_version", f"mpv not usable, version not checked: {type(exc).__name__}")
-        return
+        return True
     try:
         result = subprocess.run(
             [mpv_bin, "--version"], capture_output=True, text=True, timeout=3.0,
         )
         line = (result.stdout or "").splitlines()[0] if result.stdout else ""
         match = re.search(r"mpv v?(\d+)\.(\d+)\.(\d+)", line)
-    except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
+    except subprocess.TimeoutExpired:
+        _trace("_check_mpv_version", "mpv --version did not finish in 3 s")
+        get_ui().say("Warning: mpv did not answer `mpv --version` within 3 seconds (it may be slow, "
+                     "stuck or blocked), so its version is NOT checked for CVE-2026-123095 "
+                     "(ytdl_hook playlist injection). Run `mpv --version` by hand to see why.",
+                     error=True)
+        return False
+    except (OSError, ValueError) as exc:
         _trace("_check_mpv_version", f"mpv --version failed: {type(exc).__name__}")
         match = None
     if not match:
         get_ui().say("Warning: could not read mpv's version, so it was not checked for "
                      "CVE-2026-123095 (ytdl_hook playlist injection). mpv 0.42.0 or later "
                      "is needed before playing URLs from untrusted sources.", error=True)
-        return
+        return True
     major, minor, patch = (int(g) for g in match.groups())
     if (major, minor, patch) < _MIN_MPV_VERSION:
         get_ui().say(f"Warning: mpv {major}.{minor}.{patch} is vulnerable to "
             "CVE-2026-123095 (ytdl_hook playlist injection). "
             "Upgrade to mpv 0.42.0 or later before playing URLs "
             "from untrusted sources.", error=True)
+    return True
 
 
 def _run_ytdlp(url: str, outdir: Path, audio_format: str, *,

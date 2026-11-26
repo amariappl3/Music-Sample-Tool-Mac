@@ -240,7 +240,7 @@ class SearchPanel(QWidget):
                              "that login until it is stopped.", False)
             if outcome.outcome == "failed":
                 self._report(f"mpv could not play {chosen.title!r}. "
-                             + (outcome.probe_msg or outcome.stderr_tail or ""), True)
+                             + services.playback_reason(outcome.stderr_tail, outcome.probe_msg), True)
             elif outcome.outcome == "queued":
                 self._report(f"Another track is playing, so {chosen.title!r} is queued "
                              "after it. Press Next to jump ahead.", False)
