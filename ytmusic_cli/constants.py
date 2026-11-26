@@ -191,7 +191,7 @@ def _acoustid() -> Any:
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _HERE = _PACKAGE_DIR.parent
-_ENTRY_NAME = "14.4.3.py"
+_ENTRY_NAME = "14.4.4.py"
 
 
 def _entry_script() -> Path:
@@ -287,7 +287,7 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "14.4.3"
+__version__ = "14.4.4"
 
 # PROG is how the help text spells the command for the current launcher.
 # The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the

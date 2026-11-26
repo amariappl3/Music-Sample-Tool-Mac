@@ -679,7 +679,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 14.4.3.py, and this file when run as a program (the last line).
+    Called by: 14.4.4.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -865,7 +865,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 14.4.3.py.", file=sys.stderr)
+              "Keep it next to 14.4.4.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 

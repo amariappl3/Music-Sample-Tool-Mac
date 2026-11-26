@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""14.4.3.py — starts the YouTube Music CLI.
+"""14.4.4.py — starts the YouTube Music CLI.
 
-Overview: Beginner Guide, chapter "14.4.3.py".
+Overview: Beginner Guide, chapter "14.4.4.py".
 """
 import os
 import stat
@@ -133,10 +133,10 @@ def _check_package() -> None:
     """
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 14.4.3.py.")
+                 "Keep the ytmusic_cli folder next to 14.4.4.py.")
     if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 14.4.3 download.")
+                 "Copy the whole ytmusic_cli folder from the 14.4.4 download.")
     if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
         _check_folder(_GUI_PACKAGE)
 

@@ -57,6 +57,21 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 14.4.4 (over 14.4.3) — AcoustID notes and lock, refused-answer reason in playback
+
+    Fixes and checks, no new commands. The name 14.4.4 is the next release after 14.4.3 (see VERSIONING.md).
+- CHG  The AcoustID tag check says why it cannot run before a download starts (a key that is not valid,
+       pyacoustid or fpcalc missing): a Note on the command line and in the window. Without a key nothing
+       changes.
+- CHG  pyacoustid is a locked library: the launcher installs it with hashes, and before it loads, its own
+       files and every library it runs are checked (eleven, was two).
+- CHG  A yt-dlp answer refused by the CVE-2026-123095 guard is named in the playback failure message
+       (only for a refusal in the last 120 seconds), with its own hint: a safety refusal, not a timing
+       or network problem.
+- CHG  requirements.lock (a Linux lock) is removed from the Mac repo; requirements-macos.lock is added
+       (26 libraries, hashes for macOS 14 arm64 and Intel-compatible wheels). Re-make it on a Mac with
+       tools/lock_dependencies.py.
+
 ## CHANGES IN 14.4.3 (over 14.4.2) — review fixes: no silent errors, safer cleanup and sign-out, the mpv CVE guard, leaner comments
 
     No new functions: existing ones were fixed, checked and hardened (review
