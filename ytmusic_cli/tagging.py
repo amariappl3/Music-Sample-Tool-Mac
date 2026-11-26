@@ -23,6 +23,7 @@ from .hardening import (
     _clamp_text, _ensure_not_symlink, _resolve_tool,
     _safe_metadata_value, _trace, _validate_prompt_input,
 )
+from .constants import _ACOUSTID_IMPORT_ERROR
 from .job_notes import note
 from .secret_files import _acoustid_api_key, _acoustid_key_problem
 from .ui import _PROMPT_LOCK
@@ -31,6 +32,18 @@ from .ui import _PROMPT_LOCK
 # ============================================================================
 # 7. SIDECAR (AcoustID fingerprint verification)
 # ============================================================================
+
+@functools.lru_cache(maxsize=1)
+def _say_acoustid_missing() -> None:
+    """Say once per program run, loudly, that the pyacoustid library could not be loaded.
+
+    AcoustID tag checks are then skipped for every download; the note gives the reason and the fix.
+    Called by: _harden_acoustid(), _sidecar_fingerprint_lookup().
+    """
+    reason = _ACOUSTID_IMPORT_ERROR[0] if _ACOUSTID_IMPORT_ERROR else "the library is missing"
+    note(f"  [sidecar] The pyacoustid library could not be loaded ({reason}). AcoustID tag checks "
+         "are skipped. Run ./ytmusic launcher repair, then start again.")
+
 
 @functools.lru_cache(maxsize=1)
 def _harden_acoustid() -> bool:
@@ -43,6 +56,7 @@ def _harden_acoustid() -> bool:
     """
     acoustid = _acoustid()
     if acoustid is None:
+        _say_acoustid_missing()
         return False
     base = getattr(acoustid, "API_BASE_URL", "")
     if isinstance(base, str) and base.startswith("http://api.acoustid.org"):
@@ -105,7 +119,10 @@ def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[
     Called by: _sidecar_verify().
     """
     acoustid = _acoustid()
-    if acoustid is None or not _SAFE_KEY_RE.match(api_key):
+    if acoustid is None:
+        _say_acoustid_missing()
+        return None
+    if not _SAFE_KEY_RE.match(api_key):
         return None
     if not _harden_acoustid():          # never send a fingerprint over plain HTTP
         return None

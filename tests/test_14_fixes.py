@@ -762,6 +762,32 @@ plain_hint = hint_text("mpv said nothing useful")
 check("hint: other failures keep the timing and client advice",
       "Link used too soon" in plain_hint and "yt-dlp refused" not in plain_hint)
 
+print("10. AcoustID: a library that cannot be loaded is said once, with the reason, never skipped quietly")
+_saved_acoustid = sys.modules.get("acoustid", "absent")
+sys.modules["acoustid"] = None          # an import of acoustid now raises ImportError
+_said = []
+_real_note = tagging.note
+def _clear_acoustid_cache():
+    constants._acoustid.cache_clear()
+    tagging._harden_acoustid.cache_clear()
+    tagging._say_acoustid_missing.cache_clear()
+    constants._ACOUSTID_IMPORT_ERROR.clear()
+_clear_acoustid_cache()
+tagging.note = lambda text, **kwargs: _said.append(text)
+try:
+    _first = tagging._sidecar_fingerprint_lookup(Path("/nonexistent/first.flac"), GOOD_KEY)
+    _second = tagging._sidecar_fingerprint_lookup(Path("/nonexistent/second.flac"), GOOD_KEY)
+finally:
+    tagging.note = _real_note
+    if _saved_acoustid == "absent":
+        sys.modules.pop("acoustid", None)
+    else:
+        sys.modules["acoustid"] = _saved_acoustid
+    _clear_acoustid_cache()
+check("a library that cannot be loaded: one note with the reason and the fix, check skipped (before: silent)",
+      _first is None and _second is None and len(_said) == 1
+      and "could not be loaded" in _said[0] and "launcher repair" in _said[0], _said)
+
 print()
 print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))
 sys.exit(1 if fails else 0)
