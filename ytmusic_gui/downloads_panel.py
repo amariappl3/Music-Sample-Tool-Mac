@@ -19,6 +19,7 @@ from ytmusic_cli.constants import (
 from .common import (
     HintList, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, primary, text_box,
 )
+from .job_logs import JobLogWindow
 from .workers import JobRunner
 
 _REFRESH_MS = 3000
@@ -42,6 +43,7 @@ class DownloadsPanel(QWidget):
         self._client: Optional[services.YouTubeMusic] = None
         self._questions: list[services.DownloadQuestion] = []
         self._again = False
+        self._log_window: Optional[JobLogWindow] = None
         self._shown: tuple = ()
 
         self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
@@ -107,6 +109,8 @@ class DownloadsPanel(QWidget):
         self.answer_button.setToolTip("Answer the selected question (double-click does the same)")
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.setToolTip("Read the downloader's state now (it is re-read every 3 seconds)")
+        self.logs_button = QPushButton("Show logs")
+        self.logs_button.setToolTip("Open the warnings the background downloader logged (last 48 hours)")
         self.stop_button = QPushButton("Stop downloader")
         self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
                                     "a track being downloaded finishes first")
@@ -121,7 +125,7 @@ class DownloadsPanel(QWidget):
         top.addWidget(self.default_button)
         top.addWidget(self.download_button)
         buttons = QHBoxLayout()
-        for button in (self.answer_button, self.refresh_button, self.stop_button):
+        for button in (self.answer_button, self.refresh_button, self.logs_button, self.stop_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
         layout = QVBoxLayout(self)
@@ -139,6 +143,7 @@ class DownloadsPanel(QWidget):
         self.questions.currentItemChanged.connect(lambda *_: self._update_buttons())
         self.refresh_button.clicked.connect(self.refresh)
         self.stop_button.clicked.connect(self.stop_downloader)
+        self.logs_button.clicked.connect(self.open_logs)
         self.default_button.clicked.connect(self.make_default)
         self.audio_format.currentIndexChanged.connect(lambda _i: self._fill_qualities())
         self.audio_quality.currentIndexChanged.connect(lambda _i: self._update_buttons())
@@ -264,6 +269,15 @@ class DownloadsPanel(QWidget):
             self._report("\n".join(said), False)
 
         self._work.submit(save, done, lambda message, bug: self._report(message, True), "Save the download format")
+
+    def open_logs(self) -> None:
+        """Open the Show logs window (one window, reused), on the newest job.
+
+        Called by: the Show logs button.
+        """
+        if self._log_window is None:
+            self._log_window = JobLogWindow(self._poll, self.window())
+        self._log_window.show_newest()
 
     def stop_polling(self) -> None:
         """Stop re-reading the state. Called by: MainWindow.closeEvent()."""

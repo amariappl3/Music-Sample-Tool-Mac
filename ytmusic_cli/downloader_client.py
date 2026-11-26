@@ -118,8 +118,8 @@ def _load_reports(keep_times: bool = False) -> list[dict[str, Any]]:
         parked            questions of this job still waiting
         answered, auto    questions answered by you / by a saved answer
         notes             e.g. the album length check when tracks are missing
-    Notes and failure texts older than _DL_NOTE_LIFETIME (48 hours) are left
-    out here. keep_times=True keeps each note's and failure's time (the saving
+    A job record not saved for _DL_NOTE_LIFETIME (48 hours) is left out here,
+    and so are the notes and failure texts older than that. keep_times=True keeps each note's and failure's time (the saving
     code needs it); otherwise notes are plain texts and failures have no time.
     Called by: _save_report(), _cmd_download_status(), DownloaderSession.__init__(),
     services.download_status().
@@ -140,6 +140,8 @@ def _load_reports(keep_times: bool = False) -> list[dict[str, Any]]:
         if not isinstance(r, dict):
             continue
         report_when = whole(r.get("when"))
+        if report_when < cutoff:
+            continue                    # the whole job record expires after 48 hours
         notes: list[dict[str, Any]] = []
         for item in listed(r.get("notes")):
             when, text = _timed_text(item, report_when)

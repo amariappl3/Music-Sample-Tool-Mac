@@ -47,6 +47,7 @@ from .cookies_command import (
 )
 from .help_text import _help_text, HELP_TOPICS
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
+from .job_notes import read_job_log
 from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
 from .notes import Note, NoteChanged, NotesStore, link_kind, make_key, note_key
@@ -438,6 +439,23 @@ def answer_download_question(question: DownloadQuestion, key: str,
         raise YTMusicWrapperError("That is not one of the answers offered.")
     outcome, message = _send_answer(question.raw, key, apply_all and question.can_save)
     return outcome == "ok", message
+
+
+def download_job_logs() -> list[tuple[int, str]]:
+    """The jobs whose warnings can be shown, oldest first: (job number, kind), from the reports kept 48 hours.
+
+    Only jobs with at least one warning are listed (a job with none has no log).
+    Called by: ytmusic_gui.job_logs (the Show logs window).
+    """
+    return [(r["job"], r["label"] or "download") for r in _load_reports() if r["notes"]]
+
+
+def download_job_log(job_id: int) -> str:
+    """The text of one job's log. Raises YTMusicWrapperError when it has none or it has expired.
+
+    Called by: ytmusic_gui.job_logs (the Show logs window).
+    """
+    return read_job_log(job_id)
 
 
 def stop_downloader() -> str:

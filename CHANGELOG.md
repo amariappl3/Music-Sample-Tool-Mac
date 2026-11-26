@@ -81,8 +81,12 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            ways: a short note in the job's report, shown by `download --status`
            and the Downloads page, and the full text in the job's own log.
     - NEW  `download --log JOB` prints a job's log (job numbers are in --status).
+    - NEW  Show logs (a button on the Downloads page) opens a pop-out window: the
+           newest job by default, or All jobs together; Live re-reads every 3 seconds
+           while it is open; Copy puts the shown text on the clipboard (no file).
     - CHG  Logs and report notes, and the failure texts in reports, are deleted
-           or hidden 48 hours after they were written; the job counts are kept.
+           or hidden 48 hours after they were written. A job's whole report goes
+           after 48 hours too (only your own saved notes are kept).
     - CHG  A report keeps at most 20 notes per job; the rest are counted and
            are in the log. A log stops growing at 256 KB (the report still gets notes).
     - SEC  Logs are 0600 regular files in the private state folder, never
