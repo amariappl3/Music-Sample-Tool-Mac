@@ -26,6 +26,7 @@ from .hardening import (
     _safe_metadata_value, _ToolMessage, _trace, _version_tuple,
     _ytdlp_isolated, extract_id,
 )
+from .job_notes import note
 from .ui import get_ui
 from .storage import _normalize_category, _true_category, LibraryIndex
 from .cookie_files import _cookie_copy, _ydl_cookie_opts
@@ -890,7 +891,7 @@ def _check_tags_with_acoustid(task: TrackTask, lib: "LibraryIndex", names: _Trac
         if ok:
             lib.record(task.video_id, final_path, artist=ca, album=cb, title=ct)
         else:
-            print(f"  [sidecar] Re-tag failed: {msg}", file=sys.stderr)
+            note(f"  [sidecar] Re-tag failed: {msg}")
     return None
 
 

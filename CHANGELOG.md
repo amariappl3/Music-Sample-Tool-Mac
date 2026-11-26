@@ -72,6 +72,26 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
        (26 libraries, hashes for macOS 14 arm64 and Intel-compatible wheels). Re-make it on a Mac with
        tools/lock_dependencies.py.
 
+## CHANGES AFTER 14.4.4 (not yet given a version number) — background warnings are kept, for 48 hours
+
+    Background jobs used to throw away their warnings (the daemon's output
+    went to /dev/null), so "Chromaprint not found" or an AcoustID error never
+    reached you. Now:
+    - NEW  Each warning a job prints (AcoustID, re-tag failures) is kept two
+           ways: a short note in the job's report, shown by `download --status`
+           and the Downloads page, and the full text in the job's own log.
+    - NEW  `download --log JOB` prints a job's log (job numbers are in --status).
+    - CHG  Logs and report notes, and the failure texts in reports, are deleted
+           or hidden 48 hours after they were written; the job counts are kept.
+    - CHG  A report keeps at most 20 notes per job; the rest are counted and
+           are in the log. A log stops growing at 256 KB (the report still gets notes).
+    - SEC  Logs are 0600 regular files in the private state folder, never
+           followed through a link. Terminal control codes are removed, and the
+           AcoustID key is replaced by [hidden] before anything is written.
+    - SEC  A log that cannot be written says why in the report, never silently.
+    - NOTE A cleanup that cannot delete a file is traced (YTMUSIC_TRACE=1) only.
+           It is tried again at the next cleanup.
+
 ## CHANGES IN 14.4.3 (over 14.4.2) — review fixes: no silent errors, safer cleanup and sign-out, the mpv CVE guard, leaner comments
 
     No new functions: existing ones were fixed, checked and hardened (review

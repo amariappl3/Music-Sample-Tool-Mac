@@ -23,6 +23,7 @@ from .hardening import (
     _clamp_text, _ensure_not_symlink, _resolve_tool,
     _safe_metadata_value, _trace, _validate_prompt_input,
 )
+from .job_notes import note
 from .secret_files import _acoustid_api_key, _acoustid_key_problem
 from .ui import _PROMPT_LOCK
 
@@ -56,8 +57,8 @@ def _harden_acoustid() -> bool:
             _trace("_harden_acoustid", f"switching to HTTPS failed: {exc!r}")
     still = getattr(acoustid, "API_BASE_URL", "")
     if isinstance(still, str) and still.startswith("http://"):
-        print("  [sidecar] The acoustid library could not be switched to HTTPS; "
-              "AcoustID checks are skipped.", file=sys.stderr)
+        note("  [sidecar] The acoustid library could not be switched to HTTPS; "
+             "AcoustID checks are skipped.")
         return False
     if "FPCALC" not in os.environ:
         with contextlib.suppress(YTMusicWrapperError):
@@ -111,18 +112,18 @@ def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[
     try:
         duration, fingerprint = acoustid.fingerprint_file(str(file_path))
     except acoustid.NoBackendError:
-        print("  [sidecar] Chromaprint not found. Install: "
-              + ("brew install chromaprint" if sys.platform == "darwin"
-                 else "sudo apt install libchromaprint-tools"), file=sys.stderr)
+        note("  [sidecar] Chromaprint not found. Install: "
+             + ("brew install chromaprint" if sys.platform == "darwin"
+                else "sudo apt install libchromaprint-tools"))
         return None
     except acoustid.FingerprintGenerationError:
-        print(f"  [sidecar] Could not fingerprint {file_path.name}", file=sys.stderr)
+        note(f"  [sidecar] Could not fingerprint {file_path.name}")
         return None
     try:
         response = acoustid.lookup(api_key, fingerprint, duration,
                                    meta="recordings releasegroups")
     except acoustid.WebServiceError as exc:
-        print(f"  [sidecar] AcoustID error: {exc}", file=sys.stderr)
+        note(f"  [sidecar] AcoustID error: {exc}", secrets=(api_key,))
         return None
     if not isinstance(response, dict) or response.get("status") != "ok":
         return None
@@ -134,8 +135,8 @@ def _sidecar_fingerprint_lookup(file_path: Path, api_key: str) -> Optional[dict[
     best = results[0] if isinstance(results, list) and results else None
     if not isinstance(best, dict):
         if results:
-            print("  [sidecar] AcoustID's answer could not be read; the tags stay as they are.",
-                  file=sys.stderr)
+            note("  [sidecar] AcoustID's answer could not be read; the tags stay as they are.",
+                 secrets=(api_key,))
         return None
     score = best.get("score", 0.0)
     if isinstance(score, bool) or not isinstance(score, (int, float)) or not score >= 0.5:

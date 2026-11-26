@@ -322,6 +322,8 @@ DOWNLOAD
                [--album-fill ask|playlist|loose|search|versions|none]
     {prog} download --status     the background downloader, its waiting
                                  questions and the latest reports
+    {prog} download --log JOB    the warnings a background job logged
+                                 (kept 48 hours; job numbers are in --status)
     {prog} download --stop       end the background downloader
     {prog} download --default-format FORMAT [--default-quality Q]
                [--default-sample-rate R] [--default-channels CH]
@@ -403,6 +405,8 @@ WHAT THE OPTIONS MEAN
     --status          (download) show the background downloader and answer
                       its waiting questions.
     --stop            (download) end the background downloader.
+    --log JOB         (download) show the warnings a background job logged;
+                      each log, and each report warning, is kept 48 hours.
     --parallel N      (download --wait) downloads at once in this terminal.
     -q, --quiet       (download --wait) hide the [i/N] progress lines.
     --name NAME       (cookies import) the profile name to save it under.

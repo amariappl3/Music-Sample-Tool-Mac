@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import (
-    __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _MAX_INDEX, _MAX_LIMIT,
+    __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _DL_NUMBER_MAX, _MAX_INDEX, _MAX_LIMIT,
     _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, ALL_CHANNELS, ALL_SAMPLE_RATES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
     YTMusicWrapperError,
 )
@@ -83,6 +83,14 @@ def _index_arg(value: str) -> int:
     Used by: argparse, for the options set up in _build_parser().
     """
     return _positive_int(value, _MAX_INDEX)
+
+
+def _job_arg(value: str) -> int:
+    """Check a job number for --log (1 to _DL_NUMBER_MAX).
+
+    Used by: argparse, for the options set up in _build_parser().
+    """
+    return _positive_int(value, _DL_NUMBER_MAX)
 
 
 def _start_arg(value: str) -> int:
@@ -541,6 +549,9 @@ def _build_parser() -> argparse.ArgumentParser:
     dl.add_argument("--status", action="store_true",
                     help="Show the background downloader, its waiting questions and the "
                          "latest reports; in a terminal, answer the questions")
+    dl.add_argument("--log", type=_job_arg, default=None, dest="job_log", metavar="JOB",
+                    help="Show the warnings a background job logged (kept 48 hours; job numbers "
+                         "are in --status)")
     dl.add_argument("--stop", action="store_true",
                     help="End the background downloader (a track in progress finishes first)")
     dl.add_argument("--video", action="store_true",

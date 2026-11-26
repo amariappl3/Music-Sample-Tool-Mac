@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 from .constants import (
     _ATTENTION_TEXT, _DL_MAX_REPORTS,
-    _DL_MAX_TRACKS, _DL_READ_TIMEOUT, _DL_REPORTS_NAME, _DL_REQUEST_MAX, _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
+    _DL_MAX_TRACKS, _DL_NOTE_LIFETIME, _DL_READ_TIMEOUT, _DL_REPORTS_NAME, _DL_REQUEST_MAX, _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
     _DL_START_LOCK_NAME, _DL_START_WAIT, _entry_script,
     _TRUSTED_NOTIFY, YTMusicWrapperError,
 )
@@ -80,7 +80,32 @@ def _desktop_notice() -> None:
         _trace("_desktop_notice", "notify-send failed: no notification")
 
 
-def _load_reports() -> list[dict[str, Any]]:
+def _timed_text(value: Any, default_when: int) -> tuple[Optional[int], Optional[str]]:
+    """Read one saved note or failure: (when, text). Older saves kept plain text, with the report's time.
+
+    Returns (None, None) for anything else, so it is skipped.
+    Called by: _load_reports().
+    """
+    if isinstance(value, str):
+        return default_when, value
+    if isinstance(value, dict):
+        when, text = value.get("when"), value.get("text")
+        if type(when) is int and when >= 0 and isinstance(text, str):
+            return when, text
+    return None, None
+
+
+def _drop_expired(report: dict[str, Any], cutoff: int) -> dict[str, Any]:
+    """Remove the notes and failure texts of one report that are older than `cutoff` (in place).
+
+    Called by: _save_report().
+    """
+    report["notes"] = [n for n in report["notes"] if n["when"] >= cutoff]
+    report["failed"] = [f for f in report["failed"] if f["when"] >= cutoff]
+    return report
+
+
+def _load_reports(keep_times: bool = False) -> list[dict[str, Any]]:
     """Read the saved job reports, oldest first (one report per job).
 
     An empty list when there are none or the file is damaged. Each report is
@@ -93,7 +118,11 @@ def _load_reports() -> list[dict[str, Any]]:
         parked            questions of this job still waiting
         answered, auto    questions answered by you / by a saved answer
         notes             e.g. the album length check when tracks are missing
-    Called by: _save_report(), _cmd_download_status(), DownloaderSession.__init__().
+    Notes and failure texts older than _DL_NOTE_LIFETIME (48 hours) are left
+    out here. keep_times=True keeps each note's and failure's time (the saving
+    code needs it); otherwise notes are plain texts and failures have no time.
+    Called by: _save_report(), _cmd_download_status(), DownloaderSession.__init__(),
+    services.download_status().
     """
     try:
         path = _dl_file(_DL_REPORTS_NAME)
@@ -105,21 +134,37 @@ def _load_reports() -> list[dict[str, Any]]:
     whole = lambda value: value if type(value) is int and value >= 0 else 0
     signed = lambda value: value if type(value) is int else 0
     listed = lambda value: value if isinstance(value, list) else []
+    cutoff = int(time.time()) - int(_DL_NOTE_LIFETIME)
     reports: list[dict[str, Any]] = []
     for r in raw[-_DL_MAX_REPORTS:]:
         if not isinstance(r, dict):
             continue
-        failed = [f for f in listed(r.get("failed")) if isinstance(f, dict)]
+        report_when = whole(r.get("when"))
+        notes: list[dict[str, Any]] = []
+        for item in listed(r.get("notes")):
+            when, text = _timed_text(item, report_when)
+            if when is not None and text is not None and when >= cutoff:
+                notes.append({"when": when, "text": _clamp_text(text, 300)})
+        failed: list[dict[str, Any]] = []
+        for item in listed(r.get("failed")):
+            if not isinstance(item, dict):
+                continue
+            when = whole(item.get("when")) if "when" in item else report_when
+            if when < cutoff:
+                continue
+            failed.append({"title": _clamp_text(str(item.get("title") or ""), 120),
+                           "error": _clamp_text(str(item.get("error") or ""), 300),
+                           "when": when})
+        notes = notes[-10:]
+        failed = failed[-_DL_MAX_TRACKS:]
         reports.append({
             "job": whole(r.get("job")), "label": _clamp_text(str(r.get("label") or ""), 30),
             "tracks": whole(r.get("tracks")), "ok": whole(r.get("ok")),
-            "parked": signed(r.get("parked")), "when": whole(r.get("when")),
+            "parked": signed(r.get("parked")), "when": report_when,
             "answered": whole(r.get("answered")), "auto": whole(r.get("auto")),
-            "notes": [_clamp_text(str(n), 300) for n in listed(r.get("notes"))
-                      if isinstance(n, str)][:10],
-            "failed": [{"title": _clamp_text(str(f.get("title") or ""), 120),
-                        "error": _clamp_text(str(f.get("error") or ""), 300)}
-                       for f in failed][:_DL_MAX_TRACKS],
+            "notes": notes if keep_times else [n["text"] for n in notes],
+            "failed": failed if keep_times else [{"title": f["title"], "error": f["error"]}
+                                                 for f in failed],
         })
     return reports
 
@@ -130,13 +175,14 @@ def _save_report(entry: dict[str, Any]) -> None:
     There is ONE report per job: an answered question adds its result to
     the report of the job it came from (numbers are added up, failures and
     notes appended), and that report moves to the end as the newest. It may
-    arrive before the job's own report; the sums come out the same.
+    arrive before the job's own report; the sums come out the same. Expired
+    notes and failures are dropped on every save (_load_reports).
     Called by: DownloaderSession._report().
     """
     with contextlib.suppress(YTMusicWrapperError, OSError):
         path = _dl_file(_DL_REPORTS_NAME)
         with _file_lock(path.with_name(path.name + ".lock")):
-            reports = _load_reports()
+            reports = _load_reports(keep_times=True)
             old = next((r for r in reports if r["job"] == entry["job"]), None)
             if old is not None:
                 reports.remove(old)
@@ -145,7 +191,8 @@ def _save_report(entry: dict[str, Any]) -> None:
                 entry["label"] = entry["label"] or old["label"]
                 entry["notes"] = old["notes"] + entry["notes"]
                 entry["failed"] = old["failed"] + entry["failed"]
-            reports = (reports + [entry])[-_DL_MAX_REPORTS:]
+            cutoff = int(time.time()) - int(_DL_NOTE_LIFETIME)
+            reports = [_drop_expired(r, cutoff) for r in (reports + [entry])[-_DL_MAX_REPORTS:]]
             _atomic_write_private(path, json.dumps(reports).encode("utf-8"))
 
 

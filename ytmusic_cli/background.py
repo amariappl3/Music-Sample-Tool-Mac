@@ -28,6 +28,7 @@ from .hardening import (
 )
 from .storage import _true_category, LibraryIndex
 from .downloader_state import _dl_file, _notice_set
+from .job_notes import job_scope, prune_old_logs
 from .keyring_logins import _is_unlocked_copy
 from .download import _download_track_safely, Question, TrackTask
 from .tagging import _retag_existing
@@ -437,7 +438,10 @@ class DownloaderSession:
         batch, task = entry
         title = _clamp_text(task.title, 120)
         _trace("_run_entry", f"download thread {number}: track {task.number} of {task.total} of job {batch.id} started")
-        ok, msg, question = self._run_track(task, batch.mode)
+        with job_scope(batch.id, title) as collected:
+            ok, msg, question = self._run_track(task, batch.mode)
+        if collected.texts or collected.dropped:
+            self._report(batch.id, notes=collected.take())
         parked = question is not None and self._park(batch.id, task, question)
         with self.cond:
             batch.done += 1
@@ -481,6 +485,7 @@ class DownloaderSession:
             notes.append("stopped before every track was downloaded")
         self._report(batch.id, label=batch.kind, tracks=batch.total, ok=batch.ok,
                      failed=batch.failed, parked=batch.parked, notes=notes)
+        prune_old_logs()
         self._release_unlocked()
         _trace("_report_batch", f"job {batch.id} finished: {batch.ok} ok, "
                f"{len(batch.failed)} failed, {batch.parked} waiting for an answer")
@@ -496,11 +501,13 @@ class DownloaderSession:
         DownloaderSession._resolve_question(),
         DownloaderSession._drop_old_questions_locked().
         """
+        now = int(time.time())
         _save_report({
             "job": job_id, "label": label, "tracks": tracks, "ok": ok,
-            "parked": parked, "notes": notes or [], "answered": answered, "auto": auto,
-            "failed": [{"title": title, "error": error} for title, error in failed or []],
-            "when": int(time.time()),
+            "parked": parked, "answered": answered, "auto": auto,
+            "notes": [{"when": now, "text": text} for text in notes or []],
+            "failed": [{"title": title, "error": error, "when": now} for title, error in failed or []],
+            "when": now,
         })
 
     # ---- thread 3: the question queue ----------------------------------------
@@ -728,13 +735,15 @@ class DownloaderSession:
         if choice == "login" and login:
             task = replace(task, cookie_source=login)
         follow_up: Optional[Question] = None
-        try:
-            if question.kind == "tags":
-                ok, msg = self._apply_tag_answer(task, question.detail, choice)
-            else:
-                ok, msg, follow_up = self._run_track(task, "park", choice)
-        except Exception as exc:
-            ok, msg = False, f"unexpected error: {_clamp_text(str(exc), 200)}"
+        with job_scope(item.job_id, title) as collected:
+            try:
+                if question.kind == "tags":
+                    ok, msg = self._apply_tag_answer(task, question.detail, choice)
+                else:
+                    ok, msg, follow_up = self._run_track(task, "park", choice)
+            except Exception as exc:
+                ok, msg = False, f"unexpected error: {_clamp_text(str(exc), 200)}"
+        notes = collected.take()
         if item.by_rule and (follow_up is not None or not ok):
             # A SAVED answer did not work for this track. It goes back to the
             # END of thread 3's queue, marked manual, so no saved answer is
@@ -745,12 +754,12 @@ class DownloaderSession:
                           retry_login=login if retry is not None else None):
                 _trace("_resolve_question", f"question {item.id}: the saved answer did not work; "
                        "back to the end of the queue for your own answer")
-                self._report(item.job_id, auto=1)
+                self._report(item.job_id, auto=1, notes=notes)
                 return
         parked_again = follow_up is not None and self._park(item.job_id, item.task, follow_up)
         failed = [] if ok or parked_again else [(title, _clamp_text(msg, 300))]
         self._report(item.job_id, ok=1 if ok and not parked_again else 0, failed=failed,
-                     parked=0 if parked_again else -1,
+                     parked=0 if parked_again else -1, notes=notes,
                      answered=0 if item.by_rule else 1, auto=1 if item.by_rule else 0)
 
     def _apply_tag_answer(self, task: TrackTask, detail: dict[str, Any],
@@ -1003,6 +1012,7 @@ def _downloader_main() -> int:
     session = DownloaderSession()
     session.start_threads()
     _trace("_downloader_main", "the background downloader is running")
+    prune_old_logs()
     try:
         session.serve(listener, stop_requested)
     finally:

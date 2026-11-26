@@ -20,6 +20,7 @@ from .hardening import (
 )
 from .tagging import _acoustid_ready
 from .downloader_state import _notice_active, _notice_set
+from .job_notes import read_job_log
 from .keyring_logins import _hand_over_unlocked
 from .cookie_files import (
     _describe_cookie_text, saved_channels, saved_download_format, saved_download_quality, saved_sample_rate,
@@ -144,6 +145,8 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
 
     Called by: _run_module_command().
     """
+    if getattr(args, "job_log", None) is not None:
+        return _cmd_download_log(args.job_log, use_json)
     if getattr(args, "status", False):
         return _cmd_download_status(use_json)
     if getattr(args, "stop", False):
@@ -530,7 +533,9 @@ def _recent_job_lines(reports: list[dict[str, Any]], limit: int = 3) -> list[str
     lines = ["Recent jobs:"]
     hidden = len(reports) > limit
     for r in reports[-limit:]:
-        parts = [f"{r['ok']} of {r['tracks']} ok" if r["tracks"] else f"{r['ok']} ok"]
+        parts = []
+        if r["tracks"] or r["ok"]:
+            parts.append(f"{r['ok']} of {r['tracks']} ok" if r["tracks"] else f"{r['ok']} ok")
         if r["failed"]:
             parts.append(f"{len(r['failed'])} failed")
         if r["parked"] > 0:
@@ -538,9 +543,13 @@ def _recent_job_lines(reports: list[dict[str, Any]], limit: int = 3) -> list[str
         if r["answered"] or r["auto"]:
             parts.append(f"{r['answered'] + r['auto']} question(s) answered"
                          + (f" ({r['auto']} by a saved answer)" if r["auto"] else ""))
+        if not parts:
+            parts = ["notes so far"]
         lines.append(f"  Job {r['job']} ({r['label'] or 'download'}): " + ", ".join(parts))
         for note in r["notes"][:2]:
             lines.append(f"    {note}")
+        if len(r["notes"]) > 2:
+            lines.append(f"    {len(r['notes']) - 2} more warning(s): {PROG} download --log {r['job']}")
         groups: dict[str, list[str]] = {}
         for f in r["failed"]:
             groups.setdefault(_short_error(f["error"]), []).append(f["title"])
@@ -549,6 +558,8 @@ def _recent_job_lines(reports: list[dict[str, Any]], limit: int = 3) -> list[str
             more = f" and {len(titles) - 2} more" if len(titles) > 2 else ""
             lines.append(f"    {len(titles)} failed: {reason} ({examples}{more})")
         hidden = hidden or len(groups) > 3
+    if any(r["notes"] for r in reports[-limit:]):
+        lines.append(f"  Full warnings: {PROG} download --log JOB (kept 48 hours)")
     if hidden:
         lines.append(f"  (older jobs and the full error texts: {PROG} --json download --status)")
     return lines
@@ -635,6 +646,20 @@ def _cmd_download_status(use_json: bool) -> int:
             print("\nQuestions waiting (run this in a terminal to answer them):")
             for q in waiting:
                 print(f"  [{q.get('id')}] {_describe_question(q)}")
+    return 0
+
+
+def _cmd_download_log(job_id: int, use_json: bool) -> int:
+    """`download --log JOB`: print the warnings a background job logged (kept 48 hours).
+
+    Raises YTMusicWrapperError when the job has no log or it has expired.
+    Called by: _cmd_download().
+    """
+    text = read_job_log(job_id)
+    if use_json:
+        _print_json({"job": job_id, "log": text})
+        return 0
+    print(text if text else f"Job {job_id}'s log is empty.", end="" if text else "\n")
     return 0
 
 
