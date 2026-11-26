@@ -82,7 +82,8 @@ def _acoustid_ready() -> tuple[bool, str]:
     missing = []
     if importlib.util.find_spec("acoustid") is None:
         missing.append("the pyacoustid library is not installed (`./ytmusic launcher repair` "
-                       "installs it; in a venv: pip install --require-hashes -r requirements.lock)")
+                       "installs it; in a venv: pip install --require-hashes -r "
+                       + ("requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock") + ")")
     try:
         _resolve_tool("fpcalc", _TRUSTED_FPCALC)
     except YTMusicWrapperError:

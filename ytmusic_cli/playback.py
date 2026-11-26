@@ -45,6 +45,12 @@ from .login_errors import _residual_note
 # 10. MPV CONTROL
 # ============================================================================
 
+# How recent a yt-dlp refusal must be to be named in a playback failure (seconds).
+_REFUSAL_NOTE_SECONDS = 120.0
+# Starts the text stderr_tail() gives for a refusal; the failure hint checks for it.
+_REFUSAL_PREFIX = "yt-dlp answer refused by the safety check: "
+
+
 class MpvSession:
     """A connection to one running mpv, used to send it commands.
 
@@ -181,10 +187,48 @@ class MpvSession:
                  if any(k in ln.lower() for k in ("error:", "[e]", "[w]", "failed", "403", "unavailable"))]
         return _clamp_text(" | ".join(lines[-6:]), limit) if lines else ""
 
+    def refusal_note(self) -> str:
+        """The reason the yt-dlp launcher refused an answer in this session, or "" if none.
+
+        The launcher writes ytdl-refusal.json into the session folder (note_refusal in
+        _YTDLP_LAUNCHER_FOR_MPV). Each session gets a new folder; within a session only a refusal
+        from the last _REFUSAL_NOTE_SECONDS is shown.
+
+        Called by: MpvSession.stderr_tail().
+        """
+        if self._sock_path is None:
+            return ""
+        path = Path(self._sock_path).parent / "ytdl-refusal.json"
+        try:
+            with path.open(encoding="utf-8") as fh:
+                entry = json.load(fh)
+        except (OSError, ValueError):
+            return ""
+        if not isinstance(entry, dict):
+            return ""
+        reason, when = entry.get("reason"), entry.get("time")
+        if not isinstance(reason, str) or not reason or not isinstance(when, (int, float)):
+            return ""
+        # A kept-alive mpv plays many tracks; a refusal from long ago is not this failure.
+        if time.time() - when > _REFUSAL_NOTE_SECONDS:
+            return ""
+        return _REFUSAL_PREFIX + reason
+
     def stderr_tail(self, limit: int = 700) -> str:
-        """The most useful recent mpv error text (log first, then stderr).
+        """The most useful recent mpv error text, with a yt-dlp refusal first if there was one.
 
         Called by: _verify_after_start(), play_kept_alive(), play_with_mpv().
+        """
+        refusal = self.refusal_note()
+        text = self._mpv_error_text(limit)
+        if refusal:
+            return refusal + (" | " + text if text else "")
+        return text
+
+    def _mpv_error_text(self, limit: int) -> str:
+        """The most useful recent mpv error text (log first, then stderr).
+
+        Called by: MpvSession.stderr_tail().
         """
         logged = self.log_tail(limit)
         if logged:
@@ -1072,6 +1116,18 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
     if stderr_tail:
         print(f"  mpv stderr: {stderr_tail}", file=sys.stderr)
         print("", file=sys.stderr)
+    if stderr_tail.startswith(_REFUSAL_PREFIX):
+        # A safety refusal, not a timing or network failure: the timing and client advice below
+        # would send the user the wrong way.
+        print(
+            "  yt-dlp refused this track's stream link as unsafe, so mpv was given nothing\n"
+            "  to play. This is a safety refusal, not a timing or network problem: waiting\n"
+            "  longer or changing the client will not help. Try another track. If this one\n"
+            "  keeps failing, update yt-dlp (pip install -U yt-dlp, in your venv) and report\n"
+            "  the track.\n",
+            file=sys.stderr,
+        )
+        return
     print(
         f"  mpv accepted the queue but is not playing audio — the first\n"
         f"  track probably failed to resolve (CDN 403, region lock, or\n"

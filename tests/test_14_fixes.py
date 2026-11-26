@@ -660,16 +660,73 @@ os.environ.pop("YT_ACOUSTID_KEY_FILE", None)
 secret_files._ACOUSTID_KEY_CACHE = None
 
 # pyacoustid is a locked library, and everything it loads is checked before it loads.
-lock_text = (PROJECT / "requirements.lock").read_text(encoding="utf-8")
+# The Mac package always ships requirements-macos.lock; the Linux lock is requirements.lock.
+LOCK_NAME = "requirements-macos.lock" if (PROJECT / "requirements-macos.lock").is_file() else "requirements.lock"
+lock_text = (PROJECT / LOCK_NAME).read_text(encoding="utf-8")
 in_text = (PROJECT / "requirements.in").read_text(encoding="utf-8")
 needed = ("pyacoustid==", "audioread==", "standard-aifc==", "standard-sunau==", "standard-chunk==", "audioop-lts==")
-check("pyacoustid and the five libraries it runs are pinned with a hash in requirements.lock",
+check(f"pyacoustid and the five libraries it runs are pinned with a hash in {LOCK_NAME}",
       "\npyacoustid\n" in in_text and all(("\n" + n) in lock_text for n in needed),
       [n for n in needed if ("\n" + n) not in lock_text])
 group = set(constants._LIBRARY_GROUPS["acoustid"])
 check("before acoustid loads, its own files and every library it runs are checked (before: two of eleven)",
       {"acoustid", "audioread", "aifc", "sunau", "chunk", "audioop", "requests", "urllib3", "certifi", "idna",
        "charset_normalizer"} <= group, sorted(group))
+
+# Round 6: a refused yt-dlp answer leaves its reason where the player can show it.
+def refusal_run(answer: str):
+    """Run a launcher whose yt-dlp answer is `answer`; return (process, the launcher's session folder)."""
+    script_path, _ = fake_launcher("refusal-" + secrets.token_hex(4), answer)
+    url = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "r"
+    proc = subprocess.run([sys.executable, str(script_path), *OPTS, "--", url], capture_output=True, timeout=60)
+    return proc, script_path.parent
+
+
+bad_proc, bad_folder = refusal_run(json.dumps({"id": "x", "url": "https://a" + chr(10) + "file:///etc/passwd"}))
+note_file = bad_folder / "ytdl-refusal.json"
+note = json.loads(note_file.read_text(encoding="utf-8")) if note_file.exists() else {}
+check("refusal: the launcher records the reason in the session folder (before: only stderr)",
+      bad_proc.returncode == 1 and "control character" in str(note.get("reason", "")), (bad_proc.returncode, note))
+check("refusal: the reason file is private (mode 0600)",
+      note_file.exists() and stat.S_IMODE(note_file.stat().st_mode) == 0o600,
+      oct(stat.S_IMODE(note_file.stat().st_mode)) if note_file.exists() else "missing")
+good_proc, good_folder = refusal_run(CLEAN)
+check("refusal: a clean answer writes no reason file",
+      good_proc.returncode == 0 and not (good_folder / "ytdl-refusal.json").exists())
+
+from ytmusic_cli.playback import MpvSession  # noqa: E402  (imported here so the check above stands alone)
+player_dir = Path(tempfile.mkdtemp(prefix="refusal-player-", dir=ROOT))
+(player_dir / "ytdl-refusal.json").write_text(json.dumps({"time": time.time(), "reason": "a test reason"}))
+shown = MpvSession(None, player_dir / "mpv.sock", None).stderr_tail()
+check("player: stderr_tail shows the refusal reason first (before: only mpv's own log)",
+      shown.startswith("yt-dlp answer refused by the safety check: a test reason"), shown[:120])
+old_dir = Path(tempfile.mkdtemp(prefix="refusal-old-", dir=ROOT))
+(old_dir / "ytdl-refusal.json").write_text(json.dumps({"time": time.time() - 600, "reason": "an old reason"}))
+check("player: a refusal from ten minutes ago is not shown (a kept-alive mpv plays many tracks)",
+      MpvSession(None, old_dir / "mpv.sock", None).refusal_note() == "")
+quiet_dir = Path(tempfile.mkdtemp(prefix="refusal-none-", dir=ROOT))
+check("player: a session with no reason file shows no refusal text",
+      MpvSession(None, quiet_dir / "mpv.sock", None).refusal_note() == "")
+
+# Round 6 follow-up: a refused answer is not described as a timing problem.
+from ytmusic_cli.playback import _playback_failed_hint  # noqa: E402
+
+
+def hint_text(tail: str) -> str:
+    """What the playback failure hint prints for the given mpv tail."""
+    buf = io.StringIO()
+    with redirect_stderr(buf):
+        _playback_failed_hint("ytmusic", tail, "idle", "")
+    return buf.getvalue()
+
+
+refused_hint = hint_text(MpvSession(None, player_dir / "mpv.sock", None).stderr_tail())
+check("hint: a refused answer is named and not described as a timing problem (before: 'Link used too soon')",
+      "yt-dlp refused this track" in refused_hint and "Link used too soon" not in refused_hint
+      and "probably failed to resolve" not in refused_hint, refused_hint[:200])
+plain_hint = hint_text("mpv said nothing useful")
+check("hint: other failures keep the timing and client advice",
+      "Link used too soon" in plain_hint and "yt-dlp refused" not in plain_hint)
 
 print()
 print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))

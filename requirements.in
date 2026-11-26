@@ -3,7 +3,8 @@
 # the exact version and file hash of each one.
 #
 #   In a new .venv, first update pip:  python -m pip install --upgrade pip
-#   Install exactly what was locked:   pip install --require-hashes -r requirements.lock
+#   Install exactly what was locked:   pip install --require-hashes -r requirements-macos.lock
+#                                      (Linux: requirements.lock)
 #   After upgrading something:         python tools/lock_dependencies.py
 ytmusicapi
 yt-dlp[default]

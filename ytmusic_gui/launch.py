@@ -11,6 +11,9 @@ from typing import Optional
 from ytmusic_cli.constants import YTMusicWrapperError, _check_libraries_for
 from ytmusic_cli.hardening import _private_state_dir
 
+# The lock file for this system: a Mac has requirements-macos.lock (see tools/lock_dependencies.py).
+LOCK_NAME = "requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock"
+
 _LOCK_NAME = "window.lock"
 _lock_fd: Optional[int] = None          # kept open while the window runs; closing it frees the lock
 
@@ -87,7 +90,7 @@ def run(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
         import PySide6  # noqa: F401 - only to find out whether it is installed
     except ImportError:
         print("Error: the window needs PySide6, which is not installed in this Python.\n"
-              "Install it in your .venv:  pip install --require-hashes -r requirements.lock\n"
+              "Install it in your .venv:  pip install --require-hashes -r " + LOCK_NAME + "\n"
               "(after locking it with: python tools/lock_dependencies.py)", file=sys.stderr)
         return 1
     if not _take_window_lock():

@@ -684,6 +684,14 @@ def answer_problem(text):
     return field_problem(answer, 0)
 
 
+def note_refusal(problem):
+    # Leave the reason in this session's folder, where the player reads it (MpvSession.refusal_note).
+    try:
+        save(os.path.join(HERE, 'ytdl-refusal.json'), {'time': time.time(), 'reason': problem})
+    except (OSError, TypeError, ValueError) as exc:
+        trace('could not record the refusal (%s)' % type(exc).__name__)
+
+
 argv = sys.argv[1:]
 if len(argv) == 2 and argv[0] == '--ytm-prefetch':
     try:
@@ -740,6 +748,7 @@ else:
 problem = answer_problem(text)
 if problem is not None:
     print('ytdl-launcher: refused a yt-dlp answer that ' + problem, file=sys.stderr, flush=True)
+    note_refusal(problem)
     sys.exit(1)
 delay = min(ready - time.time(), MAX_WAIT)
 if delay > 0:
