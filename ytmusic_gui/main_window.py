@@ -70,6 +70,18 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"YouTube Music {services.__version__}")
         self.resize(1100, 700)
 
+        self._create_panels()
+        self._build_layout()
+        self._build_status_bar()
+        self._make_menus()
+        self._make_shortcuts()
+        self.set_log_visible(self._settings.show_log, save=False)
+        self._use_theme(save=False)
+
+        self._connect_signals(ui)
+
+    def _create_panels(self) -> None:
+        """Create the runners, the sidebar, the panels and the notes box, in the order the panels need them."""
         self.work = JobRunner("work", self)
         self.player = JobRunner("player", self)
         self.poll = JobRunner("poll", self)
@@ -98,6 +110,8 @@ class MainWindow(QMainWindow):
         self.notes.note_saved.connect(self._note_saved)
         self.sidebar.add_notes(self.notes)
 
+    def _build_layout(self) -> None:
+        """Place the panels in the pages, the log splitter and the sidebar, and set the window's central widget."""
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self.search)
         split.addWidget(self.queue)
@@ -124,6 +138,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.player_bar)
         self.setCentralWidget(body)
 
+    def _build_status_bar(self) -> None:
+        """Create the busy label and the log button on the status bar."""
         self.busy_label = plain_label("")
         self.log_button = QToolButton()
         self.log_button.setObjectName("logButton")
@@ -133,11 +149,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.busy_label)
         self.statusBar().addPermanentWidget(self.log_button)
 
-        self._make_menus()
-        self._make_shortcuts()
-        self.set_log_visible(self._settings.show_log, save=False)
-        self._use_theme(save=False)
-
+    def _connect_signals(self, ui: QtUI) -> None:
+        """Hand the window to the bridge and connect every panel to what it reacts to."""
         ui.parent_window = self
         ui.message.connect(self.report)
         for runner in self._runners:

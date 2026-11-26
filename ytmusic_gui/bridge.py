@@ -20,6 +20,11 @@ from .common import plain_label
 _MAX_ANSWER = 1000
 
 
+# How often a background thread checks whether the window has answered, and when it gives up.
+_QUESTION_SLICE_SECONDS = 30.0
+_QUESTION_GIVE_UP_SECONDS = 600.0
+
+
 class _Question:
     """One question on its way from a background thread to the window, and its answer."""
 
@@ -129,7 +134,17 @@ class QtUI(TerminalUI):
             self._waiting.add(question)
         try:
             self._dispatcher.question.emit(question)
-            question.done.wait()
+            waited = 0.0
+            while not question.done.wait(timeout=_QUESTION_SLICE_SECONDS):
+                waited += _QUESTION_SLICE_SECONDS
+                if waited >= _QUESTION_GIVE_UP_SECONDS:
+                    # The window has not answered for minutes: its event loop is stuck.
+                    # Say so loudly and treat the question as unanswered (the core then
+                    # does nothing), so the download thread is never held forever.
+                    self.say(f"Error: no answer to '{question.prompt}' after "
+                                 f"{int(_QUESTION_GIVE_UP_SECONDS)} seconds; the window is not "
+                                 "responding. Treating it as no answer.", error=True)
+                    break
         finally:
             with self._lock:
                 self._waiting.discard(question)

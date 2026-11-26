@@ -60,9 +60,10 @@ MODULE MAP (14.4.4)   (the window, ytmusic_gui, has its own map in its __init__.
 
     The change log is in CHANGELOG.md next to the entry file; its section
     numbers and filenames are historical.
-    Search the current modules with: rg -n "words" ytmusic_cli/
+    Search the current modules with:
+        rg -n "words" ytmusic_cli/
 
 Overview: Beginner Guide, chapter "ytmusic_cli/__init__.py".
 """
 
-__version__ = "14.4.4"
+__version__ = "14.4.4_Mac"

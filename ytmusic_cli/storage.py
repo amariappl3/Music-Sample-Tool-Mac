@@ -629,14 +629,14 @@ class LibraryIndex:
                     try:
                         if Path(entry["path"]).resolve(strict=True) == resolved:
                             return vid
-                    except (OSError, RuntimeError):
-                        pass
+                    except (OSError, RuntimeError) as exc:
+                        _trace("LibraryIndex.lookup", f"record {vid} skipped: {exc!r}")
             for vid, entry in self._data.items():
                 try:
                     if Path(entry["path"]).resolve(strict=True) == resolved:
                         return vid
-                except (OSError, RuntimeError):
-                    continue
+                except (OSError, RuntimeError) as exc:
+                    _trace("LibraryIndex.lookup", f"record {vid} skipped: {exc!r}")
         return None
 
     def album_entries(self, album: str) -> list[tuple[str, dict[str, Any]]]:
@@ -684,6 +684,33 @@ class LibraryIndex:
                 "title": _clamp_text(title),
                 "downloaded_at": int(time.time()),
             }
+            self._save_locked()
+
+    def entry_copy(self, video_id: str) -> Optional[dict[str, Any]]:
+        """A copy of this video ID's entry (None if there is none), so it can be put back later.
+
+        Called by: _download_track().
+        """
+        if not _RAW_ID_RE.match(video_id):
+            return None
+        with self._lock, _file_lock(self._flock_path):
+            self._reload_locked()
+            entry = self._data.get(video_id)
+            return dict(entry) if entry is not None else None
+
+    def restore_entry(self, video_id: str, entry: Optional[dict[str, Any]]) -> None:
+        """Put back an entry from entry_copy(): the old entry, or None for "no entry at all".
+
+        Called by: _undo_move().
+        """
+        if not _RAW_ID_RE.match(video_id):
+            return
+        with self._lock, _file_lock(self._flock_path):
+            self._reload_locked()
+            if entry is None:
+                self._data.pop(video_id, None)
+            else:
+                self._data[video_id] = dict(entry)
             self._save_locked()
 
 

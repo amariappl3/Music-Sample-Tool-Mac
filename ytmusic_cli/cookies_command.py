@@ -457,17 +457,17 @@ def _keep_self_test() -> int:
             salt = _saved_login_salt(sealed.stdout, home=test_home)
             if check("2. read its salt", salt is not None) and salt is not None:
                 check("3. nothing held yet: decrypt fails",
-                      _gpg_cached_decrypt(sealed.stdout, home=test_home) is None)
+                      _gpg_cached_decrypt(sealed.stdout, home=test_home)[0] is None)
                 check("4. hand the password to gpg-agent",
                       _agent_hold_password(salt, password, home=test_home))
                 check("5. decrypt without a password works",
-                      _gpg_cached_decrypt(sealed.stdout, home=test_home) == plain)
+                      _gpg_cached_decrypt(sealed.stdout, home=test_home)[0] == plain)
                 time.sleep(test_ttl + 1.5)
                 check(f"6. after the time limit ({test_ttl}s here) decrypt fails",
-                      _gpg_cached_decrypt(sealed.stdout, home=test_home) is None)
+                      _gpg_cached_decrypt(sealed.stdout, home=test_home)[0] is None)
                 _agent_hold_password(salt, password + "x", home=test_home)
                 check("7. a wrong password held does not decrypt",
-                      _gpg_cached_decrypt(sealed.stdout, home=test_home) is None)
+                      _gpg_cached_decrypt(sealed.stdout, home=test_home)[0] is None)
         try:
             real_conf = (_tool_gnupg_home() / "gpg-agent.conf").read_bytes()
         except (OSError, YTMusicWrapperError) as exc:

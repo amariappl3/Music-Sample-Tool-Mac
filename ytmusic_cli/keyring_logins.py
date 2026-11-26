@@ -575,12 +575,22 @@ def _saved_login_salt(sealed: bytes, home: Optional[Path] = None) -> Optional[st
     return salts.pop() if len(salts) == 1 else None
 
 
-def _gpg_cached_decrypt(sealed: bytes, home: Optional[Path] = None) -> Optional[bytes]:
-    """Decrypt `sealed` with a password gpg-agent still holds; None if it holds none.
+# What gpg prints when it is asked for a password and gets an empty answer: no password is held.
+_GPG_NO_PASSWORD_MARKER = "cancelled by user"
+
+
+def _gpg_cached_decrypt(sealed: bytes, home: Optional[Path] = None) -> tuple[Optional[bytes], str]:
+    """Decrypt `sealed` with a password gpg-agent still holds. Returns (plaintext, problem).
 
     No password is given: gpg's question for one gets an empty answer (an
     empty pipe), so without a held password this fails at once instead of
-    waiting. Called by: _unlock_keyring_login(), _keep_self_test().
+    waiting. The result is one of three:
+      (text, "")        the agent held the password; the text is decrypted
+      (None, "")        no password is held: the normal case, the password is asked
+      (None, reason)    gpg could not be asked, or it failed for another reason;
+                        the caller says the reason, so the password prompt that
+                        follows is never unexplained
+    Called by: _unlock_keyring_login(), _keep_self_test().
     """
     base = _gpg_base(_tool_gnupg_home(home))
     read_end, write_end = os.pipe()
@@ -591,11 +601,15 @@ def _gpg_cached_decrypt(sealed: bytes, home: Optional[Path] = None) -> Optional[
              "--max-output", str(_COOKIE_MAX_BYTES), "--decrypt", "--output", "-"],
             input=sealed, capture_output=True, pass_fds=(read_end,), timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        _trace("_gpg_cached_decrypt", f"gpg failed to run: {exc!r}")
-        return None
+        return None, f"gpg did not run: {_clamp_text(str(exc), 200)}"
     finally:
         os.close(read_end)
-    return done.stdout if done.returncode == 0 and done.stdout else None
+    if done.returncode == 0 and done.stdout:
+        return done.stdout, ""
+    stderr = _clamp_text(done.stderr.decode("utf-8", "replace").strip(), 200)
+    if done.returncode != 0 and _GPG_NO_PASSWORD_MARKER in stderr:
+        return None, ""
+    return None, f"gpg said: {stderr or 'nothing'}" if done.returncode != 0 else "gpg returned nothing"
 
 
 def _agent_command(home: Path, command: str) -> bool:
@@ -837,7 +851,10 @@ def _unlock_keyring_login(name: str) -> Path:
             get_ui().say(f"Note: gpg-agent cannot hold the password of '{name}' (unexpected format); "
                   "it is asked every time.", error=True)
         else:
-            held = _gpg_cached_decrypt(sealed)
+            held, problem = _gpg_cached_decrypt(sealed)
+            if problem:
+                get_ui().say(f"Note: gpg-agent could not be asked for the password of '{name}' "
+                             f"({problem}); the password is asked instead.", error=True)
             if held is not None:
                 _check_cookie_text(held, f"The saved login '{name}'")
                 _trace("_unlock_keyring_login", "gpg-agent still held the password (none asked)")

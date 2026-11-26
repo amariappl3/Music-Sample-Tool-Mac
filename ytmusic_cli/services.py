@@ -46,7 +46,7 @@ from .cookies_command import (
     _cookies_remove, _cookies_status_lines, _cookies_user_browsers, _keep_self_test, _login_options,
 )
 from .help_text import _help_text, HELP_TOPICS
-from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
+from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES, question_choices
 from .job_notes import read_job_log
 from .downloader_state import _notice_active, _notice_set
 from .download import _build_tasks
@@ -418,7 +418,7 @@ def download_status() -> DownloadStatus:
         if not isinstance(kind, str) or kind not in _QUESTION_CHOICES:
             continue
         choices = [(key, f"Retry with {_login_offered()[0]}" if key == "login" else label)
-                   for key, label in _QUESTION_CHOICES[kind]]
+                   for key, label in question_choices(kind, q.get("choices"))]
         questions.append(DownloadQuestion(q.get("id"), kind, _describe_question(q), choices,
                                           isinstance(q.get("same_as"), str), q))
     reports = _load_reports()
@@ -427,10 +427,12 @@ def download_status() -> DownloadStatus:
 
 
 def answer_download_question(question: DownloadQuestion, key: str,
-                             apply_all: bool = False) -> tuple[bool, str]:
+                             apply_all: bool = False,
+                             tags: Optional[dict[str, Any]] = None) -> tuple[bool, str]:
     """Send your answer to a waiting question. Returns (recorded, what to say).
 
-    `key` must be one of question.choices. "Retry with your saved login"
+    `key` must be one of question.choices. `tags` (only with "custom") are the
+    typed artist, album, title and track number. "Retry with your saved login"
     opens it here (its password is asked in a dialog) and sends only the
     opened copy. `apply_all` saves the answer for every question with the
     same problem (only where question.can_save).
@@ -438,7 +440,7 @@ def answer_download_question(question: DownloadQuestion, key: str,
     """
     if key not in {word for word, _label in question.choices}:
         raise YTMusicWrapperError("That is not one of the answers offered.")
-    outcome, message = _send_answer(question.raw, key, apply_all and question.can_save)
+    outcome, message = _send_answer(question.raw, key, apply_all and question.can_save, tags)
     return outcome == "ok", message
 
 

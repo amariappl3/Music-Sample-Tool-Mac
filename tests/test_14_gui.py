@@ -166,8 +166,10 @@ services.player_seek = lambda seconds: (CALLS.append(("seek", seconds)), seconds
 services.in_library = lambda client, results: {r.id for r in results if r.id == SONG.id}
 # The Downloads and Logins tabs (14.0.1).
 QUESTION = services.DownloadQuestion(7, "exists", f'"{HTML_TITLE}" is already in your library.',
-                                     [("replace", "Replace the track"), ("retag", "Re-tag only"),
-                                      ("skip", "Do nothing")], True, {"id": 7})
+                                     [("nothing", "Do nothing (keep the file exactly as downloaded)"),
+                                      ("youtube", "Re-tag with YouTube's metadata"),
+                                      ("custom", "Enter custom metadata"),
+                                      ("replace", "Replace the track (download it again)")], True, {"id": 7})
 STATE.update(dl_questions=[QUESTION], logins=["none (no login)"], keep=False, user_browsers=False,
              auth=None, saved=["yt"])
 services.download_status = lambda: services.DownloadStatus(
@@ -176,7 +178,7 @@ services.download_status = lambda: services.DownloadStatus(
 services.start_download = lambda client, target, kind="song", audio_format="m4a", **kw: (
     CALLS.append(("download", target, kind, audio_format)), OPTS.update(download=kw),
     ["Queued job 2: 1 track(s)."])[2]
-services.answer_download_question = lambda q, key, apply_all=False: (
+services.answer_download_question = lambda q, key, apply_all=False, tags=None: (
     CALLS.append(("answer", q.id, key, apply_all)), STATE["dl_questions"].clear(),
     (True, "Answered. Download thread 3 will carry it out."))[2]
 services.stop_downloader = lambda: (CALLS.append("stop downloader"), "Stopping.")[1]
@@ -521,7 +523,7 @@ win.downloads.questions.setCurrentRow(0)
 answer_next_dialog(answer_retag_for_all)
 win.downloads.answer_button.click()
 check("Answer sends the chosen answer, saved for the same problem when ticked",
-      wait_until(lambda: ("answer", 7, "retag", True) in CALLS), str(CALLS[-3:]))
+      wait_until(lambda: ("answer", 7, "youtube", True) in CALLS), str(CALLS[-3:]))
 check("after answering, the list and the sidebar's count update",
       wait_until(lambda: win.sidebar.text(1) == "Downloads" and win.downloads.questions.count() == 0))
 answer_next_dialog(click_no)
@@ -1146,7 +1148,7 @@ q.show_state(services.QueueState(many[:5], 0))
 check("a shorter queue still shows (scroll position clamped)", q.entries.count() == 5)
 d = win.downloads
 win.sidebar.select(1)
-questions = [services.DownloadQuestion(i, "exists", f"Question {i}", [("skip", "Do nothing")], False, {"id": i})
+questions = [services.DownloadQuestion(i, "exists", f"Question {i}", [("nothing", "Do nothing")], False, {"id": i})
              for i in range(60)]
 d.show_status(services.DownloadStatus(True, ["Background downloader: running"], [], list(questions)))
 app.processEvents()

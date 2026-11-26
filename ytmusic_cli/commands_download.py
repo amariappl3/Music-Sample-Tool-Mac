@@ -18,7 +18,7 @@ from .constants import (
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _validate_prompt_input, extract_id, song_url,
 )
-from .tagging import _acoustid_ready
+from .tagging import _acoustid_ready, _ask_custom_metadata
 from .downloader_state import _notice_active, _notice_set
 from .job_notes import read_job_log
 from .keyring_logins import _hand_over_unlocked
@@ -30,7 +30,7 @@ from .signin import _open_login, _saved_login
 from .download import _build_tasks, download_tracks, TrackTask
 from .login_errors import _COOKIE_FALLBACK_BROWSER
 from .ytmusic_api import YouTubeMusic
-from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES
+from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES, question_choices
 from .commands_player import _print_json, _print_partial_matches
 from .commands_queue import _album_report, _complete_album
 
@@ -414,7 +414,7 @@ def _ask_waiting_questions() -> None:
             if asked:
                 print("\nNo more questions waiting.")
             return
-        choices = _QUESTION_CHOICES[q["kind"]]
+        choices = question_choices(q["kind"], q.get("choices"))
         offered = _login_offered()[0] if q["kind"] == "login" else ""
         numbers = tuple(str(i) for i in range(1, len(choices) + 1))
         print("\n" + "=" * 60)
@@ -443,22 +443,43 @@ def _ask_waiting_questions() -> None:
                 print(f"Please enter {', '.join(numbers)}, or press Enter.")
                 continue
             invalid, asked = 0, asked + 1
+            key = choices[int(choice) - 1][0]
+            tags: Optional[dict[str, Any]] = None
+            if key == "custom":
+                try:
+                    tags = _ask_custom_metadata(_custom_default(q))
+                except EOFError:
+                    print("(no input; leaving the question for later)", file=sys.stderr)
+                    later.add(q.get("id"))
+                    return
             apply_all = False
-            if isinstance(q.get("same_as"), str):
+            if isinstance(q.get("same_as"), str) and key != "custom":
                 try:
                     more = input("Use this answer for every question with the same problem, "
                                  "now and later in this session? [y/N]: ")
                 except EOFError:
                     more = ""
                 apply_all = more.strip().lower() in ("y", "yes")
-            outcome, message = _send_answer(q, choices[int(choice) - 1][0], apply_all)
+            outcome, message = _send_answer(q, key, apply_all, tags)
             if outcome == "later":
                 later.add(q.get("id"))
             print(message, file=sys.stderr if outcome != "ok" else sys.stdout)
             break
 
 
-def _send_answer(q: dict[str, Any], key: str, apply_all: bool) -> tuple[str, str]:
+def _custom_default(q: dict[str, Any]) -> dict[str, Any]:
+    """The values a custom-metadata prompt starts from: the question's own tags, if it has any.
+
+    Called by: _cmd_download_status().
+    """
+    raw_detail = q.get("detail")
+    detail: dict[str, Any] = raw_detail if isinstance(raw_detail, dict) else {}
+    return {"artist": str(detail.get("artist") or ""), "album": str(detail.get("album") or ""),
+            "title": str(detail.get("title") or ""), "track_number": detail.get("track_number")}
+
+
+def _send_answer(q: dict[str, Any], key: str, apply_all: bool,
+                 tags: Optional[dict[str, Any]] = None) -> tuple[str, str]:
     """Send your answer `key` to the waiting question `q`. Returns (outcome, what to say).
 
         outcome   "ok" (recorded), "later" (your saved login could not be
@@ -471,6 +492,8 @@ def _send_answer(q: dict[str, Any], key: str, apply_all: bool) -> tuple[str, str
     """
     answer: dict[str, Any] = {"op": "answer", "id": q.get("id"), "choice": key,
                               "apply_all": apply_all}
+    if tags is not None:
+        answer["tags"] = tags
     if key == "login" and q.get("kind") == "login":
         saved = _login_offered()[1]
         if saved is not None:

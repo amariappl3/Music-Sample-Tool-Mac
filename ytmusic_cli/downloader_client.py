@@ -13,6 +13,7 @@ import sys
 import time
 from typing import Any, Optional
 
+from .answers import menu_keys, menu_label
 from .constants import (
     _ATTENTION_TEXT, _DL_MAX_REPORTS,
     _DL_MAX_TRACKS, _DL_NOTE_LIFETIME, _DL_READ_TIMEOUT, _DL_REPORTS_NAME, _DL_REQUEST_MAX, _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
@@ -29,16 +30,30 @@ from .cookie_files import _atomic_write_private
 from .downloader_state import _dl_file
 
 
+# Every answer word each question kind accepts, with its label. The numbered
+# menus come from answers.MENU (the same list the terminal menu prints).
 _QUESTION_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
-    "exists": (("replace", "Replace the track"), ("retag", "Re-tag only"),
-               ("skip", "Do nothing")),
+    "exists": tuple((key, menu_label(key)) for key in menu_keys(acoustid_on=True)),
     "login": (("login", "Retry with a login"),
               ("nologin", "Do not use one (the track stays undownloaded)")),
-    "tags": (("keep", "Keep YouTube's tags"), ("acoustid", "Use AcoustID's tags")),
+    "tags": tuple((key, menu_label(key)) for key in menu_keys(acoustid_on=True)),
     # Made only when a SAVED answer was tried and did not work (see
     # DownloaderSession._resolve_question). It always waits for you.
     "failed": (("retry", "Try the same answer again"), ("drop", "Give up on this track")),
 }
+
+
+def question_choices(kind: str, offered: Optional[list[str]] = None) -> list[tuple[str, str]]:
+    """The (word, label) answers for a question: only those the question offers, in menu order.
+
+    `offered` is the list the downloader sent with the question (the menu
+    without option 5 when AcoustID cannot run). None means every choice of the kind.
+    Called by: services.download_status(), commands_download._cmd_download_status().
+    """
+    choices = list(_QUESTION_CHOICES.get(kind, ()))
+    if offered is None:
+        return choices
+    return [(word, label) for word, label in choices if word in offered]
 
 
 # ---- the banner file, the desktop notice and the reports -------------------

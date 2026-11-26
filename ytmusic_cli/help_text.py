@@ -272,7 +272,7 @@ VERIFICATION
     With a key, the check also needs the pyacoustid library (installed with
     the tool) and the fpcalc program (Chromaprint). If a key is set but the check cannot
     run (no pyacoustid, no fpcalc, or the key is not a valid key), each
-    download says so in a Note before it starts, and keeps YouTube's tags.
+    download says so in a Note before it starts, and leaves the file as downloaded.
 """,
     "commands": """\
 COMMAND REFERENCE   (global options go BEFORE the command)
@@ -594,10 +594,13 @@ BACKGROUND DOWNLOADS
         album can download on both threads at once.
       - download thread 3 holds the tracks that need YOUR answer. The
         other threads park such a track there and go on with the next.
-    A track is parked when it is already in your library (replace,
-    re-tag or skip?), when YouTube wants a sign-in (retry with your
-    Firefox login?), or when AcoustID names different tags (keep
-    YouTube's or use AcoustID's?). Nothing is decided for you.
+    A track is parked when it is already in your library (the numbered
+    menu: 1 do nothing, 2 re-tag with YouTube's metadata, 3 enter custom
+    metadata, 4 replace the track, and 5 use AcoustID's metadata when
+    AcoustID can run), when YouTube wants a sign-in (retry with your
+    Firefox login?), or when AcoustID names different tags than YouTube
+    (the same numbered menu, so the numbers never change). Nothing is
+    decided for you; an unanswered menu does nothing.
     While a question waits, the next command you run prints a one-line
     banner, and one desktop notification is sent if a desktop is
     available. Run `{prog} download --status` to see the threads, the
@@ -676,10 +679,13 @@ TAGGING
     become literal "Unknown Artist" in the file.
 
 ALREADY DOWNLOADED
-    A track already in the library asks: replace / re-tag only / skip.
+    A track already in the library asks a numbered menu: 1 do nothing,
+    2 re-tag with YouTube's metadata, 3 enter custom metadata, 4 replace
+    the track, and 5 use AcoustID's metadata (5 appears only when AcoustID
+    can run). An unanswered menu does nothing: the file is kept as it is.
     In the background that question is parked on thread 3 (see above);
     with --wait it is asked right away. --yes never asks: existing
-    tracks are skipped and AcoustID mismatches keep YouTube's tags.
+    tracks are skipped and AcoustID mismatches leave each file as downloaded.
     --no-skip-existing re-downloads without asking and replaces the old
     file once the new one arrives. Piped (non-interactive) input answers
     "skip" with --wait. Five invalid answers in a row cancel a prompt
@@ -1225,7 +1231,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{prog}" in the text becomes the command name supplied by the launcher,
-    or "python 14.4.4.py" when a developer runs the source directly.
+    or "python 14.4.4_Mac.py" when a developer runs the source directly.
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

@@ -406,7 +406,7 @@ print("6. the background downloader")
 seen: list = []
 
 
-def fake_track(task, lib, staging, *, mode, answer=None):
+def fake_track(task, lib, staging, *, mode, answer=None, answer_tags=None):
     """What a download of `task` would do: record the login it got."""
     seen.append((answer, task.cookie_source))
     return task.url, True, "ok", None

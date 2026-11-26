@@ -1,0 +1,259 @@
+"""tests/test_14_interrupts.py: an interrupted download leaves the library as it was. No network.
+
+Each check names what it guards against. Covers:
+  1. a retag cut short (Ctrl-C, or a timeout) removes its temporary copy and leaves the song alone;
+  2. Ctrl-C at the metadata prompt after a fresh download removes the new file, its index
+     entry and the folders the move created;
+  3. Ctrl-C at that prompt after a Replace puts the old file back from its backup and
+     restores the old index entry;
+  4. option 4 ("Replace") at the prompt undoes the download, downloads again and keeps the result;
+  5. the startup sweep removes unfinished folders and retag copies only when they are old
+     enough, puts back an old backup whose file is missing, deletes one whose file is back,
+     and never follows or removes a link.
+
+SAFE ON YOUR OWN MACHINE: it runs in a throw-away HOME and library folders under a temporary
+folder; it never touches your real library.
+
+Run: python tests/test_14_interrupts.py   (as your normal account; prints PASS/FAIL; exit 1 on a failure)
+"""
+import importlib
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+if os.name != "posix":
+    print("SKIP: these checks use POSIX file behaviour (links, modes)")
+    sys.exit(0)
+if os.getuid() == 0:
+    print("SKIP: run this as your normal account, not root (root ignores file permissions)")
+    sys.exit(0)
+
+PROJECT = Path(__file__).resolve().parent.parent
+ROOT = Path(tempfile.mkdtemp(prefix="t14-int-"))
+(ROOT / "home").mkdir()
+RUN = ROOT / "run"
+RUN.mkdir(mode=0o700)
+for key in [k for k in os.environ if k.startswith(("YTMUSIC_", "MPV_", "XDG_"))]:
+    del os.environ[key]
+os.environ.update(HOME=str(ROOT / "home"), XDG_RUNTIME_DIR=str(RUN), YTMUSIC_NO_PREFETCH="1")
+sys.path.insert(0, str(PROJECT))
+fails: list[str] = []
+
+
+def check(name, cond, detail=""):
+    """Print PASS or FAIL for one named check."""
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not detail else f"  [{detail}]"), flush=True)
+    if not cond:
+        fails.append(name)
+
+
+tagging = importlib.import_module("ytmusic_cli.tagging")
+download = importlib.import_module("ytmusic_cli.download")
+storage = importlib.import_module("ytmusic_cli.storage")
+
+VID = "AAAAAAAAAAA"
+OLD_TIME = time.time() - 7 * 3600   # older than the 6-hour sweep limit
+
+
+@contextmanager
+def patched(module, **replacements):
+    """Replace module attributes for one block, then put them back, even after an error."""
+    saved = {name: getattr(module, name) for name in replacements}
+    for name, value in replacements.items():
+        setattr(module, name, value)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            setattr(module, name, value)
+
+
+def make_task(library_root: Path, *, skip_existing: bool = True) -> "download.TrackTask":
+    """One track, as the download command builds it (AcoustID check on).
+
+    skip_existing=False is --no-skip-existing: a track already in the library goes straight to
+    the replace step, without the "already downloaded" question first.
+    """
+    return download.TrackTask(
+        video_id=VID, url=f"https://music.youtube.com/watch?v={VID}", title="Around the World",
+        artist="Daft Punk", album="Homework", track_number=1, track_total=None,
+        library_root=str(library_root), verify_sidecar=True, skip_existing=skip_existing)
+
+
+def staged(staging: Path, data: bytes) -> Path:
+    """Write the file yt-dlp would leave in the staging folder."""
+    staging.mkdir(parents=True, exist_ok=True)
+    path = staging / f"Around the World [{VID}].m4a"
+    path.write_bytes(data)
+    return path
+
+
+OTHER = {"artist": "Daft Punk", "album": "Musique Vol. 1", "title": "Around The World (Edit)",
+         "track_number": None, "score": 0.88}   # AcoustID disagrees, so the prompt is shown
+
+# ---- 1. a retag cut short ---------------------------------------------------
+retag_dir = ROOT / "retag"
+retag_dir.mkdir()
+song = retag_dir / "Song.m4a"
+song.write_bytes(b"OLD")
+temp = retag_dir / "Song.retag.m4a"
+
+
+def ffmpeg_then(exc):
+    """A fake ffmpeg that writes the temporary copy and then fails with `exc`."""
+    def run(cmd, **kwargs):
+        Path(cmd[-1]).write_bytes(b"partial")
+        raise exc
+    return run
+
+
+with patched(tagging, _resolve_tool=lambda *a, **k: "/bin/true"):
+    real_run = subprocess.run
+    try:
+        subprocess.run = ffmpeg_then(KeyboardInterrupt())
+        interrupted = False
+        try:
+            tagging._retag_existing(song, "A", "B", "C", 1, None)
+        except KeyboardInterrupt:
+            interrupted = True
+        subprocess.run = ffmpeg_then(subprocess.TimeoutExpired(["ffmpeg"], 1))
+        ok, msg = tagging._retag_existing(song, "A", "B", "C", 1, None)
+    finally:
+        subprocess.run = real_run
+check("retag cut short by Ctrl-C: the temporary copy is removed", interrupted and not temp.exists())
+check("retag timed out: reported as a failure, temporary copy removed",
+      ok is False and "retag failed" in msg and not temp.exists(), f"{ok!r} {msg!r}")
+check("a retag that did not finish leaves the song as it was", song.read_bytes() == b"OLD")
+
+# ---- 2. Ctrl-C at the prompt after a fresh download -------------------------
+fresh_root = ROOT / "fresh"
+fresh_root.mkdir()
+fresh_lib = storage.LibraryIndex(fresh_root)
+fresh_staging = fresh_root / ".yt-staging-fresh"
+
+
+def interrupt_prompt(default, sidecar):
+    raise KeyboardInterrupt
+
+
+with patched(download, _download_to_staging=lambda task, staging, names, *, mode, answer:
+             (None, staged(staging, b"NEW")),
+             _sidecar_verify=lambda path: OTHER,
+             _prompt_conflict_resolution=interrupt_prompt):
+    try:
+        download._download_track(make_task(fresh_root), fresh_lib, fresh_staging, mode="ask", answer=None)
+        fresh_interrupted = False
+    except KeyboardInterrupt:
+        fresh_interrupted = True
+check("Ctrl-C at the prompt after a fresh download: interrupted", fresh_interrupted)
+check("... the new file is deleted and the folders it made are removed",
+      not (fresh_root / "Daft Punk").exists(), str(sorted(p.name for p in fresh_root.iterdir())))
+check("... the index has no entry for it", storage.LibraryIndex(fresh_root).lookup(VID) is None)
+
+# ---- 3. Ctrl-C at the prompt after a Replace --------------------------------
+replace_root = ROOT / "replace"
+album = replace_root / "Daft Punk" / "Homework"
+album.mkdir(parents=True)
+old_song = album / f"Around the World [{VID}].m4a"
+old_song.write_bytes(b"OLD")
+replace_lib = storage.LibraryIndex(replace_root)
+replace_lib.record(VID, old_song, artist="Daft Punk", album="Homework", title="Around the World")
+entry_before = storage.LibraryIndex(replace_root).entry_copy(VID)
+
+with patched(download, _download_to_staging=lambda task, staging, names, *, mode, answer:
+             (None, staged(staging, b"NEW")),
+             _sidecar_verify=lambda path: OTHER,
+             _prompt_conflict_resolution=interrupt_prompt):
+    try:
+        download._download_track(make_task(replace_root, skip_existing=False), replace_lib, replace_root / ".yt-staging-r",
+                                 mode="ask", answer=None)
+        replace_interrupted = False
+    except KeyboardInterrupt:
+        replace_interrupted = True
+check("Ctrl-C at the prompt after a Replace: interrupted", replace_interrupted)
+check("... the old file is back at its name, with its own content",
+      old_song.exists() and old_song.read_bytes() == b"OLD")
+check("... no new file or backup is left in the folder",
+      sorted(p.name for p in album.iterdir()) == [old_song.name],
+      str(sorted(p.name for p in album.iterdir())))
+check("... the index entry is the old one again",
+      storage.LibraryIndex(replace_root).entry_copy(VID) == entry_before)
+
+# ---- 4. option 4 ("Replace") at the prompt ----------------------------------
+again_root = ROOT / "again"
+again_album = again_root / "Daft Punk" / "Homework"
+again_album.mkdir(parents=True)
+again_old = again_album / f"Around the World [{VID}].m4a"
+again_old.write_bytes(b"OLD")
+again_lib = storage.LibraryIndex(again_root)
+again_lib.record(VID, again_old, artist="Daft Punk", album="Homework", title="Around the World")
+downloads = iter([b"NEW1", b"NEW2"])
+answers = iter([("replace", None), ("nothing", None)])
+
+
+def fake_download(task, staging, names, *, mode, answer):
+    return None, staged(staging, next(downloads))
+
+
+with patched(download, _download_to_staging=fake_download, _sidecar_verify=lambda path: OTHER,
+             _prompt_conflict_resolution=lambda default, sidecar: next(answers)):
+    result = download._download_track(make_task(again_root, skip_existing=False), again_lib, again_root / ".yt-staging-a",
+                                      mode="ask", answer=None)
+kept = list(again_album.iterdir())
+check("option 4 Replace: the track is downloaded again and kept",
+      result[1] is True and len(kept) == 1 and kept[0].read_bytes() == b"NEW2",
+      f"result={result!r} files={[p.name for p in kept]}")
+check("... the index points at the kept file", storage.LibraryIndex(again_root).lookup(VID) == kept[0])
+
+# ---- 5. the startup sweep ----------------------------------------------------
+sweep_root = ROOT / "sweep"
+sweep_root.mkdir()
+old_staging = sweep_root / ".yt-staging-oldone"
+old_staging.mkdir()
+(old_staging / "partial.m4a").write_bytes(b"x")
+os.utime(old_staging, (OLD_TIME, OLD_TIME))
+new_staging = sweep_root / ".yt-staging-newone"
+new_staging.mkdir()
+sweep_album = sweep_root / "Artist" / "Album"
+sweep_album.mkdir(parents=True)
+old_retag = sweep_album / "Song.retag.m4a"
+old_retag.write_bytes(b"x")
+os.utime(old_retag, (OLD_TIME, OLD_TIME))
+new_retag = sweep_album / "Other.retag.m4a"
+new_retag.write_bytes(b"x")
+orphan = sweep_album / ".Lost.m4a.deadbeef.old"        # the file it replaced is missing
+orphan.write_bytes(b"LOST")
+os.utime(orphan, (OLD_TIME, OLD_TIME))
+done = sweep_album / ".Kept.m4a.cafebabe.old"          # the file is back in place
+done.write_bytes(b"OLD")
+os.utime(done, (OLD_TIME, OLD_TIME))
+(sweep_album / "Kept.m4a").write_bytes(b"NEW")
+recent_backup = sweep_album / ".Fresh.m4a.00000001.old"   # too new to touch
+recent_backup.write_bytes(b"x")
+outside = ROOT / "outside"
+outside.mkdir()
+(outside / "keep.txt").write_bytes(b"x")
+link = sweep_root / ".yt-staging-link"
+os.symlink(outside, link)
+os.utime(link, (OLD_TIME, OLD_TIME), follow_symlinks=False)
+
+actions = download.sweep_leftovers(sweep_root)
+check("sweep: an old unfinished download folder is deleted, a recent one kept",
+      not old_staging.exists() and new_staging.exists())
+check("sweep: an old retag copy is deleted, a recent one kept",
+      not old_retag.exists() and new_retag.exists())
+check("sweep: a backup whose file is missing is put back as the file",
+      (sweep_album / "Lost.m4a").read_bytes() == b"LOST" and not orphan.exists())
+check("sweep: a backup whose file is back in place is deleted",
+      not done.exists() and (sweep_album / "Kept.m4a").read_bytes() == b"NEW")
+check("sweep: a recent backup is left alone", recent_backup.exists())
+check("sweep: a link is never followed or removed",
+      link.is_symlink() and (outside / "keep.txt").read_bytes() == b"x")
+check("sweep: reports what it did", len(actions) == 4, f"{len(actions)} actions: {actions}")
+
+print("all passed" if not fails else f"{len(fails)} failed: {fails}", flush=True)
+sys.exit(1 if fails else 0)

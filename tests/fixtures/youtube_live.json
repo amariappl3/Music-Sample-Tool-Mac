@@ -1,0 +1,5091 @@
+{
+ "format": 1,
+ "source": "recorded",
+ "recorded_at": "2026-11-23T01:10:34",
+ "ytmusicapi": "1.12.3",
+ "refresh_after_days": 60,
+ "about": "Real, anonymous YouTube Music answers, recorded by tools/record_fixtures.py.",
+ "calls": {
+  "search_songs": {
+   "method": "search",
+   "args": [
+    "daft punk around the world"
+   ],
+   "kwargs": {
+    "filter": "songs"
+   },
+   "result": [
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_dMHztPsrDgN"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "Jb6gcoR266U",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "7:10",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 430,
+     "views": "304M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around The World (LaLaLa) (Super Slowed)",
+     "album": {
+      "name": "Around The World (La La La) [Hardtekk]",
+      "id": "MPREb_22kMYtf3s47"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "p6P4TBKz6kc",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "1:41",
+     "year": null,
+     "artists": [
+      {
+       "name": "snxff",
+       "id": "UC4Ed2Q50TG3k0Of5bu1N44Q"
+      },
+      {
+       "name": "STXSTN",
+       "id": "UCup2FqZg_1Uw4E48OpHlNsg"
+      }
+     ],
+     "duration_seconds": 101,
+     "views": "645K",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around The World (La La La La La) - Jersey",
+     "album": {
+      "name": "Around The World (La La La La La) - Jersey",
+      "id": "MPREb_fIvMf0TWAAN"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "gXV1t3rhUak",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "2:57",
+     "year": null,
+     "artists": [
+      {
+       "name": "Prodbyixyo",
+       "id": "UCePZ50QXRuSNnX8x8kn5Wlg"
+      }
+     ],
+     "duration_seconds": 177,
+     "views": "796K",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "One More Time (12 Mix)",
+     "album": {
+      "name": "One More Time",
+      "id": "MPREb_uWQeJO6Z53u"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "bmjsUsS8QuM",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "8:01",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 481,
+     "views": "861M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "AROUND THE WORLD (LA LA LA LA LA) - HYPERTECHNO",
+     "album": {
+      "name": "AROUND THE WORLD (LA LA LA LA LA) - HYPERTECHNO",
+      "id": "MPREb_08yWoPjgzIr"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "7NCXHEHygEM",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:00",
+     "year": null,
+     "artists": [
+      {
+       "name": "HYPERAVE",
+       "id": "UCxsMpeGICm8jApSdNSBHpLA"
+      },
+      {
+       "name": "BASSTON",
+       "id": "UCtqq24XH_2GAxXam6uCXWTQ"
+      }
+     ],
+     "duration_seconds": 180,
+     "views": "19M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Prime Time of Your Life / Brainwasher / Rollin' & Scratchin' / Alive",
+     "album": {
+      "name": "Alive 2007",
+      "id": "MPREb_CtOaObihCXA"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "d-KAZjNmHpg",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "10:23",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 623,
+     "views": "5.1M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Give Life Back to Music",
+     "album": {
+      "name": "Random Access Memories",
+      "id": "MPREb_K8qWMWVqXGi"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "zKSsP2084nU",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "4:36",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 276,
+     "views": "55M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the world",
+     "album": {
+      "name": "Around the world",
+      "id": "MPREb_AJX48Dej88O"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "Rot7TW5C5Jg",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:27",
+     "year": null,
+     "artists": [
+      {
+       "name": "Scythermane",
+       "id": "UCRa9SblQTf05hDV2WBz1UJg"
+      },
+      {
+       "name": "2EXRLY",
+       "id": "UCvcTNWdQBi3AT9vH6M4vOLw"
+      }
+     ],
+     "duration_seconds": 207,
+     "views": "43K",
+     "isExplicit": true
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World (La La La La La)",
+     "album": {
+      "name": "Planet Pop",
+      "id": "MPREb_iKkK0UIzhhf"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "pSVbF6DGH9U",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:35",
+     "year": null,
+     "artists": [
+      {
+       "name": "A Touch of Class",
+       "id": "UCGPFyvUk_H9wpCiFA4xO9zQ"
+      }
+     ],
+     "duration_seconds": 215,
+     "views": "771M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Human After All / Together / One More Time / Music Sounds Better with You",
+     "album": {
+      "name": "Alive 2007",
+      "id": "MPREb_CtOaObihCXA"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "6u9xMu1Jqs4",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "9:59",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk - Stardust",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 599,
+     "views": "5.4M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Touch It / Technologic",
+     "album": {
+      "name": "Alive 2007",
+      "id": "MPREb_CtOaObihCXA"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "pHWj-hRP-cY",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "5:30",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 330,
+     "views": "9M",
+     "isExplicit": true
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World / Harder, Better, Faster, Stronger",
+     "album": {
+      "name": "Alive 2007",
+      "id": "MPREb_CtOaObihCXA"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "kcxK1Tnwy5M",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "5:43",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 343,
+     "views": "47M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around The World",
+     "album": {
+      "name": "Around The World",
+      "id": "MPREb_4UYk6V0iu1V"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "t5WiBftczOQ",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "2:21",
+     "year": null,
+     "artists": [
+      {
+       "name": "Niklas Dee",
+       "id": "UCWLgmttwhy-ChrIV-tVnaTg"
+      },
+      {
+       "name": "Ren\u00e9 Miller",
+       "id": "UCOGn_7PzLOatNCal1Eld4fQ"
+      }
+     ],
+     "duration_seconds": 141,
+     "views": "13M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Superheroes",
+     "album": {
+      "name": "Discovery",
+      "id": "MPREb_7ltM34kr0mH"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "mZdfvOuRvFc",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:58",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 238,
+     "views": "44M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Alive",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_dMHztPsrDgN"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "FgILRynkeNg",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "5:17",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 317,
+     "views": "3.8M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Infinity Repeating (2013 Demo) [feat. Julian Casablancas+The Voidz]",
+     "album": {
+      "name": "Random Access Memories (10th Anniversary Edition)",
+      "id": "MPREb_eMBjPmWySjR"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "f903wQHlE3w",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "4:00",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      },
+      {
+       "name": "Julian Casablancas",
+       "id": "UCWhpbdGLnR8XtXLr0yl2nYA"
+      },
+      {
+       "name": "The Voidz",
+       "id": "UCrAybpZxjq1B0rLp-OyJ0Gg"
+      }
+     ],
+     "duration_seconds": 240,
+     "views": "23M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Around the World (La La La La La) (Sped Up Version)",
+     "album": {
+      "name": "Around the World (La La La La La) (Sped Up Version)",
+      "id": "MPREb_DsUhjILsw5p"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "cdkKkvj2NDM",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:16",
+     "year": null,
+     "artists": [
+      {
+       "name": "A Touch Of Class",
+       "id": "UCGPFyvUk_H9wpCiFA4xO9zQ"
+      }
+     ],
+     "duration_seconds": 196,
+     "views": "440K",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Rollin' & Scratchin'",
+     "album": {
+      "name": "Homework",
+      "id": "MPREb_dMHztPsrDgN"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "mSVBwwAZKkI",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "7:29",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 449,
+     "views": "6.4M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "High Life",
+     "album": {
+      "name": "Discovery",
+      "id": "MPREb_7ltM34kr0mH"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "IUpgPigGJ5s",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:22",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 202,
+     "views": "27M",
+     "isExplicit": false
+    },
+    {
+     "category": "Songs",
+     "resultType": "song",
+     "title": "Superheroes / Human After All / Rock'n Roll",
+     "album": {
+      "name": "Alive 2007",
+      "id": "MPREb_CtOaObihCXA"
+     },
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "081pT0SD64c",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "5:42",
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "duration_seconds": 342,
+     "views": "4.4M",
+     "isExplicit": false
+    }
+   ]
+  },
+  "search_everything": {
+   "method": "search",
+   "args": [
+    "daft punk"
+   ],
+   "kwargs": {
+    "filter": null
+   },
+   "result": [
+    {
+     "category": "Top result",
+     "resultType": "artist",
+     "subscribers": "65.4M",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ]
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Voyager",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "OWiVJMgms9E",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "3:48",
+     "year": null,
+     "duration_seconds": 228,
+     "views": "54M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Something About Us (Love Theme from Interstella 5555)",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "4j064xpolDw",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "2:15",
+     "year": null,
+     "duration_seconds": 135,
+     "views": "230M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Infinity Repeating (2013 Demo) [feat. Julian Casablancas+The Voidz]",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "f903wQHlE3w",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": "4:00",
+     "year": null,
+     "duration_seconds": 240,
+     "views": "23M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "album",
+     "title": "Random Access Memories",
+     "type": "Album",
+     "playlistId": "OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c",
+     "duration": null,
+     "year": "2013",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_K8qWMWVqXGi",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "album",
+     "title": "Discovery",
+     "type": "Album",
+     "playlistId": "OLAK5uy_mz6eafmqdRHSaR4IwG0ll6J6rgv0_ZpGw",
+     "duration": null,
+     "year": "2001",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_7ltM34kr0mH",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "playlist",
+     "title": "Presenting Daft Punk",
+     "itemCount": null,
+     "author": "YouTube Music",
+     "browseId": "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU"
+    },
+    {
+     "category": null,
+     "resultType": "artist",
+     "artist": "The Weeknd",
+     "shuffleId": "RDAOHSpo_Uv9STIRtF73zMywLg",
+     "radioId": "RDEMHSpo_Uv9STIRtF73zMywLg",
+     "browseId": "UClYV6hHlupm_S_ObS1W-DYw"
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "The Son of Flynn (From \"TRON: Legacy\"/Score)",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "mqgEYRtWMJU",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "22M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Fragments of Time (feat. Todd Edwards)",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "3rpQTqpFTF4",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      },
+      {
+       "name": "Todd Edwards",
+       "id": "UCk_ezssvR9Os0VrMbmA3SWg"
+      }
+     ],
+     "views": "21M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Revolution 909",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "KKd0eVQ5X_4",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "21M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Robot Rock",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "KzLlVKXKnyU",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "98M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "song",
+     "title": "Human After All",
+     "album": null,
+     "inLibrary": false,
+     "pinnedToListenAgain": false,
+     "videoId": "8716uiRxlWY",
+     "videoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "26M",
+     "isExplicit": false
+    },
+    {
+     "category": null,
+     "resultType": "album",
+     "title": "Alive 2007",
+     "type": "Album",
+     "playlistId": "OLAK5uy_l3hwK_TnlJHsWku43dzTtHx_IjH3VIujs",
+     "duration": null,
+     "year": "2007",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_CtOaObihCXA",
+     "isExplicit": true
+    },
+    {
+     "category": null,
+     "resultType": "artist",
+     "artist": "Kavinsky",
+     "shuffleId": "RDAO_MXLvLXg_EKRAfVMPNrjFw",
+     "radioId": "RDEM_MXLvLXg_EKRAfVMPNrjFw",
+     "browseId": "UC3V5kzHK2r4rbbXlf4OpFmw"
+    },
+    {
+     "category": null,
+     "resultType": "video",
+     "title": "Human After All",
+     "videoId": "UsXubuXq1lM",
+     "videoType": "MUSIC_VIDEO_TYPE_OMV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "3.6M"
+    },
+    {
+     "category": null,
+     "resultType": "video",
+     "title": "Daft Punk - Da Funk (Official Audio)",
+     "videoId": "PwILkY9gRrc",
+     "videoType": "MUSIC_VIDEO_TYPE_OMV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "16M"
+    },
+    {
+     "category": null,
+     "resultType": "video",
+     "title": "Face to Face",
+     "videoId": "UKYWWfR_GKA",
+     "videoType": "MUSIC_VIDEO_TYPE_OMV",
+     "isAvailable": true,
+     "duration": null,
+     "year": null,
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "views": "12M"
+    },
+    {
+     "category": null,
+     "resultType": "episode",
+     "title": "Omar Hakim Part 2: Sting, Miles Davis, Madonna, Daft Punk, Get Lucky, Hybrid Drumming, Live, Tour",
+     "videoId": "xVLqjsnaLqY",
+     "videoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE",
+     "isAvailable": true,
+     "live": false,
+     "date": "Jun 20, 2025",
+     "podcast": {
+      "id": "MPSPPLNtRNGOIkVn_d7M1pu4lQeXNk81ffjBB3",
+      "name": "Go with Elmo - Full Episodes"
+     }
+    },
+    {
+     "category": null,
+     "resultType": "playlist",
+     "title": "daft punk",
+     "itemCount": null,
+     "author": "Ro\u015bliniarz",
+     "browseId": "VLPLGfGJFH5ltY8"
+    },
+    {
+     "category": null,
+     "resultType": "artist",
+     "artist": "Nile Rodgers",
+     "shuffleId": "RDAOT5-H3XdSKm9RWulBAaHbVA",
+     "radioId": "RDEMT5-H3XdSKm9RWulBAaHbVA",
+     "browseId": "UCThde8ccpEr6sP8dIHZ-ceQ"
+    },
+    {
+     "category": null,
+     "resultType": "episode",
+     "title": "32. Lose Yourself To Dance / Get Lucky - Daft Punk feat Pharrell and Nile Rodgers (feat Clayton D...",
+     "videoId": "GMKkPLUwWO4",
+     "videoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE",
+     "isAvailable": true,
+     "live": false,
+     "date": "Apr 25, 2024",
+     "podcast": {
+      "id": "MPSPPLLImOB2Tm08aZDYmRqaAHDN4BFei4E5jy",
+      "name": "The Otherz Podcast Audio Version"
+     }
+    },
+    {
+     "category": null,
+     "resultType": "playlist",
+     "title": "Gorillaz/Daft Punk",
+     "itemCount": null,
+     "author": "BasedEMPtaticz",
+     "browseId": "VLPLw2lPZtwhnKX_vOpYfpKJ0hlvccA3Wf_E"
+    },
+    {
+     "category": null,
+     "resultType": "playlist",
+     "title": "Daft Punk Chill/Relaxing Mix",
+     "itemCount": null,
+     "author": "Spoiled Pasta",
+     "browseId": "VLPL9uBCjUxThSjPHNJ0YkXIFhrVaKBoZTAt"
+    },
+    {
+     "category": null,
+     "resultType": "episode",
+     "title": "Is DAFT PUNK's Electroma an Overlooked Masterpiece |  NO SPOILERS Review + DEEP DIVE [Ep 69]",
+     "videoId": "kEIEXncVKM8",
+     "videoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE",
+     "isAvailable": true,
+     "live": false,
+     "date": "Feb 25, 2024",
+     "podcast": {
+      "id": "MPSPPLEGIcy2VsJEbnJfhQhxhp00Yj3_StHGzL",
+      "name": "Entertainment of Excellence"
+     }
+    },
+    {
+     "category": null,
+     "resultType": "artist",
+     "artist": "G 5t4r",
+     "browseId": "UClqp8TZqzTh6y5h2bb-k19Q"
+    },
+    {
+     "category": null,
+     "resultType": "artist",
+     "artist": "why daftpunk!!!!",
+     "browseId": "UCoSyAozBXV40uR9xtW4678Q"
+    },
+    {
+     "category": null,
+     "resultType": "artist",
+     "artist": "whostolemychips",
+     "browseId": "UCKWLw8VE-LKujKMd0zpu5rQ"
+    },
+    {
+     "category": null,
+     "resultType": "playlist",
+     "title": "Indie Sleaze",
+     "itemCount": null,
+     "author": "YouTube Music",
+     "browseId": "VLRDCLAK5uy_lNSUHrUfeEfPa7fC-Ns9AXpYRYJq5Xf_8"
+    },
+    {
+     "category": null,
+     "resultType": "playlist",
+     "title": "Summer Party",
+     "itemCount": null,
+     "author": "YouTube Music",
+     "browseId": "VLRDCLAK5uy_kFB7Qmuv3wwQtsLoEJuKUdiLlta3_aOCk"
+    },
+    {
+     "category": null,
+     "resultType": "podcast",
+     "title": "OPUS POP",
+     "browseId": "MPSPPLBG8Y1n0AFg0"
+    },
+    {
+     "category": null,
+     "resultType": "podcast",
+     "title": "The Zazar Studios Podcast",
+     "browseId": "MPSPPLr5yf6ax7XfJwNNIt5kfplIL7GG8SInHD"
+    },
+    {
+     "category": null,
+     "resultType": "podcast",
+     "title": "La Hora Nerd.",
+     "browseId": "MPSPOLOyPyo3Q6AEQLlgyZk0Bs88j9dzF9xn4rQ"
+    }
+   ]
+  },
+  "search_albums": {
+   "method": "search",
+   "args": [
+    "daft punk discovery"
+   ],
+   "kwargs": {
+    "filter": "albums"
+   },
+   "result": [
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Discovery",
+     "type": "Album",
+     "playlistId": "OLAK5uy_mz6eafmqdRHSaR4IwG0ll6J6rgv0_ZpGw",
+     "duration": null,
+     "year": "2001",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_7ltM34kr0mH",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Random Access Memories",
+     "type": "Album",
+     "playlistId": "OLAK5uy_kNhM2yaBTOVwrcZJepB1C9P3-n5_Sfy5c",
+     "duration": null,
+     "year": "2013",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_K8qWMWVqXGi",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Alive 2007",
+     "type": "Album",
+     "playlistId": "OLAK5uy_l3hwK_TnlJHsWku43dzTtHx_IjH3VIujs",
+     "duration": null,
+     "year": "2007",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_CtOaObihCXA",
+     "isExplicit": true
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Human After All",
+     "type": "Album",
+     "playlistId": "OLAK5uy_mEC7F1xzswzJY4ljJCZxhq_l3ZKVwdAE0",
+     "duration": null,
+     "year": "2005",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_O4RirBTUPxl",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Two Robots could've made this EP",
+     "type": "EP",
+     "playlistId": "OLAK5uy_n8IA2kVavW5PjCVcKyTdverg25zxz4odc",
+     "duration": null,
+     "year": "2025",
+     "artists": [
+      {
+       "name": "Oz and The Wizards",
+       "id": "UCFKgPDPVFrd4R-VzJSyLtlg"
+      }
+     ],
+     "browseId": "MPREb_XfderSy6A4j",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Discovery",
+     "type": "Album",
+     "playlistId": "OLAK5uy_l-g8G1yQ6DB7CzpHHXl1NaOTHQIywCWKI",
+     "duration": null,
+     "year": "2025",
+     "artists": [
+      {
+       "name": "siko",
+       "id": "UCwE-v-Swr6qYuf0xZWmbfYg"
+      }
+     ],
+     "browseId": "MPREb_svX3Bsp5u2B",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Homework (25th Anniversary Edition)",
+     "type": "Album",
+     "playlistId": "OLAK5uy_mfg6NA2Q6rWf2THgxCy4kLKAu7gSy0OrA",
+     "duration": null,
+     "year": "1997",
+     "artists": [
+      {
+       "name": "Daft Punk",
+       "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+      }
+     ],
+     "browseId": "MPREb_DysYPhLwfgT",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Epilogue Pt. 2: Daft Ambient, Electronic Chill",
+     "type": "Album",
+     "playlistId": "OLAK5uy_njlscbUy2Bc0WjpU_UAwxnLsDlCaAEkxs",
+     "duration": null,
+     "year": "2021",
+     "artists": [
+      {
+       "name": "77 Cyber Punk",
+       "id": "UC4h1z_h02khjUrACKHC-jIQ"
+      }
+     ],
+     "browseId": "MPREb_60X58MWTJ3M",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "Versiones para Piano y Viol\u00edn (Vol. I)",
+     "type": "Album",
+     "playlistId": "OLAK5uy_my00KgAbaqiB5JYoGGbwuGMz7DgbM0euY",
+     "duration": null,
+     "year": "2026",
+     "artists": [
+      {
+       "name": "Laraland",
+       "id": "UCms9PSwf7v4YNcHM_P8AYcw"
+      }
+     ],
+     "browseId": "MPREb_bKCCaVsjXZ8",
+     "isExplicit": false
+    },
+    {
+     "category": "Albums",
+     "resultType": "album",
+     "title": "All Eyez On Me",
+     "type": "Album",
+     "playlistId": "OLAK5uy_kncRLJuxDsO1_nh_xSEkUCEYguyHljIgY",
+     "duration": null,
+     "year": "1996",
+     "artists": [
+      {
+       "name": "2Pac",
+       "id": "UC5RrGzC-JXglhFW5NhT4r6w"
+      }
+     ],
+     "browseId": "MPREb_78cZiOmrPmB",
+     "isExplicit": true
+    }
+   ]
+  },
+  "suggestions": {
+   "method": "get_search_suggestions",
+   "args": [
+    "daft p"
+   ],
+   "kwargs": {},
+   "result": [
+    "daft punk",
+    "daft punk harder better faster stronger",
+    "daft punk one more time",
+    "daft punk get lucky",
+    "daft punk around the world",
+    "daft punk veridis quo"
+   ]
+  },
+  "song": {
+   "method": "get_song",
+   "args": [
+    "Jb6gcoR266U"
+   ],
+   "kwargs": {},
+   "result": {
+    "playabilityStatus": {
+     "status": "OK",
+     "playableInEmbed": true,
+     "audioOnlyPlayability": {
+      "audioOnlyPlayabilityRenderer": {
+       "audioOnlyAvailability": "FEATURE_AVAILABILITY_ALLOWED"
+      }
+     },
+     "miniplayer": {
+      "miniplayerRenderer": {
+       "playbackMode": "PLAYBACK_MODE_ALLOW"
+      }
+     },
+     "contextParams": "Q0FFU0FnZ0I="
+    },
+    "streamingData": {
+     "expiresInSeconds": "21540",
+     "formats": [
+      {
+       "itag": 18,
+       "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+       "bitrate": 152548,
+       "width": 360,
+       "height": 360,
+       "lastModified": "1792271468336408",
+       "quality": "medium",
+       "fps": 25,
+       "qualityLabel": "360p",
+       "projectionType": "RECTANGULAR",
+       "audioQuality": "AUDIO_QUALITY_LOW",
+       "approxDurationMs": "429592",
+       "audioSampleRate": "44100",
+       "audioChannels": 2,
+       "signatureCipher": "s=5AE0s2JYwAQIhAJfHLpUk6BA6UnN0R8AqZojweHbicxj-ZxrAq8pFk5jgAtAfL9GaC8FuWwYahu3w9RnVCoQtjfotjvrSll2WobS38g%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D18%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb9tCFG6HCg0d9-YyfRK1RhfLCqIMso1R8WhkZTynjBvHAHCsMUacLMgb5n8UlCnaXD-d54Tx4Qw%26spc%3DnfZ8ZubUiW84iqKnXofRNuQkGW5swkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBSMNAU%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3DWQMM11gfyYn_Acqn_v9nAW8a%26rqh%3D1%26cnr%3D14%26ratebypass%3Dyes%26dur%3D429.592%26lmt%3D1792271468336408%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5538234%26n%3D9awCdKclJ5Fk5HlLF%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Ccnr%252Cratebypass%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_360P"
+      }
+     ],
+     "adaptiveFormats": [
+      {
+       "itag": 137,
+       "mimeType": "video/mp4; codecs=\"avc1.640020\"",
+       "bitrate": 778057,
+       "width": 1080,
+       "height": 1080,
+       "initRange": {
+        "start": "0",
+        "end": "742"
+       },
+       "indexRange": {
+        "start": "743",
+        "end": "1518"
+       },
+       "lastModified": "1792271266936632",
+       "contentLength": "15658913",
+       "quality": "hd1080",
+       "fps": 25,
+       "qualityLabel": "1080p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 291654,
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=NAE0s2JYwAAIgRVuYHArPPgMMhRY9R5FALeuWzZ2AI155krYjWBG6YYsCICcG3TyeWF7mZQNkQtfIfh8Ww2zAvUg4nqvwb002Near&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D137%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D15658913%26dur%3D429.520%26lmt%3D1792271266936632%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_1080P"
+      },
+      {
+       "itag": 248,
+       "mimeType": "video/webm; codecs=\"vp9\"",
+       "bitrate": 1315631,
+       "width": 1080,
+       "height": 1080,
+       "initRange": {
+        "start": "0",
+        "end": "219"
+       },
+       "indexRange": {
+        "start": "220",
+        "end": "1293"
+       },
+       "lastModified": "1792271702410581",
+       "contentLength": "29273933",
+       "quality": "hd1080",
+       "fps": 25,
+       "qualityLabel": "1080p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 545239,
+       "colorInfo": {
+        "primaries": "COLOR_PRIMARIES_BT709",
+        "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+        "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+       },
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=NAE0s2JYwAQIgDlmadi0Mz20Ru63fRGJD0xDUmA6QZR98U33nzZxOtQ4CI9DATo_gzljF-8ofnnTw-hQY6mHDiKwH9t5YQu-_lZxcRg%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D248%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D29273933%26dur%3D429.520%26lmt%3D1792271702410581%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_1080P"
+      },
+      {
+       "itag": 136,
+       "mimeType": "video/mp4; codecs=\"avc1.4D401F\"",
+       "bitrate": 178993,
+       "width": 720,
+       "height": 720,
+       "initRange": {
+        "start": "0",
+        "end": "739"
+       },
+       "indexRange": {
+        "start": "740",
+        "end": "1515"
+       },
+       "lastModified": "1792271442431908",
+       "contentLength": "3795913",
+       "quality": "hd720",
+       "fps": 25,
+       "qualityLabel": "720p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 70700,
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=DAE0s2JYwAQIhAOl4E0lEAFpD4F4VR4dj4Jdxzx5iBBrP3BsM2it3E6mCAzAOECR8bCJg0evzbRckqPSslpNasaeC9wB9lEI6Fc2yyw%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D136%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D3795913%26dur%3D429.520%26lmt%3D1792271442431908%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_720P"
+      },
+      {
+       "itag": 247,
+       "mimeType": "video/webm; codecs=\"vp9\"",
+       "bitrate": 648612,
+       "width": 720,
+       "height": 720,
+       "initRange": {
+        "start": "0",
+        "end": "219"
+       },
+       "indexRange": {
+        "start": "220",
+        "end": "1267"
+       },
+       "lastModified": "1792271795449187",
+       "contentLength": "13241437",
+       "quality": "hd720",
+       "fps": 25,
+       "qualityLabel": "720p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 246627,
+       "colorInfo": {
+        "primaries": "COLOR_PRIMARIES_BT709",
+        "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+        "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+       },
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=IAE0s2JYwAQIgOg-CsqMFw8sl-ZbKRBJ_GC7lxXiQ28XG6bg0uQahru8CIMCbyoLh1gZflE4E9RNRB8CbNGv6-Q8wilLtQoTed4juKQ%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D247%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D13241437%26dur%3D429.520%26lmt%3D1792271795449187%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_720P"
+      },
+      {
+       "itag": 135,
+       "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+       "bitrate": 88539,
+       "width": 480,
+       "height": 480,
+       "initRange": {
+        "start": "0",
+        "end": "739"
+       },
+       "indexRange": {
+        "start": "740",
+        "end": "1515"
+       },
+       "lastModified": "1792271442397578",
+       "contentLength": "1971717",
+       "quality": "large",
+       "fps": 25,
+       "qualityLabel": "480p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 36724,
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=HAE0s2JYwAgIhALR-jPAE71zIeGagRoY0A6-Rh-AiaqZ8ljUJbeiiXRVlAiEAzhKWMUgzTcFEpms7ePtPGCXDoAtwA3u0oIXks8lxVYA%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D135%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D1971717%26dur%3D429.520%26lmt%3D1792271442397578%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_480P"
+      },
+      {
+       "itag": 244,
+       "mimeType": "video/webm; codecs=\"vp9\"",
+       "bitrate": 278911,
+       "width": 480,
+       "height": 480,
+       "initRange": {
+        "start": "0",
+        "end": "219"
+       },
+       "indexRange": {
+        "start": "220",
+        "end": "1267"
+       },
+       "lastModified": "1792271791806842",
+       "contentLength": "5788336",
+       "quality": "large",
+       "fps": 25,
+       "qualityLabel": "480p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 107810,
+       "colorInfo": {
+        "primaries": "COLOR_PRIMARIES_BT709",
+        "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+        "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+       },
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=IAE0s2JYwAAIgML5PZEOF_WTXqHGaRtS4LqhftreF-Shrs5rFwkcin_QCIzo36M1ch-wF3N_5hML0NfgyCZoFzJfIOr5IKe-lmg7K&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D244%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D5788336%26dur%3D429.520%26lmt%3D1792271791806842%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_480P"
+      },
+      {
+       "itag": 134,
+       "mimeType": "video/mp4; codecs=\"avc1.4D4015\"",
+       "bitrate": 52257,
+       "width": 360,
+       "height": 360,
+       "initRange": {
+        "start": "0",
+        "end": "740"
+       },
+       "indexRange": {
+        "start": "741",
+        "end": "1516"
+       },
+       "lastModified": "1792271459992192",
+       "contentLength": "1265425",
+       "quality": "medium",
+       "fps": 25,
+       "qualityLabel": "360p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 23569,
+       "highReplication": true,
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=bAE0s2JYwAgIhAO4UCiCslX7FDI7xRaUu_m1kg3Hi5UpBRtLBmIrgFRixA6EAxtBpWxLZ0HnYVoiaYesipahfj_TkDY_6wkcnXDpBv3s%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D134%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D1265425%26dur%3D429.520%26lmt%3D1792271459992192%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_360P"
+      },
+      {
+       "itag": 243,
+       "mimeType": "video/webm; codecs=\"vp9\"",
+       "bitrate": 157434,
+       "width": 360,
+       "height": 360,
+       "initRange": {
+        "start": "0",
+        "end": "219"
+       },
+       "indexRange": {
+        "start": "220",
+        "end": "1266"
+       },
+       "lastModified": "1792271797583225",
+       "contentLength": "3538434",
+       "quality": "medium",
+       "fps": 25,
+       "qualityLabel": "360p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 65904,
+       "colorInfo": {
+        "primaries": "COLOR_PRIMARIES_BT709",
+        "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+        "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+       },
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=gAE0s2JYwAgIhANHH_YljyRudXZzvR5fcYzNcIPoirncTutnrSxP4aCiZAjEA6K3UDnOXtvPLlfJfFFCDuLKfPZ-Ct4Zyu2yLb0XGdHM%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D243%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D3538434%26dur%3D429.520%26lmt%3D1792271797583225%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_360P"
+      },
+      {
+       "itag": 133,
+       "mimeType": "video/mp4; codecs=\"avc1.4D400C\"",
+       "bitrate": 30111,
+       "width": 240,
+       "height": 240,
+       "initRange": {
+        "start": "0",
+        "end": "738"
+       },
+       "indexRange": {
+        "start": "739",
+        "end": "1514"
+       },
+       "lastModified": "1792271459472701",
+       "contentLength": "777928",
+       "quality": "small",
+       "fps": 25,
+       "qualityLabel": "240p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 14489,
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=vAE0s2JYwAQIgThb5eElMZJu4OBJGRlmtPX0mc6dQ8JkrvpmavrlNHHwCI2DUv8_Wth9c1SSrJtqAUodRuTYPqxW5UcPRHxzKfEirXQ%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D133%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D777928%26dur%3D429.520%26lmt%3D1792271459472701%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_240P"
+      },
+      {
+       "itag": 242,
+       "mimeType": "video/webm; codecs=\"vp9\"",
+       "bitrate": 66419,
+       "width": 240,
+       "height": 240,
+       "initRange": {
+        "start": "0",
+        "end": "216"
+       },
+       "indexRange": {
+        "start": "217",
+        "end": "1262"
+       },
+       "lastModified": "1792271802735355",
+       "contentLength": "1622558",
+       "quality": "small",
+       "fps": 25,
+       "qualityLabel": "240p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 30220,
+       "colorInfo": {
+        "primaries": "COLOR_PRIMARIES_BT709",
+        "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+        "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+       },
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=MAE0s2JYwAgIhAMWC2KuBYKjams4BRj9WjwjsSaIimuIUTYtnG9tI2FGIAPEAzy9P7HLxVy5f3E2EFcPEBRUPqHv9dxPy3DGppwbj6Bg%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D242%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D1622558%26dur%3D429.520%26lmt%3D1792271802735355%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_240P"
+      },
+      {
+       "itag": 160,
+       "mimeType": "video/mp4; codecs=\"avc1.4D400B\"",
+       "bitrate": 17723,
+       "width": 144,
+       "height": 144,
+       "initRange": {
+        "start": "0",
+        "end": "738"
+       },
+       "indexRange": {
+        "start": "739",
+        "end": "1514"
+       },
+       "lastModified": "1792271442053546",
+       "contentLength": "552015",
+       "quality": "tiny",
+       "fps": 25,
+       "qualityLabel": "144p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 10281,
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=vAE0s2JYwAQIgA_jdvabLwQq9bQgnRhQZI5NZNWRQPLkk2C2ypA79ptUCISCwX6njydwapvkeBzr2y3lprwRXKS-zwC1bv1lS-To8fA%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D160%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D552015%26dur%3D429.520%26lmt%3D1792271442053546%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_144P"
+      },
+      {
+       "itag": 278,
+       "mimeType": "video/webm; codecs=\"vp9\"",
+       "bitrate": 35161,
+       "width": 144,
+       "height": 144,
+       "initRange": {
+        "start": "0",
+        "end": "216"
+       },
+       "indexRange": {
+        "start": "217",
+        "end": "1261"
+       },
+       "lastModified": "1792271806204636",
+       "contentLength": "987417",
+       "quality": "tiny",
+       "fps": 25,
+       "qualityLabel": "144p",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 18391,
+       "colorInfo": {
+        "primaries": "COLOR_PRIMARIES_BT709",
+        "transferCharacteristics": "COLOR_TRANSFER_CHARACTERISTICS_BT709",
+        "matrixCoefficients": "COLOR_MATRIX_COEFFICIENTS_BT709"
+       },
+       "approxDurationMs": "429520",
+       "signatureCipher": "s=4AE0s2JYwAAIgQJebdvWieY1baZBERRPqYyAUmtHFqnqJKphfCkdxKY8CI6khbaVCvVSzgk9x3j5tDJPtJJCy83BmAL85ask41AMz&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D278%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Dvideo%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D987417%26dur%3D429.520%26lmt%3D1792271806204636%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "qualityOrdinal": "QUALITY_ORDINAL_144P"
+      },
+      {
+       "itag": 140,
+       "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+       "bitrate": 146781,
+       "initRange": {
+        "start": "0",
+        "end": "758"
+       },
+       "indexRange": {
+        "start": "759",
+        "end": "1318"
+       },
+       "lastModified": "1792271266787143",
+       "contentLength": "6953417",
+       "quality": "tiny",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 129506,
+       "highReplication": true,
+       "audioQuality": "AUDIO_QUALITY_MEDIUM",
+       "approxDurationMs": "429533",
+       "audioSampleRate": "44100",
+       "audioChannels": 2,
+       "loudnessDb": -3.7299995,
+       "signatureCipher": "s=bAE0s2JYwAQIgIyB7BMRJRYwwjighRPNPWsdGDChQ9ziMWEYNBNcR9h4CI6C-WnpvuGOEqr62IU9viNjBowKU6uZkymJ1ts1NBGSGjg%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D140%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Daudio%252Fmp4%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D6953417%26dur%3D429.533%26lmt%3D1792271266787143%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "trackAbsoluteLoudnessLkfs": -10.73,
+       "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN"
+      },
+      {
+       "itag": 249,
+       "mimeType": "audio/webm; codecs=\"opus\"",
+       "bitrate": 84893,
+       "initRange": {
+        "start": "0",
+        "end": "258"
+       },
+       "indexRange": {
+        "start": "259",
+        "end": "985"
+       },
+       "lastModified": "1792271228822640",
+       "contentLength": "3479688",
+       "quality": "tiny",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 64807,
+       "audioQuality": "AUDIO_QUALITY_LOW",
+       "approxDurationMs": "429541",
+       "audioSampleRate": "48000",
+       "audioChannels": 2,
+       "loudnessDb": -3.7399998,
+       "signatureCipher": "s=gAE0s2JYwAAIge35PHVmBnAyOhkweR5dideLFCzYDK_P-y80Oks0mxLICIWSjH7OV_5q00bQ9fUCXtpetQdUvPeWL9XmNKwisADyk&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D249%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Daudio%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D3479688%26dur%3D429.541%26lmt%3D1792271228822640%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "trackAbsoluteLoudnessLkfs": -10.74,
+       "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN"
+      },
+      {
+       "itag": 250,
+       "mimeType": "audio/webm; codecs=\"opus\"",
+       "bitrate": 110549,
+       "initRange": {
+        "start": "0",
+        "end": "258"
+       },
+       "indexRange": {
+        "start": "259",
+        "end": "986"
+       },
+       "lastModified": "1792271231226024",
+       "contentLength": "4549163",
+       "quality": "tiny",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 84726,
+       "audioQuality": "AUDIO_QUALITY_LOW",
+       "approxDurationMs": "429541",
+       "audioSampleRate": "48000",
+       "audioChannels": 2,
+       "loudnessDb": -3.7399998,
+       "signatureCipher": "s=gAE0s2JYwAgIhAIpalXKbaK_H5W2vR6J7WTSG-6WiGWmFKQL5MwE_RkepA9EA1K0vLfKPJXb4vHhZX5LfwsmEztfhCSqSL45jerPaDnA%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D250%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Daudio%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D4549163%26dur%3D429.541%26lmt%3D1792271231226024%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "trackAbsoluteLoudnessLkfs": -10.74,
+       "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN"
+      },
+      {
+       "itag": 251,
+       "mimeType": "audio/webm; codecs=\"opus\"",
+       "bitrate": 211337,
+       "initRange": {
+        "start": "0",
+        "end": "258"
+       },
+       "indexRange": {
+        "start": "259",
+        "end": "986"
+       },
+       "lastModified": "1792271228945699",
+       "contentLength": "8859337",
+       "quality": "tiny",
+       "projectionType": "RECTANGULAR",
+       "averageBitrate": 165001,
+       "audioQuality": "AUDIO_QUALITY_MEDIUM",
+       "approxDurationMs": "429541",
+       "audioSampleRate": "48000",
+       "audioChannels": 2,
+       "loudnessDb": -3.7399998,
+       "signatureCipher": "s=bAE0s2JYwAQIgE0ho6WbTr3X-5hdCR0HcG7muxIIQxzRXluPk5JMZWhUCIXD7xwiKwgtAWAqmPuy6z-2u5llkjvBJL5Akd4f4GjhFOw%3D%3D&sp=sig&url=https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback%3Fexpire%3D1795439425%26ei%3D4eYDa6jUHdKFlu8Pwee--AY%26ip%3D2607%253Afb90%253A9b9a%253A410f%253A25f3%253Aebe6%253A4be2%253A2e92%26id%3Do-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O%26itag%3D251%26source%3Dyoutube%26requiressl%3Dyes%26xpc%3DEgVo2aDSNQ%253D%253D%26cps%3D712%26met%3D1795417825%252C%26mh%3DJ9%26mm%3D18%252C29%26mn%3Dsn-uhvcpax0n5-vgqz%252Csn-vgqskn67%26ms%3Daub%252Crdu%26mv%3Dm%26mvi%3D4%26pl%3D40%26rms%3Daub%252Caub%26pcm2%3Dno%26gcr%3Dus%26initcwndbps%3D1609375%26bui%3DAZFAFb_NHC_jAbdXFEpU5J2aAZFz_WZj4iwU3QMRnEJiwEP5K68uoXibmBxbkIQiDo4wbzwYirpaB-Ih%26spc%3DnfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ%26vprv%3D1%26svpuc%3D1%26mime%3Daudio%252Fwebm%26ns%3D5l032GOdNDl-gGEkyXthbvIa%26rqh%3D1%26gir%3Dyes%26clen%3D8859337%26dur%3D429.541%26lmt%3D1792271228945699%26mt%3D1795417278%26fvip%3D4%26epbp%3D1%26keepalive%3Dyes%26fexp%3D51565116%26c%3DWEB_REMIX%26sefc%3D1%26txp%3D5532234%26n%3DOYQNv_P6lwlfaX8hT%26sparams%3Dexpire%252Cei%252Cip%252Cid%252Citag%252Csource%252Crequiressl%252Cxpc%252Cpcm2%252Cgcr%252Cbui%252Cspc%252Cvprv%252Csvpuc%252Cmime%252Cns%252Crqh%252Cgir%252Cclen%252Cdur%252Clmt%26lsparams%3Dcps%252Cmet%252Cmh%252Cmm%252Cmn%252Cms%252Cmv%252Cmvi%252Cpl%252Crms%252Cinitcwndbps%26lsig%3DAPaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%253D%253D",
+       "trackAbsoluteLoudnessLkfs": -10.74,
+       "qualityOrdinal": "QUALITY_ORDINAL_UNKNOWN"
+      }
+     ],
+     "serverAbrStreamingUrl": "https://rr4---sn-uhvcpax0n5-vgqz.googlevideo.com/videoplayback?expire=1795439425&ei=4eYDa6jUHdKFlu8Pwee--AY&ip=2607%3Afb90%3A9b9a%3A410f%3A25f3%3Aebe6%3A4be2%3A2e92&id=o-AAOuSsFugA0wQ1hb5OWPFbAgkAqUbFIDfN2QhX--4_5O&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=712&met=1795417825%2C&mh=J9&mm=18%2C29&mn=sn-uhvcpax0n5-vgqz%2Csn-vgqskn67&ms=aub%2Crdu&mv=m&mvi=4&pl=40&rms=aub%2Caub&pcm2=no&gcr=us&initcwndbps=1609375&spc=nfZ8ZubXiW84iqKnXofRNuQkGW5twkYpNwE71rcaYWS3n_0id5UCeWEvruUAezBiNQ&svpuc=1&ns=O84TR4DD7p1jZlThsZDa6Twa&sabr=1&rqh=1&mt=1795417278&fvip=4&epbp=1&keepalive=yes&fexp=51565116&c=WEB_REMIX&n=6BVGN5Izbbqbv5cvD&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cpcm2%2Cgcr%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhALomvqJLWAI3TIcd_FEBI-9s-xQvr1O3qylRiY2GgoaEAiAK8h72IuRERexjyLHhjz6eKa5lawhLmltTqDCByqE9XA%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIhAI5BvtdXD2XzeZ4nlV6qfOusvClDNjoisU3PAu2-h3moAiBIN8ZiPixCnAwuvhzcDea_FM5uXSDywvaboIQ9rchBDA%3D%3D"
+    },
+    "playbackTracking": {
+     "videostatsPlaybackUrl": {
+      "baseUrl": "https://s.youtube.com/api/stats/playback?cl=1023952207&docid=Jb6gcoR266U&ei=4eYDa6jUHdKFlu8Pwee--AY&fexp=&ns=yt&plid=AAZg7Em2SFS73xJW&el=detailpage&len=430&of=9n0YGkSvNUcElYc3CKLWEQ&vm=CAMQARgBOjJBSHFpSlRLalFnU1owRFlPbm05c0pnckRBYlYyZjFtSmF0d3NwQlVzQ01iTTVid0dVQWJQQUJjV25zUzBOQ2pXa3FlZzM3LTVUakg1NjBqaUtpZGRtVnJVdDZJSEZaRDktZU1SbnQtQWFDTUZTMFljX0ZSeUtOSzN5OWRJYkU5WUFOMkq4AQE",
+      "headers": [
+       {
+        "headerType": "USER_AUTH"
+       },
+       {
+        "headerType": "VISITOR_ID"
+       },
+       {
+        "headerType": "PLUS_PAGE_ID"
+       }
+      ]
+     },
+     "videostatsDelayplayUrl": {
+      "baseUrl": "https://s.youtube.com/api/stats/delayplay?cl=1023952207&docid=Jb6gcoR266U&ei=4eYDa6jUHdKFlu8Pwee--AY&fexp=&ns=yt&plid=AAZg7Em2SFS73xJW&el=detailpage&len=430&of=9n0YGkSvNUcElYc3CKLWEQ&vm=CAMQARgBOjJBSHFpSlRLalFnU1owRFlPbm05c0pnckRBYlYyZjFtSmF0d3NwQlVzQ01iTTVid0dVQWJQQUJjV25zUzBOQ2pXa3FlZzM3LTVUakg1NjBqaUtpZGRtVnJVdDZJSEZaRDktZU1SbnQtQWFDTUZTMFljX0ZSeUtOSzN5OWRJYkU5WUFOMkq4AQE",
+      "headers": [
+       {
+        "headerType": "USER_AUTH"
+       },
+       {
+        "headerType": "VISITOR_ID"
+       },
+       {
+        "headerType": "PLUS_PAGE_ID"
+       }
+      ]
+     },
+     "videostatsWatchtimeUrl": {
+      "baseUrl": "https://s.youtube.com/api/stats/watchtime?cl=1023952207&docid=Jb6gcoR266U&ei=4eYDa6jUHdKFlu8Pwee--AY&fexp=&ns=yt&plid=AAZg7Em2SFS73xJW&el=detailpage&len=430&of=9n0YGkSvNUcElYc3CKLWEQ&vm=CAMQARgBOjJBSHFpSlRLalFnU1owRFlPbm05c0pnckRBYlYyZjFtSmF0d3NwQlVzQ01iTTVid0dVQWJQQUJjV25zUzBOQ2pXa3FlZzM3LTVUakg1NjBqaUtpZGRtVnJVdDZJSEZaRDktZU1SbnQtQWFDTUZTMFljX0ZSeUtOSzN5OWRJYkU5WUFOMkq4AQE",
+      "headers": [
+       {
+        "headerType": "USER_AUTH"
+       },
+       {
+        "headerType": "VISITOR_ID"
+       },
+       {
+        "headerType": "PLUS_PAGE_ID"
+       }
+      ]
+     },
+     "ptrackingUrl": {
+      "baseUrl": "https://www.youtube.com/ptracking?ei=4eYDa6jUHdKFlu8Pwee--AY&oid=YbGWGCIUCoaUePqGy_acMw&plid=AAZg7Em2SFS73xJW&pltype=content&ptchn=Rr1xG_2WIDs18a6cIiCxeA&ptk=youtube_single&video_id=Jb6gcoR266U",
+      "headers": [
+       {
+        "headerType": "USER_AUTH"
+       },
+       {
+        "headerType": "VISITOR_ID"
+       },
+       {
+        "headerType": "PLUS_PAGE_ID"
+       }
+      ]
+     },
+     "qoeUrl": {
+      "baseUrl": "https://s.youtube.com/api/stats/qoe?cl=1023952207&docid=Jb6gcoR266U&ei=4eYDa6jUHdKFlu8Pwee--AY&el=detailpage&event=streamingstats&fexp=&ns=yt&plid=AAZg7Em2SFS73xJW",
+      "headers": [
+       {
+        "headerType": "USER_AUTH"
+       },
+       {
+        "headerType": "VISITOR_ID"
+       },
+       {
+        "headerType": "PLUS_PAGE_ID"
+       }
+      ]
+     },
+     "atrUrl": {
+      "baseUrl": "https://s.youtube.com/api/stats/atr?c=WEB_REMIX&docid=Jb6gcoR266U&ei=4eYDa6jUHdKFlu8Pwee--AY&len=430&ns=yt&plid=AAZg7Em2SFS73xJW&ver=2&vm=CAMQARgBOjJBSHFpSlRLalFnU1owRFlPbm05c0pnckRBYlYyZjFtSmF0d3NwQlVzQ01iTTVid0dVQWJQQUJjV25zUzBOQ2pXa3FlZzM3LTVUakg1NjBqaUtpZGRtVnJVdDZJSEZaRDktZU1SbnQtQWFDTUZTMFljX0ZSeUtOSzN5OWRJYkU5WUFOMkq4AQE",
+      "elapsedMediaTimeSeconds": 5,
+      "headers": [
+       {
+        "headerType": "USER_AUTH"
+       },
+       {
+        "headerType": "VISITOR_ID"
+       },
+       {
+        "headerType": "PLUS_PAGE_ID"
+       }
+      ]
+     },
+     "videostatsScheduledFlushWalltimeSeconds": [
+      10,
+      20,
+      30
+     ],
+     "videostatsDefaultFlushIntervalSeconds": 40
+    },
+    "videoDetails": {
+     "videoId": "Jb6gcoR266U",
+     "title": "Around the World",
+     "lengthSeconds": "430",
+     "channelId": "UCRr1xG_2WIDs18a6cIiCxeA",
+     "isOwnerViewing": false,
+     "isCrawlable": true,
+     "allowRatings": true,
+     "viewCount": "75239666",
+     "author": "Daft Punk",
+     "isPrivate": false,
+     "isUnpluggedCorpus": false,
+     "musicVideoType": "MUSIC_VIDEO_TYPE_ATV",
+     "isLiveContent": false,
+     "isTvfilmVideo": false
+    },
+    "microformat": {
+     "microformatDataRenderer": {
+      "urlCanonical": "https://music.youtube.com/watch?v=Jb6gcoR266U",
+      "title": "Around the World",
+      "description": "Daft Punk",
+      "siteName": "YouTube Music",
+      "appName": "YouTube Music",
+      "androidPackage": "com.google.android.apps.youtube.music",
+      "iosAppStoreId": "1017492454",
+      "iosAppArguments": "https://music.youtube.com/watch?v=Jb6gcoR266U",
+      "ogType": "video.other",
+      "urlApplinksIos": "vnd.youtube.music://music.youtube.com/watch?v=Jb6gcoR266U&feature=applinks",
+      "urlApplinksAndroid": "vnd.youtube.music://music.youtube.com/watch?v=Jb6gcoR266U&feature=applinks",
+      "urlTwitterIos": "vnd.youtube.music://music.youtube.com/watch?v=Jb6gcoR266U&feature=twitter-deep-link",
+      "urlTwitterAndroid": "vnd.youtube.music://music.youtube.com/watch?v=Jb6gcoR266U&feature=twitter-deep-link",
+      "twitterCardType": "summary",
+      "twitterSiteHandle": "@YouTubeMusic",
+      "schemaDotOrgType": "http://schema.org/VideoObject",
+      "noindex": false,
+      "unlisted": false,
+      "paid": false,
+      "familySafe": true,
+      "tags": [
+       "Daft Punk",
+       "Homework",
+       "Around the World"
+      ],
+      "availableCountries": [
+       "AE",
+       "AR",
+       "AS",
+       "AT",
+       "AU",
+       "AW",
+       "AZ",
+       "BA",
+       "BD",
+       "BE",
+       "BG",
+       "BH",
+       "BM",
+       "BO",
+       "BR",
+       "BY",
+       "CA",
+       "CH",
+       "CL",
+       "CO",
+       "CR",
+       "CY",
+       "CZ",
+       "DE",
+       "DK",
+       "DO",
+       "DZ",
+       "EC",
+       "EE",
+       "EG",
+       "ES",
+       "FI",
+       "FR",
+       "GB",
+       "GE",
+       "GF",
+       "GH",
+       "GP",
+       "GR",
+       "GT",
+       "GU",
+       "HK",
+       "HN",
+       "HR",
+       "HU",
+       "ID",
+       "IE",
+       "IL",
+       "IN",
+       "IQ",
+       "IS",
+       "IT",
+       "JM",
+       "JO",
+       "JP",
+       "KE",
+       "KH",
+       "KR",
+       "KW",
+       "KY"
+      ],
+      "pageOwnerDetails": {
+       "name": "Daft Punk - Topic",
+       "externalChannelId": "UCRr1xG_2WIDs18a6cIiCxeA",
+       "youtubeProfileUrl": "http://www.youtube.com/channel/UCRr1xG_2WIDs18a6cIiCxeA"
+      },
+      "videoDetails": {
+       "externalVideoId": "Jb6gcoR266U",
+       "durationSeconds": "430",
+       "durationIso8601": "PT7M10S"
+      },
+      "linkAlternates": [
+       {
+        "hrefUrl": "android-app://com.google.android.youtube/http/youtube.com/watch?v=Jb6gcoR266U"
+       },
+       {
+        "hrefUrl": "ios-app://544007664/http/youtube.com/watch?v=Jb6gcoR266U"
+       },
+       {
+        "hrefUrl": "https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3DJb6gcoR266U",
+        "title": "Around the World",
+        "alternateType": "application/json+oembed"
+       },
+       {
+        "hrefUrl": "https://www.youtube.com/oembed?format=xml&url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3DJb6gcoR266U",
+        "title": "Around the World",
+        "alternateType": "text/xml+oembed"
+       }
+      ],
+      "viewCount": "75239666",
+      "publishDate": "2017-02-09T05:02:12-08:00",
+      "category": "Music",
+      "uploadDate": "2017-02-09T05:02:12-08:00"
+     }
+    }
+   }
+  },
+  "watch": {
+   "method": "get_watch_playlist",
+   "args": [],
+   "kwargs": {
+    "videoId": "Jb6gcoR266U"
+   },
+   "result": {
+    "tracks": [
+     {
+      "videoId": "Jb6gcoR266U",
+      "title": "Around the World",
+      "length": "7:10",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Homework",
+       "id": "MPREb_dMHztPsrDgN"
+      },
+      "year": "1997"
+     },
+     {
+      "videoId": "JhulBGMA7G4",
+      "title": "Harder, Better, Faster, Stronger",
+      "length": "3:47",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "year": "2001"
+     },
+     {
+      "videoId": "hRvrj_diWYQ",
+      "title": "Music Sounds Better With You (Radio Edit)",
+      "length": "4:21",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Stardust",
+        "id": "UCjuD2g8i12Kwl-7NUOthFgw"
+       }
+      ],
+      "album": {
+       "name": "Music Sounds Better With You",
+       "id": "MPREb_hAQrUlKI7Vx"
+      },
+      "year": "1998"
+     },
+     {
+      "videoId": "rXsQmkz1T7A",
+      "title": "Walking On A Dream",
+      "length": "3:19",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Empire Of The Sun",
+        "id": "UC39pUcAh8ipNPkA1W0dR0cA"
+       }
+      ],
+      "album": {
+       "name": "Walking On A Dream (10th Anniversary Edition)",
+       "id": "MPREb_nw4xeN2KShH"
+      },
+      "year": "2008"
+     },
+     {
+      "videoId": "NxxjLD2pmlk",
+      "title": "Feel Good Inc.",
+      "length": "3:43",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Gorillaz",
+        "id": "UCNIV5B_aJnLrKDSnW_MOmcQ"
+       },
+       {
+        "name": "De La Soul",
+        "id": "UCnLCApgMiI8wopT2tWVuMLw"
+       }
+      ],
+      "album": {
+       "name": "Demon Days",
+       "id": "MPREb_2az20wG4HxN"
+      },
+      "year": "2005"
+     },
+     {
+      "videoId": "wU26xVT_vBU",
+      "title": "One More Time (Radio Edit)",
+      "length": "5:21",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "One More Time",
+       "id": "MPREb_uWQeJO6Z53u"
+      },
+      "year": "2000"
+     },
+     {
+      "videoId": "YW2cp-g68p0",
+      "title": "Tokyo Drift X Gypsy Woman",
+      "length": "1:18",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "NovaX",
+        "id": "UCc2A0ALAnjeY2y0WXclbxew"
+       }
+      ],
+      "album": {
+       "name": "Tokyo Drift X Gypsy Woman",
+       "id": "MPREb_xQgt5vEQkZw"
+      },
+      "year": "2025"
+     },
+     {
+      "videoId": "iM6iO8TD3tM",
+      "title": "The Way I Are (feat. Keri Hilson & D.O.E.)",
+      "length": "3:00",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Timbaland",
+        "id": "UCStR3TnjvL7CL8ZNFPKmRXw"
+       }
+      ],
+      "album": {
+       "name": "Shock Value",
+       "id": "MPREb_LGtkEyweTj1"
+      },
+      "year": "2007"
+     },
+     {
+      "videoId": "3NoIusrv9OA",
+      "title": "Your Woman",
+      "length": "4:20",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "White Town",
+        "id": "UCjct1Am9Wi9tB076rIBrlMg"
+       }
+      ],
+      "album": {
+       "name": "Women in Technology",
+       "id": "MPREb_C6F61sWYai3"
+      },
+      "year": "1997"
+     },
+     {
+      "videoId": "32J7bZHva9M",
+      "title": "Da Funk",
+      "length": "5:35",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Da Funk",
+       "id": "MPREb_FjB2CyL4RQP"
+      },
+      "year": "1995"
+     },
+     {
+      "videoId": "JWxoRY7AFSw",
+      "title": "Flower In A Hurricane [From GTAVI: Original Score] (feat. King Gizzard & the Lizard Wizard)",
+      "length": "3:45",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Justice",
+        "id": "UCcJLC91v0A0iD-CMUWdZkig"
+       },
+       {
+        "name": "Tame Impala",
+        "id": "UCGz-eguN8tcic5kUG4s1ZgA"
+       },
+       {
+        "name": "SZA",
+        "id": "UCeKDV9JgivrXehVluw5bKFA"
+       },
+       {
+        "name": "Grand Theft Auto VI",
+        "id": "UCJ97ksybdciBBv7xsFSK6HA"
+       }
+      ],
+      "album": {
+       "name": "Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) [From GTAVI: Original Score]",
+       "id": "MPREb_AoD8dkgVD8o"
+      },
+      "year": "2026"
+     },
+     {
+      "videoId": "Y2_hKPShcpY",
+      "title": "Rasputin",
+      "length": "3:07",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Majestic",
+        "id": "UCr97u99QsiDd06RpVwik7xw"
+       },
+       {
+        "name": "Boney M.",
+        "id": "UC4VgwFaENFDrIjt8a4XjmaQ"
+       }
+      ],
+      "album": {
+       "name": "Rasputin",
+       "id": "MPREb_COlRZ71OK80"
+      },
+      "year": "2021"
+     },
+     {
+      "videoId": "mllzzUjMezU",
+      "title": "Shooting Stars",
+      "length": "3:56",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Bag Raiders",
+        "id": "UCTeQHMg70EcOb26_h81iAgg"
+       }
+      ],
+      "album": {
+       "name": "Bag Raiders (Deluxe)",
+       "id": "MPREb_E1hM1ZUzzjm"
+      },
+      "year": "2011"
+     },
+     {
+      "videoId": "OWiVJMgms9E",
+      "title": "Voyager",
+      "length": "3:48",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "year": "2001"
+     },
+     {
+      "videoId": "Nh_bdvA8cVM",
+      "title": "Feel So Close (Radio Edit)",
+      "length": "3:28",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Calvin Harris",
+        "id": "UCZ0Aezmtk-S2l8A9Ln-2lKw"
+       }
+      ],
+      "album": {
+       "name": "Feel So Close",
+       "id": "MPREb_y1yhN8pC2Ua"
+      },
+      "year": "2011"
+     },
+     {
+      "videoId": "Mnu5-meFyfI",
+      "title": "Dancin (Krono Remix) (feat. Luvli)",
+      "length": "3:19",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Aaron Smith",
+        "id": "UCHawCX0CQ3HopRIJgNQjVZg"
+       },
+       {
+        "name": "Krono",
+        "id": "UCZzeCKaUyQLGV49Mu2WFYOw"
+       }
+      ],
+      "album": {
+       "name": "Dancin (Krono Remix)",
+       "id": "MPREb_rCzGVT3V6q2"
+      },
+      "year": "2014"
+     },
+     {
+      "videoId": "WDJB3wBNAdQ",
+      "title": "Rock That Body",
+      "length": "4:29",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "The Black Eyed Peas",
+        "id": "UC7JGA3rY8kb0-Epuqenjkzw"
+       }
+      ],
+      "album": {
+       "name": "THE E.N.D. (THE ENERGY NEVER DIES)",
+       "id": "MPREb_r1l7mIGfXB2"
+      },
+      "year": "2009"
+     },
+     {
+      "videoId": "4D7u5KF7SP8",
+      "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+      "length": "6:10",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       },
+       {
+        "name": "Pharrell Williams",
+        "id": "UCJw8VyO6e3v6S0327AsgwcQ"
+       },
+       {
+        "name": "Nile Rodgers",
+        "id": "UCThde8ccpEr6sP8dIHZ-ceQ"
+       }
+      ],
+      "album": {
+       "name": "Random Access Memories",
+       "id": "MPREb_K8qWMWVqXGi"
+      },
+      "year": "2013"
+     },
+     {
+      "videoId": "VNg3MxYKSi0",
+      "title": "Latch (feat. Sam Smith)",
+      "length": "4:17",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Disclosure",
+        "id": "UCMqoUCDT2rtlvBS93GXGqDA"
+       }
+      ],
+      "album": {
+       "name": "Latch",
+       "id": "MPREb_oeLI4c9PWqb"
+      },
+      "year": "2012"
+     },
+     {
+      "videoId": "lw3iCVeTe30",
+      "title": "Call on Me (Radio Mix)",
+      "length": "2:52",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Eric Prydz",
+        "id": "UCGCvz1jjE9fx6XOPtPEOBxQ"
+       }
+      ],
+      "album": {
+       "name": "Call on Me (Radio Mix)",
+       "id": "MPREb_98T8VICWI0o"
+      },
+      "year": "2004"
+     },
+     {
+      "videoId": "oG-4Uvhm4lI",
+      "title": "Poker Face",
+      "length": "3:58",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Lady Gaga",
+        "id": "UCGKXb1syicud01CJOOFRykg"
+       }
+      ],
+      "album": {
+       "name": "The Fame",
+       "id": "MPREb_vSrMeqOiRTc"
+      },
+      "year": "2008"
+     },
+     {
+      "videoId": "jWpZuFM0Qtk",
+      "title": "Safe and Sound",
+      "length": "3:13",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Capital Cities",
+        "id": "UClxuMOFeLBJXk8nt-SolPvw"
+       }
+      ],
+      "album": {
+       "name": "In A Tidal Wave of Mystery",
+       "id": "MPREb_RfIdcxOcvXo"
+      },
+      "year": "2013"
+     },
+     {
+      "videoId": "w4T5i7TZbR0",
+      "title": "Memories [Extended] (feat. Kid Cudi)",
+      "length": "5:21",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "David Guetta",
+        "id": "UCh-4c1ZoBPNP1C8c-7iVvUQ"
+       }
+      ],
+      "album": {
+       "name": "Memories",
+       "id": "MPREb_5d7eBp0VuUt"
+      },
+      "year": "2010"
+     },
+     {
+      "videoId": "c0fHs7THj4k",
+      "title": "Lovefool",
+      "length": "3:14",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "The Cardigans",
+        "id": "UC8Qd_AQogYoq1Fqy0YaJ06g"
+       }
+      ],
+      "album": {
+       "name": "First Band On The Moon",
+       "id": "MPREb_jAJpLPHGryq"
+      },
+      "year": "1996"
+     },
+     {
+      "videoId": "MR3uP7IYz44",
+      "title": "Lady (Hear Me Tonight)",
+      "length": "5:08",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Modjo",
+        "id": "UCAbayp4OwUPyogIg330TM-Q"
+       }
+      ],
+      "album": {
+       "name": "Modjo",
+       "id": "MPREb_9fDdKXDcKep"
+      },
+      "year": "2001"
+     },
+     {
+      "videoId": "omwXLXeTR4w",
+      "title": "Where's Your Head At",
+      "length": "4:46",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Basement Jaxx",
+        "id": "UCAfJ3OKeayzTdq3tFyIrDHg"
+       }
+      ],
+      "album": {
+       "name": "Rooty",
+       "id": "MPREb_tnHsbFjj1U9"
+      },
+      "year": "2001"
+     },
+     {
+      "videoId": "2ljqHif7Tms",
+      "title": "interruptor",
+      "length": "1:34",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "zero pill",
+        "id": "UCWEL67sRDXen6iA7XBKjyCA"
+       }
+      ],
+      "album": {
+       "name": "interruptor",
+       "id": "MPREb_Y1gIu95Qgrc"
+      },
+      "year": "2026"
+     },
+     {
+      "videoId": "NengL7n9tR8",
+      "title": "Don't Stop The Music",
+      "length": "4:28",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Rihanna",
+        "id": "UCvWtix2TtWGe9kffqnwdaMw"
+       }
+      ],
+      "album": {
+       "name": "Good Girl Gone Bad",
+       "id": "MPREb_X2kPkghrUcn"
+      },
+      "year": "2007"
+     },
+     {
+      "videoId": "oz7-7ouXUJU",
+      "title": "Ghosts 'n' Stuff",
+      "length": "3:15",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "deadmau5",
+        "id": "UCL44WZGVf-BU5N0ymCXrpBg"
+       }
+      ],
+      "album": {
+       "name": "For Lack of a Better Name",
+       "id": "MPREb_Fxpk2gUv2rl"
+      },
+      "year": "2009"
+     },
+     {
+      "videoId": "R1MBI2tSHe0",
+      "title": "Blue Monday",
+      "length": "7:33",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "New Order",
+        "id": "UCXExK7We8VKsIzFFQYNEgBg"
+       }
+      ],
+      "album": {
+       "name": "Blue Monday",
+       "id": "MPREb_AdFhWLz5OID"
+      },
+      "year": "1983"
+     },
+     {
+      "videoId": "O06-PTQYyVk",
+      "title": "Baian\u00e1",
+      "length": "3:01",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Bakermat",
+        "id": "UCSD2j7LUIEz6PMN0NyW6IGw"
+       }
+      ],
+      "album": {
+       "name": "The Ringmaster",
+       "id": "MPREb_WQfFCHB4t3T"
+      },
+      "year": "2020"
+     },
+     {
+      "videoId": "LF2LGaCsMbc",
+      "title": "MILLION DOLLAR BABY",
+      "length": "2:36",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Tommy Richman",
+        "id": "UCl7AZ27JmaoO_Yx_IoVpbJw"
+       }
+      ],
+      "album": {
+       "name": "MILLION DOLLAR BABY",
+       "id": "MPREb_cGHuYAoskOX"
+      },
+      "year": "2024"
+     },
+     {
+      "videoId": "b72gdhV_rXM",
+      "title": "Another One Bites The Dust",
+      "length": "3:35",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Queen",
+        "id": "UCEPMVbUzImPl4p8k4LkGevA"
+       }
+      ],
+      "album": {
+       "name": "The Game (Deluxe Edition)",
+       "id": "MPREb_g4L4V2cNSvD"
+      },
+      "year": "1980"
+     },
+     {
+      "videoId": "uDGJ9DyF25I",
+      "title": "The Weekend (Radio Edit)",
+      "length": "3:13",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Michael Gray",
+        "id": "UChRUDXUAsHHTjVZIZh8XWSA"
+       }
+      ],
+      "album": {
+       "name": "The Weekend",
+       "id": "MPREb_LgHZAXdgTFC"
+      },
+      "year": "2004"
+     },
+     {
+      "videoId": "M4T_k33CI1M",
+      "title": "Cake By The Ocean",
+      "length": "3:40",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "DNCE",
+        "id": "UCFqv7NzmUYnvuFLT9BaLybg"
+       }
+      ],
+      "album": {
+       "name": "DNCE",
+       "id": "MPREb_PvsGYJJjkUg"
+      },
+      "year": "2016"
+     },
+     {
+      "videoId": "tYvFa2ARD24",
+      "title": "Uptown Funk (feat. Bruno Mars)",
+      "length": "4:30",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Mark Ronson",
+        "id": "UCm9XijVCOsRrxdx0giD_1fQ"
+       }
+      ],
+      "album": {
+       "name": "Uptown Special",
+       "id": "MPREb_YSiih6Gj0hG"
+      },
+      "year": "2015"
+     },
+     {
+      "videoId": "4MKpUqLz82I",
+      "title": "Hello",
+      "length": "4:42",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Martin Solveig",
+        "id": "UCjpkuMyaB3JuLFm2Vc851hw"
+       },
+       {
+        "name": "Dragonette",
+        "id": "UCvX5YYL1tAn4niMZ-Gan4tA"
+       }
+      ],
+      "album": {
+       "name": "Smash",
+       "id": "MPREb_SNpGS9ZKYFn"
+      },
+      "year": "2011"
+     },
+     {
+      "videoId": "Smi8vAbm_8o",
+      "title": "Digital Love",
+      "length": "5:02",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "year": "2001"
+     },
+     {
+      "videoId": "ricvj03PHSU",
+      "title": "Can't Feel My Face",
+      "length": "3:34",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "The Weeknd",
+        "id": "UClYV6hHlupm_S_ObS1W-DYw"
+       }
+      ],
+      "album": {
+       "name": "Beauty Behind The Madness",
+       "id": "MPREb_phyP9K8SlD7"
+      },
+      "year": "2015"
+     },
+     {
+      "videoId": "XXK_upgRrYE",
+      "title": "50//50 (Edit)",
+      "length": "2:10",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Vantage",
+        "id": "UC05C81u7hnR_enq1DAyGeuQ"
+       }
+      ],
+      "album": {
+       "name": "50//50",
+       "id": "MPREb_F1N9VsmvJKv"
+      },
+      "year": "2020"
+     },
+     {
+      "videoId": "HANqfaw1FYc",
+      "title": "Satisfaction",
+      "length": "4:46",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Benny Benassi",
+        "id": "UC0rp__Z5Xi4nZ4DEmCyCZTg"
+       },
+       {
+        "name": "The Biz",
+        "id": "UCoX8CrGxplYVIhDyvO60LpQ"
+       }
+      ],
+      "album": {
+       "name": "Hypnotica",
+       "id": "MPREb_HvXPRwOWnnF"
+      },
+      "year": "2004"
+     },
+     {
+      "videoId": "qXI87eMP-bs",
+      "title": "Face to Face",
+      "length": "4:01",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "year": "2001"
+     },
+     {
+      "videoId": "j1h0rPYKces",
+      "title": "Sugar (feat. Francesco Yates)",
+      "length": "3:40",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Robin Schulz",
+        "id": "UCIpo9tfpIGXMzNQcZVWoXVw"
+       }
+      ],
+      "album": {
+       "name": "Sugar",
+       "id": "MPREb_EawoD8pe9bm"
+      },
+      "year": "2015"
+     },
+     {
+      "videoId": "2Z9WTSGfWzE",
+      "title": "Heads Will Roll (A-Trak Remix Radio Edit)",
+      "length": "3:24",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Yeah Yeah Yeahs",
+        "id": "UCK49WVAaBRnVci8fmM4NiLQ"
+       }
+      ],
+      "album": {
+       "name": "Heads Will Roll (A-Trak Remix EP)",
+       "id": "MPREb_1OqU2PWI8tb"
+      },
+      "year": "2009"
+     },
+     {
+      "videoId": "s_uxuGmhq1Q",
+      "title": "Gimme! Gimme! Gimme! (Sgt Slick's Melbourne Recut)",
+      "length": "3:03",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Sgt Slick",
+        "id": "UCwEcdR0Bze9Yzz2mEhVKo9g"
+       }
+      ],
+      "album": {
+       "name": "Gimme! Gimme! Gimme! (Sgt Slick's Melbourne Recut)",
+       "id": "MPREb_VVs5ossCvdf"
+      },
+      "year": "2020"
+     },
+     {
+      "videoId": "qe8Q7mjxjig",
+      "title": "Veridis Quo",
+      "length": "5:46",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Something About Us (Love Theme from Interstella)",
+       "id": "MPREb_DYSzDJvUSDu"
+      },
+      "year": "2003"
+     },
+     {
+      "videoId": "vg4JGLfF33w",
+      "title": "Rally House",
+      "length": "1:37",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "prod. DTM",
+        "id": "UC8zCroaojzf7LuXjizQG4uA"
+       }
+      ],
+      "album": {
+       "name": "Rally House",
+       "id": "MPREb_6XWhz8X3KhR"
+      },
+      "year": "2024"
+     },
+     {
+      "videoId": "E2lX1ZovtcA",
+      "title": "Give Me Everything (feat. Nayer)",
+      "length": "4:13",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Pitbull",
+        "id": "UC03jIQv4WXBSHdr1DlCLYDw"
+       },
+       {
+        "name": "Afrojack",
+        "id": "UCgJqds2cC7CBJAaUchpdJFQ"
+       },
+       {
+        "name": "Ne-Yo",
+        "id": "UCOHN2Rba82QVQTLJ3Gumx_g"
+       }
+      ],
+      "album": {
+       "name": "Planet Pit (Deluxe Version)",
+       "id": "MPREb_AhAf5hD8mq9"
+      },
+      "year": "2011"
+     },
+     {
+      "videoId": "e-S1k9-soT4",
+      "title": "Cold Heart (PNAU Remix)",
+      "length": "3:23",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Elton John",
+        "id": "UCn9i4cdLe14CbsOycTbKMoA"
+       },
+       {
+        "name": "Dua Lipa",
+        "id": "UCzVb0SIXp9q9PeKCcFjsBtA"
+       }
+      ],
+      "album": {
+       "name": "The Lockdown Sessions",
+       "id": "MPREb_DyF5cpj4okT"
+      },
+      "year": "2021"
+     },
+     {
+      "videoId": "mZdfvOuRvFc",
+      "title": "Superheroes",
+      "length": "3:58",
+      "likeStatus": null,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "listenAgainFeedbackTokens": null,
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "year": "2001"
+     }
+    ],
+    "playlistId": "RDAMVMJb6gcoR266U",
+    "lyrics": "MPLYt_dMHztPsrDgN-7",
+    "related": "MPTRt_dMHztPsrDgN-7"
+   }
+  },
+  "lyrics": {
+   "method": "get_lyrics",
+   "args": [
+    "MPLYt_dMHztPsrDgN-7"
+   ],
+   "kwargs": {},
+   "result": {
+    "lyrics": "Around the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\n\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\n\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\n\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world\r\nAround the world, around the world",
+    "source": null,
+    "hasTimestamps": false
+   }
+  },
+  "album": {
+   "method": "get_album",
+   "args": [
+    "MPREb_7ltM34kr0mH"
+   ],
+   "kwargs": {},
+   "result": {
+    "title": "Discovery",
+    "type": "Album",
+    "isExplicit": false,
+    "description": "Discovery is the second studio album by the French electronic music duo Daft Punk, released on 12 March 2001 by Virgin Records. It moved from the Chicago house of their first album, Homework, to a house style inspired by disco, post-disco, garage house, and R&B. Thomas Bangalter of Daft Punk described Discovery as an exploration of song structures, musical forms, and childhood nostalgia, compared to the \"raw\" electronic music of Homework.\nDiscovery was recorded at Bangalter's home in Paris between 1998 and 2000. It features extensive sampling; some samples are from older records, while others were created by Daft Punk. The electronic musicians Romanthony, Todd Edwards, and DJ Sneak collaborated on some tracks. For the music videos, Daft Punk developed a concept that merged science fiction with the entertainment industry. Inspired by their childhood love for Japanese anime, the duo collaborated with Leiji Matsumoto to produce Interstella 5555: The 5tory of the 5ecret 5tar 5ystem, an anime film with Discovery as the soundtrack.\nBefore Discovery's release, Daft Punk adopted robot costumes. They also launched Daft Club, a website featuring exclusive tracks and bonus material.\n\nFrom Wikipedia (https://en.wikipedia.org/wiki/Discove...) under Creative Commons Attribution CC-BY-SA 3.0 (https://creativecommons.org/licenses/...)",
+    "descriptionRuns": [
+     {
+      "text": "Discovery is the second studio album by the French electronic music duo Daft Punk, released on 12 March 2001 by Virgin Records. It moved from the Chicago house of their first album, Homework, to a house style inspired by disco, post-disco, garage house, and R&B. Thomas Bangalter of Daft Punk described Discovery as an exploration of song structures, musical forms, and childhood nostalgia, compared to the \"raw\" electronic music of Homework.\nDiscovery was recorded at Bangalter's home in Paris between 1998 and 2000. It features extensive sampling; some samples are from older records, while others were created by Daft Punk. The electronic musicians Romanthony, Todd Edwards, and DJ Sneak collaborated on some tracks. For the music videos, Daft Punk developed a concept that merged science fiction with the entertainment industry. Inspired by their childhood love for Japanese anime, the duo collaborated with Leiji Matsumoto to produce Interstella 5555: The 5tory of the 5ecret 5tar 5ystem, an anime film with Discovery as the soundtrack.\nBefore Discovery's release, Daft Punk adopted robot costumes. They also launched Daft Club, a website featuring exclusive tracks and bonus material.\n\nFrom Wikipedia ("
+     },
+     {
+      "text": "https://en.wikipedia.org/wiki/Discove...",
+      "url": "https://en.wikipedia.org/wiki/Discovery_(Daft_Punk_album)"
+     },
+     {
+      "text": ") under Creative Commons Attribution CC-BY-SA 3.0 ("
+     },
+     {
+      "text": "https://creativecommons.org/licenses/...",
+      "url": "https://creativecommons.org/licenses/by-sa/3.0/legalcode"
+     },
+     {
+      "text": ")"
+     }
+    ],
+    "year": "2001",
+    "artists": [
+     {
+      "name": "Daft Punk",
+      "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+     }
+    ],
+    "trackCount": 14,
+    "duration": "1 hour, 1 minute",
+    "audioPlaylistId": "OLAK5uy_mz6eafmqdRHSaR4IwG0ll6J6rgv0_ZpGw",
+    "likeStatus": "INDIFFERENT",
+    "tracks": [
+     {
+      "videoId": "FGBhQbmPwH8",
+      "title": "One More Time",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "861M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 1,
+      "duration": "5:21",
+      "duration_seconds": 321,
+      "creditsBrowseId": "MPTCfa5IWHDbftI"
+     },
+     {
+      "videoId": "L93-7vRfxNs",
+      "title": "Aerodynamic",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "77M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 2,
+      "duration": "3:33",
+      "duration_seconds": 213,
+      "creditsBrowseId": "MPTC52fNscjkST4"
+     },
+     {
+      "videoId": "4whD6uAryMs",
+      "title": "Digital Love",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "54M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 3,
+      "duration": "5:02",
+      "duration_seconds": 302,
+      "creditsBrowseId": "MPTCSmi8vAbm_8o"
+     },
+     {
+      "videoId": "gAjR4_CbPpQ",
+      "title": "Harder, Better, Faster, Stronger",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "402M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 4,
+      "duration": "3:47",
+      "duration_seconds": 227,
+      "creditsBrowseId": "MPTCJhulBGMA7G4"
+     },
+     {
+      "videoId": "6S3ISlvlEbs",
+      "title": "Crescendolls",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "28M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 5,
+      "duration": "3:32",
+      "duration_seconds": 212,
+      "creditsBrowseId": "MPTCAuTRLEWSfTo"
+     },
+     {
+      "videoId": "xBTqRd09y3E",
+      "title": "Nightvision",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "14M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 6,
+      "duration": "1:45",
+      "duration_seconds": 105,
+      "creditsBrowseId": "MPTCiRHo9cz2wFc"
+     },
+     {
+      "videoId": "bRt5z880CFY",
+      "title": "Superheroes",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "44M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 7,
+      "duration": "3:58",
+      "duration_seconds": 238,
+      "creditsBrowseId": "MPTCmZdfvOuRvFc"
+     },
+     {
+      "videoId": "HoQN7K6HdRw",
+      "title": "High Life",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "27M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 8,
+      "duration": "3:22",
+      "duration_seconds": 202,
+      "creditsBrowseId": "MPTCIUpgPigGJ5s"
+     },
+     {
+      "videoId": "sOS9aOIXPEk",
+      "title": "Something About Us",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "230M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 9,
+      "duration": "3:53",
+      "duration_seconds": 233,
+      "creditsBrowseId": "MPTCOm4L8mlTiAA"
+     },
+     {
+      "videoId": "CqZgd6-xQl8",
+      "title": "Voyager",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "54M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 10,
+      "duration": "3:48",
+      "duration_seconds": 228,
+      "creditsBrowseId": "MPTCOWiVJMgms9E"
+     },
+     {
+      "videoId": "HhZaHf8RP6g",
+      "title": "Veridis Quo",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "113M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 11,
+      "duration": "5:46",
+      "duration_seconds": 346,
+      "creditsBrowseId": "MPTCPOSwzCFwUZ0"
+     },
+     {
+      "videoId": "1-yzqgwTVi8",
+      "title": "Short Circuit",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "14M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 12,
+      "duration": "3:27",
+      "duration_seconds": 207,
+      "creditsBrowseId": "MPTCCan7kOYrGpI"
+     },
+     {
+      "videoId": "dKJfJMMsqX4",
+      "title": "Face to Face",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "57M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 13,
+      "duration": "4:01",
+      "duration_seconds": 241,
+      "creditsBrowseId": "MPTCqXI87eMP-bs"
+     },
+     {
+      "videoId": "Z6_ZNW1DACE",
+      "title": "Too Long",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": "Discovery",
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": "30M plays",
+      "communityVoteStatus": null,
+      "trackNumber": 14,
+      "duration": "10:01",
+      "duration_seconds": 601,
+      "creditsBrowseId": "MPTCTZhxu5iCDnI"
+     }
+    ],
+    "related_recommendations": [
+     {
+      "title": "More Spell On You",
+      "artists": [
+       {
+        "id": "UCiERXFJXhgLa1J_rDVDL2WQ",
+        "name": "Eddie Johns"
+       }
+      ],
+      "browseId": "MPREb_haJvr6XP45F",
+      "audioPlaylistId": "OLAK5uy_mID5uRsNuL5Tq9mX6GUewdeKM_BwHVaxw",
+      "isExplicit": false,
+      "type": "Album"
+     },
+     {
+      "title": "Edwin Birdsong (Expanded Edition)",
+      "artists": [
+       {
+        "id": "UCmIzPSqxjnigm4wd5OGKUNQ",
+        "name": "Edwin Birdsong"
+       }
+      ],
+      "browseId": "MPREb_z2CWabfQRe4",
+      "audioPlaylistId": "OLAK5uy_l33bz5Bl5okOhQZbKC-Ummn22-gGBS15U",
+      "isExplicit": false,
+      "type": "Album"
+     },
+     {
+      "title": "The Funky 16 Corners (Expanded Edition)",
+      "artists": [],
+      "browseId": "MPREb_yI4WQ9vQ2pz",
+      "audioPlaylistId": "OLAK5uy_ntOT3dBPjZjrjW9GJzG5-a1ch7rlq--rE",
+      "isExplicit": false,
+      "type": "Album"
+     },
+     {
+      "title": "Alive 2007",
+      "artists": [
+       {
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA",
+        "name": "Daft Punk"
+       }
+      ],
+      "browseId": "MPREb_CtOaObihCXA",
+      "audioPlaylistId": "OLAK5uy_l3hwK_TnlJHsWku43dzTtHx_IjH3VIujs",
+      "isExplicit": true,
+      "type": "Album"
+     },
+     {
+      "title": "Starlight (20th Anniversary)",
+      "artists": [
+       {
+        "id": "UC6xurIEjV7YHmP7GSTzHOBQ",
+        "name": "The Supermen Lovers"
+       },
+       {
+        "id": "UCQfd65wgs3QLxa_Rvr2qEKw",
+        "name": "Mani Hoffman"
+       }
+      ],
+      "browseId": "MPREb_sagrQzlBXoD",
+      "audioPlaylistId": "OLAK5uy_n24jthyJqI3NUqlbKGt7276r5ObwIYQys",
+      "isExplicit": false,
+      "type": "Single"
+     },
+     {
+      "title": "He Is the Voice I Hear",
+      "artists": [
+       {
+        "id": "UCFEPfeOLtHU2ZvPaYf64M1g",
+        "name": "The Blessed Madonna"
+       }
+      ],
+      "browseId": "MPREb_JIePhmAudhM",
+      "audioPlaylistId": "OLAK5uy_nUjkKzpKuG3W33JYNiAwYSu9-1rrt3ess",
+      "isExplicit": false,
+      "type": "EP"
+     },
+     {
+      "title": "It's Album Time",
+      "artists": [
+       {
+        "id": "UC0IiRfiEDA0GLLMufhUUOng",
+        "name": "Todd Terje"
+       }
+      ],
+      "browseId": "MPREb_sURXIhBIwhl",
+      "audioPlaylistId": "OLAK5uy_mma9APQboOCl-sN9mKFP0Mybimd52wB6k",
+      "isExplicit": false,
+      "type": "Album"
+     },
+     {
+      "title": "Milestones",
+      "artists": [
+       {
+        "id": "UCxER5qGCpGKDPuh7z4ZDTlw",
+        "name": "Shook"
+       }
+      ],
+      "browseId": "MPREb_9XsRCNpaTtG",
+      "audioPlaylistId": "OLAK5uy_lrLw7GHLyhddEM7vHl_38W9J0djEEQ9IE",
+      "isExplicit": false,
+      "type": "Single"
+     },
+     {
+      "title": "Sudamericana",
+      "artists": [
+       {
+        "id": "UCaZ6KXRVuvQdMwHuk05Q5Vw",
+        "name": "Sante Les Amis"
+       }
+      ],
+      "browseId": "MPREb_nPOoYEwSypw",
+      "audioPlaylistId": "OLAK5uy_koRxn6KTGH7WneFAGv6U-4jwGWhgK3V4Q",
+      "isExplicit": false,
+      "type": "Album"
+     },
+     {
+      "title": "Fabienk",
+      "artists": [
+       {
+        "id": "UCCc-xdA3zmyn6m7L1lD0gcQ",
+        "name": "Angine de Poitrine"
+       }
+      ],
+      "browseId": "MPREb_rsZ4EsbOWey",
+      "audioPlaylistId": "OLAK5uy_n286enXt3Ht-tnJPmLYj35tfzWHCEWb4o",
+      "isExplicit": false,
+      "type": "Single"
+     }
+    ],
+    "duration_seconds": 3676
+   }
+  },
+  "album_playlist": {
+   "method": "get_playlist",
+   "args": [
+    "OLAK5uy_mz6eafmqdRHSaR4IwG0ll6J6rgv0_ZpGw"
+   ],
+   "kwargs": {},
+   "result": {
+    "owned": false,
+    "privacy": "PUBLIC",
+    "description": null,
+    "views": null,
+    "duration": null,
+    "tracks": [
+     {
+      "videoId": "fa5IWHDbftI",
+      "title": "One More Time",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:21",
+      "duration_seconds": 321,
+      "creditsBrowseId": "MPTCfa5IWHDbftI"
+     },
+     {
+      "videoId": "52fNscjkST4",
+      "title": "Aerodynamic",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:33",
+      "duration_seconds": 213,
+      "creditsBrowseId": "MPTC52fNscjkST4"
+     },
+     {
+      "videoId": "Smi8vAbm_8o",
+      "title": "Digital Love",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:02",
+      "duration_seconds": 302,
+      "creditsBrowseId": "MPTCSmi8vAbm_8o"
+     },
+     {
+      "videoId": "JhulBGMA7G4",
+      "title": "Harder, Better, Faster, Stronger",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:47",
+      "duration_seconds": 227,
+      "creditsBrowseId": "MPTCJhulBGMA7G4"
+     },
+     {
+      "videoId": "AuTRLEWSfTo",
+      "title": "Crescendolls",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:32",
+      "duration_seconds": 212,
+      "creditsBrowseId": "MPTCAuTRLEWSfTo"
+     },
+     {
+      "videoId": "iRHo9cz2wFc",
+      "title": "Nightvision",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "1:45",
+      "duration_seconds": 105,
+      "creditsBrowseId": "MPTCiRHo9cz2wFc"
+     },
+     {
+      "videoId": "mZdfvOuRvFc",
+      "title": "Superheroes",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:58",
+      "duration_seconds": 238,
+      "creditsBrowseId": "MPTCmZdfvOuRvFc"
+     },
+     {
+      "videoId": "IUpgPigGJ5s",
+      "title": "High Life",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:22",
+      "duration_seconds": 202,
+      "creditsBrowseId": "MPTCIUpgPigGJ5s"
+     },
+     {
+      "videoId": "Om4L8mlTiAA",
+      "title": "Something About Us",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:53",
+      "duration_seconds": 233,
+      "creditsBrowseId": "MPTCOm4L8mlTiAA"
+     },
+     {
+      "videoId": "OWiVJMgms9E",
+      "title": "Voyager",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:48",
+      "duration_seconds": 228,
+      "creditsBrowseId": "MPTCOWiVJMgms9E"
+     },
+     {
+      "videoId": "POSwzCFwUZ0",
+      "title": "Veridis Quo",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:46",
+      "duration_seconds": 346,
+      "creditsBrowseId": "MPTCPOSwzCFwUZ0"
+     },
+     {
+      "videoId": "Can7kOYrGpI",
+      "title": "Short Circuit",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:27",
+      "duration_seconds": 207,
+      "creditsBrowseId": "MPTCCan7kOYrGpI"
+     },
+     {
+      "videoId": "qXI87eMP-bs",
+      "title": "Face to Face",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:01",
+      "duration_seconds": 241,
+      "creditsBrowseId": "MPTCqXI87eMP-bs"
+     },
+     {
+      "videoId": "TZhxu5iCDnI",
+      "title": "Too Long",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "Discovery",
+       "id": "MPREb_7ltM34kr0mH"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "10:01",
+      "duration_seconds": 601,
+      "creditsBrowseId": "MPTCTZhxu5iCDnI"
+     }
+    ],
+    "related": [],
+    "id": "OLAK5uy_mz6eafmqdRHSaR4IwG0ll6J6rgv0_ZpGw",
+    "trackCount": 14,
+    "title": "Discovery",
+    "duration_seconds": 3676
+   }
+  },
+  "playlist": {
+   "method": "get_playlist",
+   "args": [
+    "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU"
+   ],
+   "kwargs": {},
+   "result": {
+    "owned": false,
+    "id": "RDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU",
+    "privacy": "PUBLIC",
+    "description": "The most played hits and essential tracks.",
+    "views": null,
+    "duration": "2 hours, 25 minutes",
+    "trackCount": 33,
+    "title": "Presenting Daft Punk",
+    "author": {
+     "name": "YouTube Music",
+     "id": null
+    },
+    "year": "2026",
+    "related": [],
+    "tracks": [
+     {
+      "videoId": "D8K90hX4PrE",
+      "title": "Technologic",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "2:56",
+      "duration_seconds": 176
+     },
+     {
+      "videoId": "K0HSD_i2DvA",
+      "title": "Around the World",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:02",
+      "duration_seconds": 242
+     },
+     {
+      "videoId": "FGBhQbmPwH8",
+      "title": "One More Time",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:22",
+      "duration_seconds": 322
+     },
+     {
+      "videoId": "5NV6Rdv1a3I",
+      "title": "Get Lucky (Official Audio) (feat. Pharrell Williams & Nile Rodgers)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:09",
+      "duration_seconds": 249
+     },
+     {
+      "videoId": "gAjR4_CbPpQ",
+      "title": "Harder, Better, Faster, Stronger",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:43",
+      "duration_seconds": 223
+     },
+     {
+      "videoId": "PwILkY9gRrc",
+      "title": "Daft Punk - Da Funk (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:29",
+      "duration_seconds": 329
+     },
+     {
+      "videoId": "imBlPXbAv6E",
+      "title": "Infinity Repeating (2013 Demo) (feat. Julian Casablancas+The ...",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:20",
+      "duration_seconds": 260
+     },
+     {
+      "videoId": "HhZaHf8RP6g",
+      "title": "Veridis Quo",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "6:47",
+      "duration_seconds": 407
+     },
+     {
+      "videoId": "L93-7vRfxNs",
+      "title": "Aerodynamic",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:33",
+      "duration_seconds": 213
+     },
+     {
+      "videoId": "NF-kLy44Hls",
+      "title": "Lose Yourself to Dance (Official Version)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:11",
+      "duration_seconds": 251
+     },
+     {
+      "videoId": "4whD6uAryMs",
+      "title": "Digital Love",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:02",
+      "duration_seconds": 302
+     },
+     {
+      "videoId": "a5uQMwRMHcs",
+      "title": "Instant Crush (feat. Julian Casablancas)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "5:40",
+      "duration_seconds": 340
+     },
+     {
+      "videoId": "34Na4j8AVgA",
+      "title": "Starboy ft. Daft Punk (Official Video) (feat. Daft Punk)",
+      "artists": [
+       {
+        "name": "The Weeknd",
+        "id": "UClYV6hHlupm_S_ObS1W-DYw"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:34",
+      "duration_seconds": 274
+     },
+     {
+      "videoId": "HoQN7K6HdRw",
+      "title": "High Life",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:17",
+      "duration_seconds": 197
+     },
+     {
+      "videoId": "m4cgLL8JaVI",
+      "title": "Derezzed (from TRON: Legacy)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "2:57",
+      "duration_seconds": 177
+     },
+     {
+      "videoId": "3yq-NFiEywo",
+      "title": "Teachers (extended mix)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "2:54",
+      "duration_seconds": 174
+     },
+     {
+      "videoId": "dKJfJMMsqX4",
+      "title": "Face to Face",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:59",
+      "duration_seconds": 239
+     },
+     {
+      "videoId": "sOS9aOIXPEk",
+      "title": "Something About Us",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:49",
+      "duration_seconds": 229
+     },
+     {
+      "videoId": "sFZjqVnWBhc",
+      "title": "Robot Rock",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:17",
+      "duration_seconds": 197
+     },
+     {
+      "videoId": "LL-gyhZVvx0",
+      "title": "Doin' it Right (Official Audio) (feat. Panda Bear)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:21",
+      "duration_seconds": 261
+     },
+     {
+      "videoId": "zhl-Cs1-sG4",
+      "title": "Giorgio by Moroder (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "9:14",
+      "duration_seconds": 554
+     },
+     {
+      "videoId": "CqZgd6-xQl8",
+      "title": "Voyager",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:46",
+      "duration_seconds": 226
+     },
+     {
+      "videoId": "-2C_P2N0LA8",
+      "title": "End of Line",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": {
+       "name": "TRON: Legacy - The Complete Edition (Original Motion Picture Soundtrack)",
+       "id": "MPREb_3L0yrk0Vxg5"
+      },
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_ATV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "2:37",
+      "duration_seconds": 157,
+      "creditsBrowseId": "MPTC-2C_P2N0LA8"
+     },
+     {
+      "videoId": "qFLhGq0060w",
+      "title": "I Feel It Coming ft. Daft Punk (Official Video)",
+      "artists": [
+       {
+        "name": "The Weeknd",
+        "id": "UClYV6hHlupm_S_ObS1W-DYw"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:58",
+      "duration_seconds": 298
+     },
+     {
+      "videoId": "CYKekR6661o",
+      "title": "The Writing of Fragments of Time (RAM 10th Anniversary) (feat. Todd Edwards)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "8:26",
+      "duration_seconds": 506
+     },
+     {
+      "videoId": "YiZfLvLU5Jc",
+      "title": "GLBTM (Studio Outtakes) (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "6:24",
+      "duration_seconds": 384
+     },
+     {
+      "videoId": "E5xZf1unC84",
+      "title": "Horizon Ouverture (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "2:10",
+      "duration_seconds": 130
+     },
+     {
+      "videoId": "sBvJUdBeY5s",
+      "title": "Horizon (Japan CD) (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:24",
+      "duration_seconds": 264
+     },
+     {
+      "videoId": "h5Xp4v3bhO8",
+      "title": "GL (Early Take) (Official Audio) (feat. Nile Rodgers)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "0:35",
+      "duration_seconds": 35
+     },
+     {
+      "videoId": "IuwwuuvnvCs",
+      "title": "Prime (2012 Unfinished) (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "4:48",
+      "duration_seconds": 288
+     },
+     {
+      "videoId": "DSaOvIaDQSw",
+      "title": "LYTD (Vocoder Tests) (Official Audio)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "2:11",
+      "duration_seconds": 131
+     },
+     {
+      "videoId": "DuDX6wNfjqc",
+      "title": "Daft Punk - Epilogue",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "7:58",
+      "duration_seconds": 478
+     },
+     {
+      "videoId": "WLa3JlGANuU",
+      "title": "Within (Drumless Edition) (Official Lyric Video)",
+      "artists": [
+       {
+        "name": "Daft Punk",
+        "id": "UCRr1xG_2WIDs18a6cIiCxeA"
+       }
+      ],
+      "album": null,
+      "likeStatus": "INDIFFERENT",
+      "inLibrary": false,
+      "pinnedToListenAgain": false,
+      "isAvailable": true,
+      "isExplicit": false,
+      "videoType": "MUSIC_VIDEO_TYPE_OMV",
+      "views": null,
+      "communityVoteStatus": null,
+      "duration": "3:52",
+      "duration_seconds": 232
+     }
+    ],
+    "duration_seconds": 8745
+   }
+  },
+  "charts": {
+   "method": "get_charts",
+   "args": [],
+   "kwargs": {
+    "country": "US"
+   },
+   "result": {
+    "countries": {
+     "selected": {
+      "text": "United States"
+     },
+     "options": [
+      "US",
+      "ZZ",
+      "AR",
+      "AU",
+      "AT",
+      "BE",
+      "BO",
+      "BR",
+      "CA",
+      "CL",
+      "CO",
+      "CR",
+      "CZ",
+      "DK",
+      "DO",
+      "EC",
+      "EG",
+      "SV",
+      "EE",
+      "FI",
+      "FR",
+      "DE",
+      "GT",
+      "HN",
+      "HK",
+      "HU",
+      "IS",
+      "IN",
+      "ID",
+      "IE",
+      "IL",
+      "IT",
+      "JP",
+      "KE",
+      "LU",
+      "MY",
+      "MX",
+      "NL",
+      "NZ",
+      "NI",
+      "NG",
+      "NO",
+      "PA",
+      "PY",
+      "PE",
+      "PH",
+      "PL",
+      "PT",
+      "RO",
+      "RU",
+      "SA",
+      "RS",
+      "SG",
+      "ZA",
+      "KR",
+      "ES",
+      "SE",
+      "CH",
+      "TW",
+      "TZ"
+     ]
+    },
+    "videos": [
+     {
+      "title": "Top 100 Live Performances - United States",
+      "playlistId": "PL4fGSI1pDJn4yCNzulPkUbxgr4pl0gmI-"
+     },
+     {
+      "title": "Trending 20 United States",
+      "playlistId": "OLAK5uy_kNWGJvgWVqlt5LsFDL9Sdluly4M8TvGkM"
+     },
+     {
+      "title": "Daily Top Music Videos - United States",
+      "playlistId": "PL4fGSI1pDJn61unMfmrUSz68RT8IFFnks"
+     },
+     {
+      "title": "Top 100 Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn69On1f-8NAvX_CYlx7QyZc"
+     }
+    ],
+    "genres": [
+     {
+      "title": "Top 50 Jazz Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn7Wkr6Ll6ds1AhA42rT8uaU"
+     },
+     {
+      "title": "Top 50 Hip Hop Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn4fmCoF1vKHLtivI0f9yHiF"
+     },
+     {
+      "title": "Top 50 Country & Americana Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn4EBsWVeFpcSAVOFMfhyipg"
+     },
+     {
+      "title": "Top 50 Hard Rock & Metal Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn4w4wTTgOmP_S80PoCtbGrL"
+     },
+     {
+      "title": "Top 50 Dance & Electronic Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn4rBU0RHnR6-b1_uE20CzRH"
+     },
+     {
+      "title": "Top 50 Rock Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn5LOptOQixqnzXNGjNXAgYY"
+     },
+     {
+      "title": "Top 50 Latin Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn5O8siDeZuI_4hbk6JWtTX1"
+     },
+     {
+      "title": "Top 50 Pop Music Videos United States",
+      "playlistId": "PL4fGSI1pDJn77aK7sAW2AT0oOzo5inWY8"
+     }
+    ],
+    "artists": [
+     {
+      "title": "HEELMATIC",
+      "browseId": "MPREb_62NdYdZuwLQ",
+      "subscribers": "Westside",
+      "rank": "1",
+      "trend": "up"
+     },
+     {
+      "title": "Hamilton (Original Broadway Cast Recording)",
+      "browseId": "MPREb_iNWH4dO6PQO",
+      "subscribers": "Lin-Manuel",
+      "rank": "2",
+      "trend": "neutral"
+     },
+     {
+      "title": "GOOD DOPE SELL ITSELF",
+      "browseId": "MPREb_UDTw0s0MAIe",
+      "subscribers": "Belly",
+      "rank": "3",
+      "trend": "up"
+     },
+     {
+      "title": "FRESH (Bonus Track)",
+      "browseId": "MPREb_0A68Xn9lRZr",
+      "subscribers": "Lil",
+      "rank": "4",
+      "trend": "down"
+     },
+     {
+      "title": "#MonstersUnderMyBed",
+      "browseId": "MPREb_MJgcVkG71W4",
+      "subscribers": "Tay-K",
+      "rank": "5",
+      "trend": "up"
+     },
+     {
+      "title": "GMFU",
+      "browseId": "MPREb_O3PhPUbPhPc",
+      "subscribers": "Offset",
+      "rank": "6",
+      "trend": "up"
+     },
+     {
+      "title": "BETTER OVER TIME",
+      "browseId": "MPREb_VPWP81EmwHu",
+      "subscribers": "BigXthaPlug",
+      "rank": "7",
+      "trend": "down"
+     },
+     {
+      "title": "you seem pretty sad for a girl so in love",
+      "browseId": "MPREb_V8RKzQSrtms",
+      "subscribers": "Olivia",
+      "rank": "8",
+      "trend": "down"
+     },
+     {
+      "title": "Unfuckwitable 2",
+      "browseId": "MPREb_msEZMxRakkG",
+      "subscribers": "Babyface",
+      "rank": "9",
+      "trend": "up"
+     },
+     {
+      "title": "Cool",
+      "browseId": "MPREb_LuDa5scVpeq",
+      "subscribers": "Wiz",
+      "rank": "10",
+      "trend": "up"
+     },
+     {
+      "title": "ICEMAN",
+      "browseId": "MPREb_LjIW4hKEFIk",
+      "subscribers": "Drake",
+      "rank": "11",
+      "trend": "down"
+     },
+     {
+      "title": "Legendary Love",
+      "browseId": "MPREb_ELvPyswqhkw",
+      "subscribers": "Snoh",
+      "rank": "12",
+      "trend": "up"
+     },
+     {
+      "title": "Trouble Mountain",
+      "browseId": "MPREb_7cIZnWHcsa1",
+      "subscribers": "Aesop",
+      "rank": "13",
+      "trend": "up"
+     },
+     {
+      "title": "Carnaval De Luz",
+      "browseId": "MPREb_BuM0bXSq0R9",
+      "subscribers": "U2",
+      "rank": "14",
+      "trend": "up"
+     },
+     {
+      "title": "STILL SLEEP ??",
+      "browseId": "MPREb_aS3T8y4zM25",
+      "subscribers": "Sleepy",
+      "rank": "15",
+      "trend": "up"
+     },
+     {
+      "title": "NO ME ARREPIENTO DE SENTIR TANTO",
+      "browseId": "MPREb_gtAqZBtFDvm",
+      "subscribers": "KAROL",
+      "rank": "16",
+      "trend": "down"
+     },
+     {
+      "title": "A Friend of Ours 2",
+      "browseId": "MPREb_yxNYzAoumLg",
+      "subscribers": "Benny",
+      "rank": "17",
+      "trend": "up"
+     },
+     {
+      "title": "ARIRANG",
+      "browseId": "MPREb_eSR1QCwkrKw",
+      "subscribers": "BTS",
+      "rank": "18",
+      "trend": "down"
+     },
+     {
+      "title": "The Great Divide: The Last Of The Bugs",
+      "browseId": "MPREb_lGEmdyqhFN5",
+      "subscribers": "Noah",
+      "rank": "19",
+      "trend": "down"
+     },
+     {
+      "title": "Hadestown (Original Broadway Cast Recording)",
+      "browseId": "MPREb_gIabrzkEtSR",
+      "subscribers": "Ana\u00efs",
+      "rank": "20",
+      "trend": "down"
+     },
+     {
+      "title": "Pirouette",
+      "browseId": "MPREb_S6S8dAWTTva",
+      "subscribers": "2hollis",
+      "rank": "21",
+      "trend": "up"
+     },
+     {
+      "title": "No Hay \u00c1ngeles Aqu\u00ed",
+      "browseId": "MPREb_9vdEsaWCcrk",
+      "subscribers": "Victor",
+      "rank": "22",
+      "trend": "down"
+     },
+     {
+      "title": "Heavy Is The Crown",
+      "browseId": "MPREb_r0IHEREKfPC",
+      "subscribers": "Anderson",
+      "rank": "23",
+      "trend": "down"
+     },
+     {
+      "title": "DROWNED GOD",
+      "browseId": "MPREb_BS26b9Jydbs",
+      "subscribers": "Terror",
+      "rank": "24",
+      "trend": "up"
+     },
+     {
+      "title": "Westside Whimsy",
+      "browseId": "MPREb_OUh6Wf5Cn8H",
+      "subscribers": "Jhen\u00e9",
+      "rank": "25",
+      "trend": "down"
+     },
+     {
+      "title": "Christmas",
+      "browseId": "MPREb_KvDnW2e9YmO",
+      "subscribers": "Michael",
+      "rank": "26",
+      "trend": "up"
+     },
+     {
+      "title": "Don't Look Down",
+      "browseId": "MPREb_7Tqkp1pDodU",
+      "subscribers": "Rod",
+      "rank": "27",
+      "trend": "down"
+     },
+     {
+      "title": "Take Care (Deluxe)",
+      "browseId": "MPREb_7BhsOFvMuO4",
+      "subscribers": "Drake",
+      "rank": "28",
+      "trend": "up"
+     },
+     {
+      "title": "Drummer Boy (Original Motion Picture Soundtrack)",
+      "browseId": "MPREb_wM1Y7u2a3vp",
+      "subscribers": "for",
+      "rank": "29",
+      "trend": "down"
+     },
+     {
+      "title": "The Hunger Games: Sunrise on the Reaping - The Album",
+      "browseId": "MPREb_3NprYDK4hBj",
+      "subscribers": "The",
+      "rank": "30",
+      "trend": "up"
+     },
+     {
+      "title": "LA POSTAL",
+      "browseId": "MPREb_qYGSKOj0Cy1",
+      "subscribers": "Daddy",
+      "rank": "31",
+      "trend": "down"
+     },
+     {
+      "title": "HABIBTI (FOMO)",
+      "browseId": "MPREb_L2anhKI1Knd",
+      "subscribers": "Drake",
+      "rank": "32",
+      "trend": "up"
+     },
+     {
+      "title": "Next Time, Believe Me",
+      "browseId": "MPREb_1cQAaJpy1I0",
+      "subscribers": "Snow",
+      "rank": "33",
+      "trend": "down"
+     },
+     {
+      "title": "The Life of a Showgirl: The Encore",
+      "browseId": "MPREb_L64BnYDQpHZ",
+      "subscribers": "Taylor",
+      "rank": "34",
+      "trend": "down"
+     },
+     {
+      "title": "Popstar",
+      "browseId": "MPREb_UkJNOQbd1RK",
+      "subscribers": "Tinashe",
+      "rank": "35",
+      "trend": "up"
+     },
+     {
+      "title": "Forever Or Never",
+      "browseId": "MPREb_8m3uivFbKMt",
+      "subscribers": "Jay",
+      "rank": "36",
+      "trend": "up"
+     },
+     {
+      "title": "All Eyes on Shiest",
+      "browseId": "MPREb_5vi8k0Y1zKL",
+      "subscribers": "Pooh",
+      "rank": "37",
+      "trend": "down"
+     },
+     {
+      "title": "The Dark Side of the Moon",
+      "browseId": "MPREb_nHbCAGX6uUL",
+      "subscribers": "Pink",
+      "rank": "38",
+      "trend": "up"
+     },
+     {
+      "title": "petal",
+      "browseId": "MPREb_LRfu61MqLoU",
+      "subscribers": "Ariana",
+      "rank": "39",
+      "trend": "down"
+     },
+     {
+      "title": "Reminiscing",
+      "browseId": "MPREb_j2RUnBUHlXV",
+      "subscribers": "Montana",
+      "rank": "40",
+      "trend": "up"
+     },
+     {
+      "title": "Jailer 2 (Original Motion Picture Soundtrack)",
+      "browseId": "MPREb_XwMBO3V0enm",
+      "subscribers": "Anirudh",
+      "rank": "41",
+      "trend": "up"
+     },
+     {
+      "title": "Escapism Vol. II",
+      "browseId": "MPREb_pHWcDB4IdcC",
+      "subscribers": "Levity",
+      "rank": "42",
+      "trend": "up"
+     },
+     {
+      "title": "Meteora 20th Anniversary Edition",
+      "browseId": "MPREb_DOhy8PyMH41",
+      "subscribers": "Linkin",
+      "rank": "43",
+      "trend": "neutral"
+     },
+     {
+      "title": "O My Beloved",
+      "browseId": "MPREb_g57fCxwlosV",
+      "subscribers": "Kings",
+      "rank": "44",
+      "trend": "down"
+     },
+     {
+      "title": "Lost Weekend",
+      "browseId": "MPREb_IrTVSodLnvP",
+      "subscribers": "Phoebe",
+      "rank": "45",
+      "trend": "up"
+     },
+     {
+      "title": "ECLIPSE",
+      "browseId": "MPREb_qGkKj2msUA7",
+      "subscribers": "B2K",
+      "rank": "46",
+      "trend": "down"
+     },
+     {
+      "title": "Honeysmakk",
+      "browseId": "MPREb_GnMEhFulp61",
+      "subscribers": "HoneyKomb",
+      "rank": "47",
+      "trend": "up"
+     },
+     {
+      "title": "The Black Parade",
+      "browseId": "MPREb_ZgWMotVlM2a",
+      "subscribers": "My",
+      "rank": "48",
+      "trend": "down"
+     },
+     {
+      "title": "It was only a dream",
+      "browseId": "MPREb_ugHQfSI8wEC",
+      "subscribers": "Amira",
+      "rank": "49",
+      "trend": "up"
+     },
+     {
+      "title": "Mud",
+      "browseId": "MPREb_0B7VSbvCk4h",
+      "subscribers": "Remi",
+      "rank": "50",
+      "trend": "up"
+     }
+    ]
+   }
+  }
+ }
+}

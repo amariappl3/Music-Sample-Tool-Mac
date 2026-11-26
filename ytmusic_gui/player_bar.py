@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from ytmusic_cli import services
 
-from .common import format_time, plain_label
+from .common import DeferredRefresh, format_time, plain_label
 from .icons import make_icon
 from .workers import JobRunner
 
@@ -34,7 +34,7 @@ class _ClickJumpsStyle(QProxyStyle):
         return super().styleHint(hint, option, widget, returnData)
 
 
-class PlayerBar(QWidget):
+class PlayerBar(QWidget, DeferredRefresh):
     """Previous / Play-Pause / Next / Stop, the current title, and the progress you can jump in.
 
     Signal:
@@ -168,10 +168,6 @@ class PlayerBar(QWidget):
         self._poll.submit(services.player_status, self.show_status,
                           lambda message, bug: self._report(message, True), "Player status")
 
-    def _poll_idle(self, busy: bool) -> None:
-        """The poller is free again: run a refresh that had to wait."""
-        if not busy and self._again:
-            self.refresh()
 
     def _user_holds_bar(self) -> bool:
         """True while you drag the bar, or a jump is on its way: refreshes then leave it alone."""

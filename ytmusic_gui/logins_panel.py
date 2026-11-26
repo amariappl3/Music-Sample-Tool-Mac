@@ -37,6 +37,14 @@ class LoginsPanel(QWidget):
         self._runner, self._report = logins, report
         self._settings: Optional[services.LoginSettings] = None
 
+        self._build_widgets()
+        self._build_layout()
+        self._connect_signals()
+
+
+
+    def _build_widgets(self) -> None:
+        """Create the status box, the login and cookie-profile controls and their tooltips."""
         self.status = QPlainTextEdit()
         self.status.setReadOnly(True)
         self.status.setPlaceholderText("The state of your logins appears here once the window is ready.")
@@ -73,6 +81,9 @@ class LoginsPanel(QWidget):
         self.encrypt_old_button = QPushButton("Encrypt older profiles ...")
         self.encrypt_old_button.setToolTip("Profiles saved before 14.4.0 are plain text and no longer used: "
                                            "encrypt them with your password (the plain copies are then deleted)")
+
+    def _build_layout(self) -> None:
+        """Place the controls: the explanation, the status, the login and sign-in rows, then the cookie profiles."""
         folder_row = QWidget()
         folder_layout = QHBoxLayout(folder_row)
         for widget in (self.folder_label, self.folder_change_button, self.folder_default_button):
@@ -115,6 +126,8 @@ class LoginsPanel(QWidget):
         layout.addLayout(auth_row)
         layout.addWidget(self.profiles)
 
+    def _connect_signals(self) -> None:
+        """Connect every control to its action. Checkboxes use clicked, never toggled, so refresh() never triggers a setting."""
         self.use_button.clicked.connect(self.use_selected)
         self.signin_button.clicked.connect(self.sign_in)
         self.logout_button.clicked.connect(self.log_out)

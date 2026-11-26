@@ -553,25 +553,84 @@ other = {"artist": "Daft Punk", "album": "Musique Vol. 1", "title": "Around The 
 real_input = builtins.input
 with open(os.devnull, "w") as devnull, __import__("contextlib").redirect_stdout(devnull), \
         __import__("contextlib").redirect_stderr(devnull):
-    builtins.input = answers("2")
+    builtins.input = answers("5")
     chose_acoustid = tagging._prompt_conflict_resolution_locked(default, other)
+    builtins.input = answers("2")
+    chose_youtube = tagging._prompt_conflict_resolution_locked(default, other)
     builtins.input = answers("3", "-rf Artist", "", "My Title", "7")
     custom = tagging._prompt_conflict_resolution_locked(default, other)
+    builtins.input = answers("1")
+    chose_nothing = tagging._prompt_conflict_resolution_locked(default, other)
+    builtins.input = answers("4")
+    chose_replace = tagging._prompt_conflict_resolution_locked(default, other)
     builtins.input = answers()
     on_eof = tagging._prompt_conflict_resolution_locked(default, other)
     builtins.input = answers(*["x"] * 20)
     on_junk = tagging._prompt_conflict_resolution_locked(default, other)
+    builtins.input = answers("x", "1")
+    after_junk = tagging._prompt_conflict_resolution_locked(default, other)
+    real_ready = tagging._acoustid_ready
+    tagging._acoustid_ready = lambda: (False, "no key")
+    try:
+        builtins.input = answers("5")  # pyacoustid off: 5 is not an option, so this is junk
+        five_hidden = tagging._prompt_redownload_action_locked(local_song, default)
+    finally:
+        tagging._acoustid_ready = real_ready
     builtins.input = answers("2")
-    redo = tagging._prompt_redownload_action_locked(local_song)
+    redo = tagging._prompt_redownload_action_locked(local_song, default)
     builtins.input = answers("")
-    redo_empty = tagging._prompt_redownload_action_locked(local_song)
+    redo_empty = tagging._prompt_redownload_action_locked(local_song, default)
+    builtins.input = answers("1")
+    redo_nothing = tagging._prompt_redownload_action_locked(local_song, default)
 builtins.input = real_input
-check("tag question: 2 takes AcoustID's tags (keeping your track number)",
-      chose_acoustid["album"] == "Musique Vol. 1" and chose_acoustid["track_number"] == 1)
-check("... 3 takes typed tags; an empty answer keeps YouTube's", custom["album"] == "Homework"
-      and custom["title"] == "My Title" and custom["track_number"] == 7)
-check("... no input, or too many wrong answers: YouTube's tags", on_eof == default and on_junk == default)
-check("already downloaded: 2 is re-tag, an empty answer keeps the file", redo == "retag" and redo_empty == "skip")
+check("tag question: 5 takes AcoustID's tags (keeping your track number)",
+      chose_acoustid[0] == "acoustid" and chose_acoustid[1]["album"] == "Musique Vol. 1"
+      and chose_acoustid[1]["track_number"] == 1)
+check("... 2 re-tags with YouTube's tags; 3 takes typed tags (an empty answer keeps YouTube's)",
+      chose_youtube == ("youtube", default) and custom[0] == "custom"
+      and custom[1]["album"] == "Homework" and custom[1]["title"] == "My Title"
+      and custom[1]["track_number"] == 7)
+check("... 1 is do nothing (no tags); 4 is replace (no tags)",
+      chose_nothing == ("nothing", None) and chose_replace == ("replace", None)
+      and after_junk == ("nothing", None))
+check("... no input, or too many wrong answers: the file is left as downloaded", on_eof == ("nothing", None)
+      and on_junk == ("nothing", None))
+check("already downloaded: 2 is re-tag with YouTube's tags, an empty answer or 1 keeps the file",
+      redo == ("youtube", default) and redo_empty == ("nothing", None) and redo_nothing == ("nothing", None))
+check("already downloaded, pyacoustid off: 5 is not offered (typed 5 is refused)",
+      five_hidden == ("nothing", None))
+
+# Option 1 "do nothing" in the conflict prompt: the whole step writes no tags. Prompt, AcoustID and the
+# re-tag are replaced by fakes for this block only.
+retag_calls: list[tuple] = []
+saved_step = (download._sidecar_verify, download._prompt_conflict_resolution, download._retag_existing)
+download._sidecar_verify = lambda path: other
+download._retag_existing = lambda *args: (retag_calls.append(args), (True, ""))[1]
+fake_task = types.SimpleNamespace(number=1, total=1, url="https://example.invalid/v", video_id="v1")
+fake_names = types.SimpleNamespace(artist="Daft Punk", album="Homework", title="Around the World",
+                                   track_number=1, track_total=None)
+fake_lib = types.SimpleNamespace(record=lambda *args, **kwargs: None)
+try:
+    download._prompt_conflict_resolution = lambda d, s: ("nothing", None)
+    step_nothing = download._check_tags_with_acoustid(fake_task, fake_lib, fake_names,
+                                                      Path("song.m4a"), mode="ask")
+    calls_after_nothing = len(retag_calls)
+    download._prompt_conflict_resolution = lambda d, s: ("replace", None)
+    step_replace = download._check_tags_with_acoustid(fake_task, fake_lib, fake_names,
+                                                      Path("song.m4a"), mode="ask")
+    calls_after_replace = len(retag_calls)
+    download._prompt_conflict_resolution = lambda d, s: ("youtube", dict(default))
+    download._check_tags_with_acoustid(fake_task, fake_lib, fake_names, Path("song.m4a"), mode="ask")
+    calls_after_retag = len(retag_calls)
+finally:
+    download._sidecar_verify, download._prompt_conflict_resolution, download._retag_existing = saved_step
+check("conflict step, option 1: no result, no tags written",
+      step_nothing is None and calls_after_nothing == 0,
+      f"result={step_nothing!r}, re-tags={calls_after_nothing}")
+check("conflict step, option 4: asks for the download again, no tags written",
+      step_replace == download._DOWNLOAD_AGAIN and calls_after_replace == 0,
+      f"result={step_replace!r}, re-tags={calls_after_replace}")
+check("conflict step, option 2 still re-tags once", calls_after_retag == 1, f"re-tags={calls_after_retag}")
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 

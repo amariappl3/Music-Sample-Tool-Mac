@@ -30,8 +30,9 @@ from .storage import _true_category, LibraryIndex
 from .downloader_state import _dl_file, _notice_set
 from .job_notes import job_scope, prune_old_logs
 from .keyring_logins import _is_unlocked_copy
-from .download import _download_track_safely, Question, TrackTask
-from .tagging import _retag_existing
+from .download import _download_track_safely, Question, TrackTask, sweep_leftovers
+from .tagging import _acoustid_ready, _retag_existing
+from .answers import ALIASES, MENU_KINDS, custom_tags, menu_keys
 from .downloader_client import (
     _desktop_notice, _dl_connect, _dl_read_line, _load_reports, _QUESTION_CHOICES, _save_report,
 )
@@ -182,6 +183,7 @@ class _ParkedItem:
     retry_answer: Optional[str] = None
     retry_login: Optional[str] = None
     login: Optional[str] = None
+    tags: Optional[dict[str, Any]] = None
 
 
 def _album_check_note(kind: str, expected: Optional[int], queued: int) -> Optional[str]:
@@ -260,6 +262,7 @@ class DownloaderSession:
         self.questions: list[_ParkedItem] = []
         self.resolving: Optional[_ParkedItem] = None
         self.libraries: dict[str, "LibraryIndex"] = {}
+        self._swept: set[str] = set()   # libraries already swept for leftovers
         # Job numbers carry on from the saved reports, so "Job 7" is never two different jobs.
         self.next_job = 1 + max((r["job"] for r in _load_reports() if isinstance(r.get("job"), int)), default=0)
         self.next_question = 1
@@ -271,6 +274,17 @@ class DownloaderSession:
         self.banner_on = False
         self.idle_since = time.monotonic()
         self.threads: list[threading.Thread] = []
+
+    def _sweep_once(self, root: Path) -> None:
+        """Remove what an interrupted run left in one library (once per library, per run of the tool).
+
+        Called by: DownloaderSession._run_track().
+        """
+        with self.cond:
+            if str(root) in self._swept:
+                return
+            self._swept.add(str(root))
+        sweep_leftovers(root)
 
     def start_threads(self) -> None:
         """Start download threads 1 and 2 and the question thread (thread 3).
@@ -397,8 +411,8 @@ class DownloaderSession:
                 lib = self.libraries[str(root)] = LibraryIndex(root)
             return lib
 
-    def _run_track(self, task: TrackTask, mode: str,
-                   answer: Optional[str] = None) -> tuple[bool, str, Optional[Question]]:
+    def _run_track(self, task: TrackTask, mode: str, answer: Optional[str] = None,
+                   answer_tags: Optional[dict[str, Any]] = None) -> tuple[bool, str, Optional[Question]]:
         """Download one track in its own staging folder. Returns (ok, message, question).
 
         If the same video is already being downloaded by another thread, this
@@ -414,9 +428,10 @@ class DownloaderSession:
         staging: Optional[Path] = None
         try:
             root = Path(task.library_root)
+            self._sweep_once(root)
             staging = _new_staging_dir(root)
             _url, ok, msg, question = _download_track_safely(
-                task, self._library_for(root), staging, mode=mode, answer=answer)
+                task, self._library_for(root), staging, mode=mode, answer=answer, answer_tags=answer_tags)
             return ok, msg, question
         except Exception as exc:
             return False, f"could not run: {_clamp_text(str(exc), 200)}", None
@@ -576,7 +591,7 @@ class DownloaderSession:
             _desktop_notice()
 
     def answer_question(self, item_id: Any, choice: Any, apply_all: Any = False,
-                        login: Any = None) -> dict[str, Any]:
+                        login: Any = None, tags: Any = None) -> dict[str, Any]:
         """Handle an "answer" request: record the answer so thread 3 can carry on.
 
         apply_all=True also SAVES the answer for this problem (see
@@ -601,16 +616,28 @@ class DownloaderSession:
                 return {"ok": False, "error": "a saved keyring login must be opened before it is sent"}
             if choice != "login":
                 return {"ok": False, "error": "a login goes only with the answer 'login'"}
+        if type(choice) is not str:
+            return {"ok": False, "error": "that is not one of the choices"}
+        choice = ALIASES.get(choice, choice)           # words from older versions
+        checked_tags: Optional[dict[str, Any]] = None
+        if choice == "custom":
+            checked_tags, problem = custom_tags(tags)
+            if checked_tags is None:
+                return {"ok": False, "error": problem}
+        elif tags is not None:
+            return {"ok": False, "error": "tags go only with the answer 'custom'"}
         with self.cond:
             item = next((q for q in self.questions if q.id == item_id), None)
             if item is None:
                 return {"ok": False, "error": "no such question (it may have been answered or expired)"}
-            allowed = [key for key, _label in _QUESTION_CHOICES.get(item.question.kind, ())]
-            if choice not in allowed:
+            if choice not in self._offered_words(item.question.kind):
                 return {"ok": False, "error": "that is not one of the choices"}
             if item.answer is not None:
                 return {"ok": False, "error": "that question is already answered"}
+            if choice == "custom" and apply_all:
+                return {"ok": False, "error": "custom tags are for one track and cannot be saved for all"}
             item.answer = str(choice)
+            item.tags = checked_tags
             item.login = login
             item.by_rule = False
             if login is not None and _is_unlocked_copy(login):
@@ -712,8 +739,9 @@ class DownloaderSession:
     def _resolve_question(self, item: _ParkedItem) -> None:
         """Carry out one answered question and save the result as a report.
 
-        A "tags" question only re-tags a file already in the library. The
-        others run the normal download steps again with the answer. A
+        A "tags" question re-tags a file already in the library, except
+        "replace", which runs the download again. The others run the normal
+        download steps again with the answer (and any custom tags). A
         "failed" question either gives up ("drop") or tries the same answer
         again ("retry"). If an answer that thread 3 filled in from your SAVED
         answers does not work (another question comes up, or it fails), the
@@ -737,10 +765,10 @@ class DownloaderSession:
         follow_up: Optional[Question] = None
         with job_scope(item.job_id, title) as collected:
             try:
-                if question.kind == "tags":
-                    ok, msg = self._apply_tag_answer(task, question.detail, choice)
+                if question.kind == "tags" and choice != "replace":
+                    ok, msg = self._apply_tag_answer(task, question.detail, choice, item.tags)
                 else:
-                    ok, msg, follow_up = self._run_track(task, "park", choice)
+                    ok, msg, follow_up = self._run_track(task, "park", choice, answer_tags=item.tags)
             except Exception as exc:
                 ok, msg = False, f"unexpected error: {_clamp_text(str(exc), 200)}"
         notes = collected.take()
@@ -762,30 +790,58 @@ class DownloaderSession:
                      parked=0 if parked_again else -1, notes=notes,
                      answered=0 if item.by_rule else 1, auto=1 if item.by_rule else 0)
 
-    def _apply_tag_answer(self, task: TrackTask, detail: dict[str, Any],
-                          choice: str) -> tuple[bool, str]:
-        """Carry out the answer to a "tags" question. Returns (ok, message).
+    def _apply_tag_answer(self, task: TrackTask, detail: dict[str, Any], choice: str,
+                          custom: Optional[dict[str, Any]] = None) -> tuple[bool, str]:
+        """Carry out a re-tag answer to a "tags" question. Returns (ok, message).
 
-        "keep" changes nothing. "acoustid" re-tags the file with AcoustID's
-        artist, album and title (the file must still be inside the library).
+        "nothing" changes nothing. "youtube" uses YouTube's tags (the track's own),
+        "custom" the tags typed for it, "acoustid" AcoustID's artist, album and
+        title. The file must still be inside the library. "replace" is not handled
+        here: it downloads the track again (see _resolve_question).
         detail is the question's detail (the file and AcoustID's tags).
         Called by: DownloaderSession._resolve_question().
         """
-        if choice == "keep":
-            return True, "kept YouTube's tags"
+        if choice == "nothing":
+            return True, "left the file as downloaded"
         root = Path(task.library_root)
         path = Path(str(detail.get("path") or ""))
         try:
             path.resolve(strict=True).relative_to(root.resolve(strict=True))
         except (OSError, ValueError, RuntimeError):
             return False, "the file is no longer inside the library"
-        artist = _true_category(str(detail.get("artist") or ""), _true_category(task.artist, FALLBACK_ARTIST))
-        album = _true_category(str(detail.get("album") or ""), _true_category(task.album, FALLBACK_ALBUM))
-        title = _true_category(str(detail.get("title") or ""), _true_category(task.title, task.video_id))
-        ok, msg = _retag_existing(path, artist, album, title, task.track_number, task.track_total)
+        number: Optional[int] = task.track_number
+        if choice == "custom":
+            if custom is None:
+                return False, "no custom metadata was given for this track"
+            artist, album, title = custom["artist"], custom["album"], custom["title"]
+            number = custom["track_number"]
+        elif choice == "youtube":
+            artist = _true_category(task.artist, FALLBACK_ARTIST)
+            album = _true_category(task.album, FALLBACK_ALBUM)
+            title = _true_category(task.title, task.video_id)
+        elif choice == "acoustid":
+            artist = _true_category(str(detail.get("artist") or ""), _true_category(task.artist, FALLBACK_ARTIST))
+            album = _true_category(str(detail.get("album") or ""), _true_category(task.album, FALLBACK_ALBUM))
+            title = _true_category(str(detail.get("title") or ""), _true_category(task.title, task.video_id))
+        else:
+            return False, f"unknown answer {choice!r}"
+        ok, msg = _retag_existing(path, artist, album, title, number, task.track_total)
         if ok:
             self._library_for(root).record(task.video_id, path, artist=artist, album=album, title=title)
         return ok, msg
+
+    def _offered_words(self, kind: str) -> tuple[str, ...]:
+        """The answer words a question of `kind` accepts right now.
+
+        A numbered menu offers option 5 (AcoustID) only when AcoustID can run.
+        A "tags" question only exists because AcoustID ran, so it always has it.
+        Called by: DownloaderSession.answer_question(), DownloaderSession.status().
+        """
+        if kind == "tags":
+            return menu_keys(acoustid_on=True)
+        if kind == "exists":
+            return menu_keys(acoustid_on=_acoustid_ready()[0])
+        return tuple(key for key, _label in _QUESTION_CHOICES.get(kind, ()))
 
     # ---- the socket side ------------------------------------------------------
 
@@ -813,6 +869,8 @@ class DownloaderSession:
                                "detail": q.question.detail,
                                "answered": q.answer is not None,
                                "same_as": _question_signature(q.question),
+                               "choices": (list(self._offered_words(q.question.kind))
+                                           if q.question.kind in MENU_KINDS else None),
                                "manual": q.manual,
                                "covered": q.answer is None and not self._needs_you_locked(q)}
                               for q in self.questions],
@@ -912,7 +970,7 @@ class DownloaderSession:
             elif op == "answer":
                 reply = self.answer_question(request.get("id"), request.get("choice"),
                                              request.get("apply_all", False),
-                                             request.get("login"))
+                                             request.get("login"), request.get("tags"))
             elif op == "stop":
                 reply = self.stop()
             else:

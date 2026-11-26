@@ -46,7 +46,7 @@ SECTIONS (each result line starts with its letter and number)
     F  Browser check: ownership rules, every program in /usr/bin, long
        symlink chains, the browser start environment
     G  mpv's private folders and sockets, many at once
-    H  14.4.4.py refusing code another account could change; libraries
+    H  14.4.4_Mac.py refusing code another account could change; libraries
        checked before loading; installed libraries match requirements.lock;
        H14 known holes in them (pip-audit, whenever pypi.org is reachable);
        H15 YouTube's sign-in wording still recognised (with --network)
@@ -106,7 +106,7 @@ from pathlib import Path
 
 # ---------------------------------------------------------------- options
 ap = argparse.ArgumentParser(description="Stress test for 14.4.4 (see the top of this file).")
-ap.add_argument("project", nargs="?", help="folder holding 14.4.4.py and ytmusic_cli/ "
+ap.add_argument("project", nargs="?", help="folder holding 14.4.4_Mac.py and ytmusic_cli/ "
                 "(default: one folder up from this file)")
 ap.add_argument("--quick", action="store_true", help="fewer repetitions")
 ap.add_argument("--real", action="store_true", help="also run the old real-environment check")
@@ -125,14 +125,14 @@ _HERE = Path(__file__).resolve().parent
 
 
 def _holds_13(folder: Path) -> bool:
-    """True if `folder` has 14.4.4.py and the ytmusic_cli folder."""
-    return (folder / "14.4.4.py").is_file() and (folder / "ytmusic_cli").is_dir()
+    """True if `folder` has 14.4.4_Mac.py and the ytmusic_cli folder."""
+    return (folder / "14.4.4_Mac.py").is_file() and (folder / "ytmusic_cli").is_dir()
 
 
 # 14.4.4 is the folder given, else this file's own folder, else the one above it.
 PROJECT = (Path(OPT.project).resolve() if OPT.project
            else next((f for f in (_HERE, _HERE.parent) if _holds_13(f)), _HERE))
-ENTRY = PROJECT / "14.4.4.py"
+ENTRY = PROJECT / "14.4.4_Mac.py"
 # The lock this system uses (14.1.3_Mac): a Mac has its own, made on the Mac.
 LOCK_NAME = "requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock"
 # The adapter for the old suites: next to this file, or in any tests* folder of the project.
@@ -140,7 +140,7 @@ ADAPTER = next((p for p in [_HERE / "compat_single_module.py",
                             *sorted(PROJECT.glob("tests*/compat_single_module.py"))] if p.is_file()),
                PROJECT / "tests" / "compat_single_module.py")
 if not _holds_13(PROJECT):
-    sys.exit(f"{PROJECT} does not hold 14.4.4.py and ytmusic_cli/.\n"
+    sys.exit(f"{PROJECT} does not hold 14.4.4_Mac.py and ytmusic_cli/.\n"
              "Pass the folder that does, e.g.:  python tests/stress_14_4_4.py ~/path/to/folder")
 if os.getuid() == 0:
     sys.exit("Run this as your normal account, not root: the ownership checks need it.")
@@ -251,7 +251,7 @@ sys.path.insert(0, str(PROJECT))
 
 
 def cli(*args: str, timeout: float = 60, cwd: Path = WORK, env: dict | None = None):
-    """Run 14.4.4.py in the throw-away HOME. Returns (exit code, stdout+stderr, seconds)."""
+    """Run 14.4.4_Mac.py in the throw-away HOME. Returns (exit code, stdout+stderr, seconds)."""
     start = time.monotonic()
     try:
         done = subprocess.run([sys.executable, str(ENTRY), "--no-tracker", *args], capture_output=True,
@@ -595,7 +595,7 @@ try:
     # ====================================================================== A
     if section("A", "Code integrity"):
         code, text, secs = cli("--version")
-        check("14.4.4.py starts and reports 14.4.4", code == 0 and "14.4.4" in text, text.strip()[:200], secs)
+        check("14.4.4_Mac.py starts and reports 14.4.4", code == 0 and "14.4.4" in text, text.strip()[:200], secs)
         for name in MODULES:
             start = time.monotonic()
             done = subprocess.run([sys.executable, "-c", f"import ytmusic_cli.{name}"], cwd=PROJECT,
@@ -632,7 +632,7 @@ try:
         check("no shell=True, eval() or exec()", not risky, ", ".join(risky[:8]))
         check("no bare `except:`", not silent, ", ".join(silent[:8]))
         import ytmusic_cli
-        check("ytmusic_cli.__version__ is 14.4.4", ytmusic_cli.__version__ == "14.4.4", ytmusic_cli.__version__)
+        check("ytmusic_cli.__version__ is 14.4.4_Mac", ytmusic_cli.__version__ == "14.4.4_Mac", ytmusic_cli.__version__)
         start = time.monotonic()
         problems, calls = call_problems(PROJECT)
         check(f"every call to the program's own functions fits its parameters ({calls} calls)", not problems,
@@ -1251,16 +1251,16 @@ try:
         shutil.rmtree(shared, ignore_errors=True)
 
     # ====================================================================== H
-    if section("H", "14.4.4.py protects its code"):
+    if section("H", "14.4.4_Mac.py protects its code"):
         copy = SCRATCH / "copy"
         shutil.copytree(PROJECT / "ytmusic_cli", copy / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy2(ENTRY, copy / "14.4.4.py")
+        shutil.copy2(ENTRY, copy / "14.4.4_Mac.py")
 
         def start_copy():
-            """Run the copied 14.4.4.py --version."""
+            """Run the copied 14.4.4_Mac.py --version."""
             env = dict(os.environ)
             env.pop("PYTHONDONTWRITEBYTECODE", None)
-            done = subprocess.run([sys.executable, str(copy / "14.4.4.py"), "--version"],
+            done = subprocess.run([sys.executable, str(copy / "14.4.4_Mac.py"), "--version"],
                                   capture_output=True, text=True, timeout=60, env=env)
             return done.returncode, done.stdout + done.stderr
         code, text = start_copy()
@@ -1296,8 +1296,8 @@ try:
         env_libs.pop("PYTHONDONTWRITEBYTECODE", None)
 
         def start_with_libs():
-            """Run the copied 14.4.4.py with the test library folder on Python's path."""
-            done = subprocess.run([sys.executable, str(copy / "14.4.4.py"), "--version"], capture_output=True,
+            """Run the copied 14.4.4_Mac.py with the test library folder on Python's path."""
+            done = subprocess.run([sys.executable, str(copy / "14.4.4_Mac.py"), "--version"], capture_output=True,
                                   text=True, timeout=60, env=env_libs)
             return done.returncode, done.stdout + done.stderr
         code, text = start_with_libs()
@@ -1391,7 +1391,7 @@ try:
         __main__.__file__ = str(ENTRY)
 
         def downloader_pids():
-            """PIDs of downloader processes started from this 14.4.4.py."""
+            """PIDs of downloader processes started from this 14.4.4_Mac.py."""
             done = subprocess.run(["pgrep", "-f", f"{ENTRY} _downloader"], capture_output=True, text=True)
             return done.stdout.split()
         if not TOOLS["pgrep"]:
@@ -1407,7 +1407,7 @@ try:
                     if "running" in text:
                         break
                     time.sleep(0.3)
-                check(f"cycle {cycle}: starts from 14.4.4.py and reports 'running'", "running" in text,
+                check(f"cycle {cycle}: starts from 14.4.4_Mac.py and reports 'running'", "running" in text,
                       text.strip()[:200], time.monotonic() - start)
                 if cycle == 1:
                     results_box: list = []
@@ -1469,7 +1469,7 @@ try:
                 old = median_ms(OLD_PROGRAM, args)
                 text += f"   12.2.1 {old:5.0f} ms   ({100 * (1 - new / old):+.0f}% faster)"
             result("PASS" if new < 400 else "WARN", text,
-                   "" if new < 400 else "over 400 ms: check `python -X importtime 14.4.4.py ...`")
+                   "" if new < 400 else "over 400 ms: check `python -X importtime 14.4.4_Mac.py ...`")
         done = subprocess.run([sys.executable, "-X", "importtime", str(ENTRY), "cookies", "status"],
                               capture_output=True, text=True, cwd=WORK, env=env_cache)
         heavy = [m for m in ("ytmusicapi", "yt_dlp", "acoustid") if re.search(rf"\|\s+{m}$", done.stderr, re.M)]
@@ -1481,8 +1481,8 @@ try:
               f"loaded: {sorted(not_needed)}")
         check("`cookies status` does not load logging (only parallel downloads need it)",
               not re.search(r"\|\s+logging$", done.stderr, re.M),
-              "something imported logging; run: python -X importtime 14.4.4.py cookies status")
-        probe = ("import sys; sys.argv = ['14.4.4.py', 'cookies', 'status']; sys.path.insert(0, %r); "
+              "something imported logging; run: python -X importtime 14.4.4_Mac.py cookies status")
+        probe = ("import sys; sys.argv = ['14.4.4_Mac.py', 'cookies', 'status']; sys.path.insert(0, %r); "
                  "from ytmusic_cli.cli import main; main(['cookies', 'status']); "
                  "print('TRACKER-LOADED' if 'yt_tracker' in sys.modules else 'TRACKER-NOT-LOADED')" % str(PROJECT))
         done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=WORK, env=env_cache)
@@ -1523,7 +1523,7 @@ try:
         result("PASS" if share >= 90 else "WARN", f"{share:.1f}% of functions say who calls them ('Called by' / 'Used by')",
                "aim for 90% or more" if share < 90 else "")
         map_text = (PROJECT / "ytmusic_cli" / "__init__.py").read_text(encoding="utf-8")
-        unmapped = [n for n in sizes if n not in ("__init__.py", "14.4.4.py") and n not in map_text]
+        unmapped = [n for n in sizes if n not in ("__init__.py", "14.4.4_Mac.py") and n not in map_text]
         check("the module map in ytmusic_cli/__init__.py lists every module", not unmapped, ", ".join(unmapped))
 
     # ====================================================================== L
@@ -1678,7 +1678,7 @@ try:
             result("SKIP", "the window's folder (ytmusic_gui) is not there")
 
         # U7: the command line never loads the window or PySide6.
-        probe = ("import sys; sys.argv = ['14.4.4.py', 'cookies', 'status']; sys.path.insert(0, %r); "
+        probe = ("import sys; sys.argv = ['14.4.4_Mac.py', 'cookies', 'status']; sys.path.insert(0, %r); "
                  "from ytmusic_cli.cli import main\ntry:\n    main()\nexcept SystemExit:\n    pass\n"
                  "print('LOADED:', sorted(m for m in sys.modules if m.split('.')[0] in "
                  "('PySide6', 'shiboken6', 'ytmusic_gui')))" % str(PROJECT))

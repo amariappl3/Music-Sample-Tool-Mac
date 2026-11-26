@@ -59,6 +59,35 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 
 ## CHANGES IN 14.4.4 (over 14.4.3) — background warnings kept for 48 hours; AcoustID notes and lock; refusal reason in playback; review round 5 checks
 
+    - CHG  The "already downloaded" prompt and the "metadata conflict" prompt
+           are ONE numbered menu: 1 do nothing, 2 re-tag with YouTube's
+           metadata, 3 custom metadata, 4 replace the track, 5 AcoustID's
+           metadata (5 only when AcoustID can run). Options 1-4 keep their
+           numbers either way. An unanswered menu does nothing.
+    - NEW  An interrupted download is undone: Ctrl-C (or option 4) puts
+           the library index, the replaced file and created folders back.
+           Leftover staging folders, retag copies and backups older than
+           6 hours are cleaned up once per library per run. Links are never
+           followed.
+    - FIX  A password fallback for a saved login now says why (gpg-agent
+           could not be asked, or failed); it was silent before.
+    - FIX  A saved login setting that cannot be read is reported, not
+           skipped silently. A queue removal that cannot sync to mpv is
+           traced.
+    - FIX  The window waits for an answer in 30 s slices and gives up after
+           10 minutes with a loud error, so a stuck window cannot hold a
+           download thread forever.
+    - CHG  The AcoustID tag mapping is one function (tags_from_sidecar),
+           used by the menu and the re-tag path.
+    - CHG  The window and the terminal offer the SAME answers, in the same
+           order, from one list (ytmusic_cli/answers.py). The window shows a
+           pop-up with the numbered choices; "custom" opens a four-field form.
+           Answers are checked by the downloader; older words (skip, retag,
+           keep) still work. Custom tags are for one track and cannot be saved
+           for every question.
+    - DOC  help_text.py and the beginner guide describe the numbered menus,
+           the password note and the window's 10-minute limit.
+
     Fixes and checks, no new commands. The name 14.4.4 is the next release after 14.4.3 (see VERSIONING.md).
 - CHG  The AcoustID tag check says why it cannot run before a download starts (a key that is not valid,
        pyacoustid or fpcalc missing): a Note on the command line and in the window. Without a key nothing
@@ -103,6 +132,9 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 - CHG  YTMUSIC_TRACE=1 prints the yt-dlp launcher's trace lines as they happen (before, only after a
        failure).
 - CHG  The network speed checks report a dropped connection as a named FAIL and go on to the summary.
+- CHG  The three long window constructors (the Downloads, Logins and main window) are split into
+       named helpers for the widgets, the layout and the signal connections. The same widgets are
+       built in the same order; nothing changes on screen.
 - CHG  The Keychain: if it does not answer within 100 seconds, the tool waits 5 seconds, checks whether
        the change was made anyway, and tries again, up to 3 times. After the last try a boxed failure
        is printed and nothing is changed by the tool. Before, one timeout stopped the tool at once.

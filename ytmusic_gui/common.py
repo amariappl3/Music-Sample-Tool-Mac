@@ -138,6 +138,24 @@ def number_box(low: int, high: int, value: int) -> QSpinBox:
     return box
 
 
+class DeferredRefresh:
+    """Mixin for a panel with refresh() and a `_again` flag (a refresh that waited for the poller).
+
+    When the poller is free again (_poll_idle with busy False), a refresh that
+    had to wait runs now. Used by: DownloadsPanel, PlayerBar, QueuePanel.
+    """
+
+    _again: bool
+
+    def refresh(self) -> None:
+        raise NotImplementedError
+
+    def _poll_idle(self, busy: bool) -> None:
+        """The poller is free again: run a refresh that had to wait."""
+        if not busy and self._again:
+            self.refresh()
+
+
 class OptionsSection(QWidget):
     """A "More options" button and, under it, a group of options it shows or hides.
 

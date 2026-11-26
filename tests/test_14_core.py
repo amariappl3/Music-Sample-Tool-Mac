@@ -252,7 +252,8 @@ from ytmusic_cli.download import TrackTask  # noqa: E402
 SENT: list = []
 STATUS = {"ok": True, "threads": [{"thread": 1, "running": "Song", "waiting": 2}],
           "questions": [{"id": 3, "kind": "exists", "title": "Song", "answered": False,
-                         "detail": {"path": "/m/a.m4a"}, "same_as": "exists"},
+                         "detail": {"path": "/m/a.m4a"}, "same_as": "exists",
+                         "choices": ["nothing", "youtube", "custom", "replace"]},
                         {"id": 4, "kind": "tags", "title": "Other", "answered": True}]}
 
 
@@ -278,15 +279,16 @@ check("the status is data: running, the summary lines, and only the questions st
       and [q.id for q in status.questions] == [3] and status.questions[0].can_save, repr(status))
 check("... never starts the downloader", all(start is False for _p, start in SENT))
 question = status.questions[0]
-check("a question lists its answers", [k for k, _l in question.choices] == ["replace", "retag", "skip"])
+check("a question lists only the answers it offers, in menu order",
+      [k for k, _l in question.choices] == ["nothing", "youtube", "custom", "replace"], repr(question.choices))
 try:
     services.answer_download_question(question, "login")
     check("an answer that is not offered is refused", False)
 except services.YTMusicWrapperError:
     check("an answer that is not offered is refused", True)
-recorded, message = services.answer_download_question(question, "skip", apply_all=True)
+recorded, message = services.answer_download_question(question, "nothing", apply_all=True)
 check("an answer is sent (saved for the same problem when asked)",
-      recorded and SENT[-1][0] == {"op": "answer", "id": 3, "choice": "skip", "apply_all": True}, repr(SENT[-1]))
+      recorded and SENT[-1][0] == {"op": "answer", "id": 3, "choice": "nothing", "apply_all": True}, repr(SENT[-1]))
 plan = commands_download.DownloadPlan(tracks=[("AAAAAAAAAAA", "https://x/a", "A")])
 services._collect_download = lambda yt, target, kind, **kw: (yt, plan)
 yt = type("YT", (), {"library_root": _home})()

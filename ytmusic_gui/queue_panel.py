@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from ytmusic_cli import services
 from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS, YTMusicWrapperError
 
-from .common import HintList, OptionsSection, ask_yes_no, clean, number_box, plain_label, primary, text_box
+from .common import DeferredRefresh, HintList, OptionsSection, ask_yes_no, clean, number_box, plain_label, primary, text_box
 from .workers import JobRunner
 
 _REFRESH_MS = 3000
@@ -22,7 +22,7 @@ _EMPTY_HINT = ("The queue is empty.\nAdd songs, albums or playlists from the sea
                "(Add to queue, or double-click an album).")
 
 
-class QueuePanel(QWidget):
+class QueuePanel(QWidget, DeferredRefresh):
     """The stored queue: Play queue, Remove, Clear, Clear all, Shuffle, Undo shuffle; queue add.
 
     Signal:
@@ -150,10 +150,6 @@ class QueuePanel(QWidget):
         self._poll.submit(lambda: services.queue_state(root), self.show_state,
                           lambda message, bug: self._report(message, True), "Read queue")
 
-    def _poll_idle(self, busy: bool) -> None:
-        """The poller is free again: run a refresh that had to wait."""
-        if not busy and self._again:
-            self.refresh()
 
     def show_state(self, state: services.QueueState) -> None:
         """Show `state`, keeping the selection on the same track where possible.

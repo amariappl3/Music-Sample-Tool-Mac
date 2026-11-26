@@ -23,6 +23,7 @@ from .hardening import (
     _clamp_text, _ensure_not_symlink, _resolve_tool,
     _safe_metadata_value, _trace, _validate_prompt_input,
 )
+from .answers import MENU
 from .constants import _ACOUSTID_IMPORT_ERROR
 from .job_notes import note
 from .secret_files import _acoustid_api_key, _acoustid_key_problem
@@ -198,18 +199,87 @@ def _sidecar_verify(file_path: Path) -> Optional[dict[str, Any]]:
     return _sidecar_fingerprint_lookup(file_path, key)
 
 
-def _prompt_conflict_resolution(default: dict[str, Any], sidecar: dict[str, Any]) -> dict[str, Any]:
-    """Ask which tags to keep when AcoustID disagrees with YouTube.
+# Both prompts number their choices the same way. Options 1 to 4 always keep their
+# numbers. Option 5 is listed only when AcoustID can run (pyacoustid installed and a
+# key set), so turning it off never renumbers the others.
+_CHOICE_NOTHING = "nothing"
+_CHOICE_YOUTUBE = "youtube"
+_CHOICE_CUSTOM = "custom"
+_CHOICE_REPLACE = "replace"
+_CHOICE_ACOUSTID = "acoustid"
+_MENU_ROWS: tuple[tuple[str, str, str], ...] = tuple(
+    (str(number), key, label) for number, (key, label, _needs) in enumerate(MENU, start=1))
 
+
+def _menu_rows(acoustid_on: bool) -> tuple[tuple[str, str, str], ...]:
+    """The rows to show: 1 to 4 always, 5 only when AcoustID can run.
+
+    Called by: _prompt_conflict_resolution_locked(), _prompt_redownload_action_locked().
+    """
+    return _MENU_ROWS if acoustid_on else _MENU_ROWS[:4]
+
+
+def _print_menu(rows: tuple[tuple[str, str, str], ...]) -> tuple[str, ...]:
+    """Print the options; return their numbers, which the typed answer is checked against.
+
+    Called by: _prompt_conflict_resolution_locked(), _prompt_redownload_action_locked().
+    """
+    print("\nOptions:")
+    for number, _choice, label in rows:
+        print(f"  [{number}] {label}")
+    return tuple(number for number, _choice, _label in rows)
+
+
+def _ask_custom_metadata(default: dict[str, Any]) -> dict[str, Any]:
+    """Ask for the artist, album, title and track number; an empty answer keeps the default.
+
+    Raises EOFError when input is closed, so the caller picks its own fallback.
+    Called by: _prompt_conflict_resolution_locked(), _prompt_redownload_action_locked().
+    """
+    artist = _clamp_text(input(f"Artist [{default.get('artist', '')}]: ")) or _clamp_text(default.get("artist", ""))
+    album = _clamp_text(input(f"Album [{default.get('album', '')}]: ")) or _clamp_text(default.get("album", ""))
+    title = _clamp_text(input(f"Title [{default.get('title', '')}]: ")) or _clamp_text(default.get("title", ""))
+    track_raw = _clamp_text(input(f"Track number [{default.get('track_number', '')}]: "), 16)
+    track_number = (int(track_raw) if track_raw.isascii() and track_raw.isdecimal()
+                    else default.get("track_number"))
+    return {"artist": artist, "album": album, "title": title, "track_number": track_number}
+
+
+def tags_from_sidecar(sidecar: dict[str, Any], default: dict[str, Any]) -> dict[str, Any]:
+    """AcoustID's tags, keeping `default` for any field AcoustID left empty.
+
+    The one place this mapping lives: the prompt and the re-tag path both use it.
+    Called by: _prompt_conflict_resolution_locked(), download._settle_existing_track().
+    """
+    return {
+        "artist": sidecar.get("artist") or default.get("artist", ""),
+        "album": sidecar.get("album") or default.get("album", ""),
+        "title": sidecar.get("title") or default.get("title", ""),
+        "track_number": (sidecar.get("track_number") if sidecar.get("track_number") is not None
+                         else default.get("track_number")),
+    }
+
+
+def _prompt_conflict_resolution(default: dict[str, Any],
+                                sidecar: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
+    """Ask what to do when AcoustID disagrees with YouTube, after a fresh download.
+
+    Returns (choice, tags). See _prompt_conflict_resolution_locked().
     Called by: _check_tags_with_acoustid() (mode "ask" only).
     """
     with _PROMPT_LOCK:
         return _prompt_conflict_resolution_locked(default, sidecar)
 
 
-def _prompt_conflict_resolution_locked(default: dict[str, Any], sidecar: dict[str, Any]) -> dict[str, Any]:
-    """The prompt itself: 1 = YouTube's tags, 2 = AcoustID's, 3 = type your own.
+def _prompt_conflict_resolution_locked(default: dict[str, Any],
+                                       sidecar: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
+    """The prompt itself. Returns (choice, tags).
 
+    choice is "nothing", "youtube", "custom", "replace" or "acoustid". tags are the
+    metadata to write; they are None for "nothing" and "replace", so no tags are written.
+    No answer (Enter, end of input, too many wrong answers) is "nothing": the file is left as
+    downloaded, the same as the already-downloaded prompt.
+    This prompt only appears when AcoustID runs, so option 5 is always listed.
     Called by: _prompt_conflict_resolution().
     """
     print("\n" + "=" * 60)
@@ -221,93 +291,99 @@ def _prompt_conflict_resolution_locked(default: dict[str, Any], sidecar: dict[st
     print(f"\nSidecar (AcoustID, score={sidecar.get('score', 'n/a')}):")
     for k in ("artist", "album", "title", "track_number"):
         print(f"  {k.replace('_', ' ').capitalize()}: {_safe_metadata_value(str(sidecar.get(k, '(none)')))}")
-    print("\nOptions:")
-    print("  [1] Use YouTube's metadata")
-    print("  [2] Use AcoustID's metadata")
-    print("  [3] Enter custom metadata")
+    rows = _menu_rows(acoustid_on=True)
+    numbers = _print_menu(rows)
+    choices = {number: choice for number, choice, _label in rows}
     invalid = 0
     while True:
         try:
-            raw = input("Choice [1/2/3]: ")
+            raw = input(f"Choice [{'/'.join(numbers)}]: ")
         except EOFError:
-            print("(no input; using YouTube's metadata)", file=sys.stderr)
-            return default
+            print("(no input; keeping the file as downloaded)", file=sys.stderr)
+            return _CHOICE_NOTHING, None
         if raw == "":
-            print("(empty input; using YouTube's metadata)", file=sys.stderr)
-            return default
-        choice = _validate_prompt_input(raw, ("1", "2", "3"))
-        if choice is None:
+            print("(empty input; keeping the file as downloaded)", file=sys.stderr)
+            return _CHOICE_NOTHING, None
+        number = _validate_prompt_input(raw, numbers)
+        if number is None:
             invalid += 1
             if invalid >= _MAX_PROMPT_INVALID:
-                print(
-                    "(too many invalid answers; using YouTube's metadata)",
-                    file=sys.stderr,
-                )
-                return default
-            print("Please enter 1, 2, or 3.")
+                print("(too many invalid answers; keeping the file as downloaded)", file=sys.stderr)
+                return _CHOICE_NOTHING, None
+            print(f"Please enter {', '.join(numbers[:-1])}, or {numbers[-1]}.")
             continue
         invalid = 0
-        if choice == "1":
-            return default
-        if choice == "2":
-            return {
-                "artist": sidecar.get("artist") or default.get("artist", ""),
-                "album": sidecar.get("album") or default.get("album", ""),
-                "title": sidecar.get("title") or default.get("title", ""),
-                "track_number": sidecar.get("track_number") if sidecar.get("track_number") is not None else default.get("track_number"),
-            }
+        choice = choices[number]
+        if choice in (_CHOICE_NOTHING, _CHOICE_REPLACE):
+            return choice, None
+        if choice == _CHOICE_YOUTUBE:
+            return choice, default
+        if choice == _CHOICE_ACOUSTID:
+            return choice, tags_from_sidecar(sidecar, default)
         try:
-            artist = _clamp_text(input(f"Artist [{default.get('artist', '')}]: ")) or _clamp_text(default.get("artist", ""))
-            album = _clamp_text(input(f"Album [{default.get('album', '')}]: ")) or _clamp_text(default.get("album", ""))
-            title = _clamp_text(input(f"Title [{default.get('title', '')}]: ")) or _clamp_text(default.get("title", ""))
-            track_raw = _clamp_text(input(f"Track number [{default.get('track_number', '')}]: "), 16)
-            track_number = (int(track_raw) if track_raw.isascii() and track_raw.isdecimal()
-                            else default.get("track_number"))
+            return choice, _ask_custom_metadata(default)
         except EOFError:
-            print("(no input; using YouTube's metadata)", file=sys.stderr)
-            return default
-        return {"artist": artist, "album": album, "title": title, "track_number": track_number}
+            print("(no input; keeping the file as downloaded)", file=sys.stderr)
+            return _CHOICE_NOTHING, None
 
 
-def _prompt_redownload_action(path: Path) -> str:
-    """Ask what to do with a track that is already downloaded.
+def _prompt_redownload_action(path: Path,
+                              default: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
+    """Ask what to do with a track that is already in the library.
 
+    Returns (choice, tags). See _prompt_redownload_action_locked().
     Called by: _settle_existing_track() (mode "ask" only).
     """
     with _PROMPT_LOCK:
-        return _prompt_redownload_action_locked(path)
+        return _prompt_redownload_action_locked(path, default)
 
 
-def _prompt_redownload_action_locked(path: Path) -> str:
-    """The prompt itself. Returns "replace", "retag" or "skip".
+def _prompt_redownload_action_locked(path: Path,
+                                     default: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
+    """The prompt itself. Returns (choice, tags).
 
+    choice is "nothing" (keep the file), "youtube" (re-tag with `default`, which holds
+    YouTube's values), "custom" (tags typed in), "replace" (download again) or "acoustid"
+    (tags None: the caller asks AcoustID about the file). Option 5 is listed only when
+    AcoustID can run (_acoustid_ready()).
     Called by: _prompt_redownload_action().
     """
     print("\n" + "=" * 60)
     print("TRACK ALREADY DOWNLOADED")
     print("=" * 60)
     print(f"  File: {path}")
-    print("  [1] Replace the track  [2] Re-tag only  [3] Do nothing")
+    rows = _menu_rows(acoustid_on=_acoustid_ready()[0])
+    numbers = _print_menu(rows)
+    choices = {number: choice for number, choice, _label in rows}
     invalid = 0
     while True:
         try:
-            raw = input("Choice [1/2/3]: ")
+            raw = input(f"Choice [{'/'.join(numbers)}]: ")
         except EOFError:
             print("(no input; keeping the existing file)", file=sys.stderr)
-            return "skip"
+            return _CHOICE_NOTHING, None
         if raw == "":
             print("(empty input; keeping the existing file)", file=sys.stderr)
-            return "skip"
-        choice = _validate_prompt_input(raw, ("1", "2", "3"))
-        if choice is None:
+            return _CHOICE_NOTHING, None
+        number = _validate_prompt_input(raw, numbers)
+        if number is None:
             invalid += 1
             if invalid >= _MAX_PROMPT_INVALID:
-                print("(too many invalid answers; keeping the existing file)",
-                      file=sys.stderr)
-                return "skip"
-            print("Please enter 1, 2, or 3.")
+                print("(too many invalid answers; keeping the existing file)", file=sys.stderr)
+                return _CHOICE_NOTHING, None
+            print(f"Please enter {', '.join(numbers[:-1])}, or {numbers[-1]}.")
             continue
-        return {"1": "replace", "2": "retag", "3": "skip"}[choice]
+        invalid = 0
+        choice = choices[number]
+        if choice == _CHOICE_YOUTUBE:
+            return choice, default
+        if choice in (_CHOICE_NOTHING, _CHOICE_REPLACE, _CHOICE_ACOUSTID):
+            return choice, None
+        try:
+            return choice, _ask_custom_metadata(default)
+        except EOFError:
+            print("(no input; keeping the existing file)", file=sys.stderr)
+            return _CHOICE_NOTHING, None
 
 
 def _retag_existing(path: Path, artist: str, album: str, title: str,
@@ -351,11 +427,12 @@ def _retag_existing(path: Path, artist: str, album: str, title: str,
         shutil.move(str(tmp), str(path))
         return True, "retagged"
     except subprocess.CalledProcessError as exc:
-        with contextlib.suppress(OSError):
-            tmp.unlink(missing_ok=True)
         detail = _clamp_text((exc.stderr or b"").decode("utf-8", "replace"), 300)
         return False, f"retag failed (ffmpeg exit {exc.returncode}): {detail}"
     except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"retag failed: {exc}"
+    finally:
+        # Every way out (an error, a timeout, Ctrl-C) removes the temporary copy. After a
+        # successful move there is nothing left at that name, so this does nothing.
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
-        return False, f"retag failed: {exc}"

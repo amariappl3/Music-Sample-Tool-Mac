@@ -7,17 +7,20 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLineEdit, QListWidgetItem,
+    QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli import services
+from ytmusic_cli.answers import custom_tags
 from ytmusic_cli.constants import (
     _ALBUM_FILL_MODES, _MAX_LIMIT, _MAX_QUERY, AUDIO_FORMATS, AUDIO_QUALITIES, DEFAULT_AUDIO_FORMAT,
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATES, DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE, DOWNLOAD_KINDS, default_quality,
 )
 
 from .common import (
-    HintList, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, primary, text_box,
+    DeferredRefresh, HintList, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, primary,
+    text_box,
 )
 from .job_logs import JobLogWindow
 from .workers import JobRunner
@@ -25,7 +28,41 @@ from .workers import JobRunner
 _REFRESH_MS = 3000
 
 
-class DownloadsPanel(QWidget):
+def _ask_custom_tags(parent: QWidget, defaults: dict[str, object]) -> Optional[dict[str, object]]:
+    """Ask for the artist, album, title and track number typed for one track. None when cancelled or not valid.
+
+    The form starts from `defaults` (the question's own tags, when it has them). A
+    value that fails the check is named in a message, and nothing is sent.
+    Called by: DownloadsPanel.answer_selected().
+    """
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Custom metadata")
+    form = QFormLayout(dialog)
+    fields: dict[str, QLineEdit] = {}
+    for name, label in (("artist", "Artist"), ("album", "Album"), ("title", "Title"),
+                        ("track_number", "Track number")):
+        field = QLineEdit(str(defaults.get(name) or ""))
+        field.setMaxLength(_MAX_QUERY)
+        form.addRow(label, field)
+        fields[name] = field
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+    if not dialog.exec():
+        return None
+    number_text = fields["track_number"].text().strip()
+    track_number: object = None if not number_text else (int(number_text) if number_text.isdecimal()
+                                                         else number_text)
+    tags, problem = custom_tags({"artist": fields["artist"].text(), "album": fields["album"].text(),
+                                 "title": fields["title"].text(), "track_number": track_number})
+    if tags is None:
+        QMessageBox.warning(parent, "Custom metadata", problem)
+        return None
+    return tags
+
+
+class DownloadsPanel(QWidget, DeferredRefresh):
     """Start downloads, watch the background downloader, answer its questions.
 
     Signal:
@@ -46,6 +83,18 @@ class DownloadsPanel(QWidget):
         self._log_window: Optional[JobLogWindow] = None
         self._shown: tuple = ()
 
+        self._build_widgets()
+        self._build_layout()
+        self._connect_signals()
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
+        poll.busy_changed.connect(self._poll_idle)
+        self._fill_qualities()
+        self.set_ready(None)
+
+    def _build_widgets(self) -> None:
+        """Create the panel's controls (their tooltips and starting values)."""
         self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
         self.kind = QComboBox()
         for kind in DOWNLOAD_KINDS:
@@ -93,8 +142,8 @@ class DownloadsPanel(QWidget):
             self.album_fill.addItem("Ask (a menu)" if mode == "ask" else mode, mode)
         self.keep_video = QCheckBox("Keep the video too (--video)")
         self.replace = QCheckBox("Download again and replace tracks you already have (--no-skip-existing)")
-        self.never_ask = QCheckBox("Never ask: keep tracks you have, keep YouTube's tags, offer no "
-                                   "login (--yes)")
+        self.never_ask = QCheckBox("Never ask: keep tracks you have, leave each file as downloaded, "
+                                   "offer no login (--yes)")
         for label, widget in (("Search result, for a song (--index):", self.index),
                               ("Playlist tracks (--limit):", self.limit),
                               ("Album gaps (--album-fill):", self.album_fill),
@@ -114,7 +163,8 @@ class DownloadsPanel(QWidget):
         self.stop_button = QPushButton("Stop downloader")
         self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
                                     "a track being downloaded finishes first")
-
+    def _build_layout(self) -> None:
+        """Place the controls in their rows: the format row, the options, the status and the buttons."""
         top = QHBoxLayout()
         top.addWidget(self.target, 1)
         top.addWidget(self.kind)
@@ -135,7 +185,8 @@ class DownloadsPanel(QWidget):
         layout.addWidget(self.waiting_heading)
         layout.addWidget(self.questions, 1)
         layout.addLayout(buttons)
-
+    def _connect_signals(self) -> None:
+        """Connect every control to what it does."""
         self.target.returnPressed.connect(self.download_typed)
         self.download_button.clicked.connect(self.download_typed)
         self.answer_button.clicked.connect(self.answer_selected)
@@ -149,13 +200,6 @@ class DownloadsPanel(QWidget):
         self.audio_quality.currentIndexChanged.connect(lambda _i: self._update_buttons())
         self.sample_rate.currentIndexChanged.connect(lambda _i: self._update_buttons())
         self.channels.currentIndexChanged.connect(lambda _i: self._update_buttons())
-
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self.refresh)
-        poll.busy_changed.connect(self._poll_idle)
-        self._fill_qualities()
-        self.set_ready(None)
-
     def set_ready(self, client: Optional[services.YouTubeMusic]) -> None:
         """Called by MainWindow once the YouTube Music client is ready; starts the refresh timer."""
         self._client = client
@@ -310,10 +354,6 @@ class DownloadsPanel(QWidget):
         self._poll.submit(services.download_status, self.show_status,
                           lambda message, bug: self._report(message, True), "Download status")
 
-    def _poll_idle(self, busy: bool) -> None:
-        """The poller is free again: run a refresh that had to wait."""
-        if not busy and self._again:
-            self.refresh()
 
     def show_status(self, status: services.DownloadStatus) -> None:
         """Show `status`: the summary, the recent jobs, the waiting questions (selection kept)."""
@@ -418,6 +458,14 @@ class DownloadsPanel(QWidget):
             return
         row, apply_all = picked
         key = question.choices[row][0]
+        tags: Optional[dict[str, object]] = None
+        if key == "custom":
+            # Custom tags are for one track: never saved for every question, and asked for here.
+            apply_all = False
+            detail = question.raw.get("detail") if isinstance(question.raw, dict) else None
+            tags = _ask_custom_tags(self, detail if isinstance(detail, dict) else {})
+            if tags is None:
+                return
 
         def done(result: tuple[bool, str]) -> None:
             recorded, message = result
@@ -428,7 +476,7 @@ class DownloadsPanel(QWidget):
             self._report(message, True)
             self.refresh()
 
-        self._work.submit(lambda: services.answer_download_question(question, key, apply_all),
+        self._work.submit(lambda: services.answer_download_question(question, key, apply_all, tags),
                           done, failed, "Answer")
 
     def stop_downloader(self) -> None:

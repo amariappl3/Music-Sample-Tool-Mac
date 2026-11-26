@@ -218,7 +218,9 @@ def _album_login() -> tuple[str, str, Optional[str]]:
             continue
         try:
             kind, _value = _parse_cookie_source(saved)
-        except YTMusicWrapperError:
+        except YTMusicWrapperError as exc:
+            get_ui().say(f"Note: the saved {context} login setting cannot be read ({exc}); "
+                         "it is ignored.", error=True)
             continue
         if kind in ("keyring", "profile", "file"):
             return "login", f"your {_describe_cookie_text(saved)}", saved
@@ -798,8 +800,8 @@ def queue_remove(root: Path, number: int) -> QueueRemoveResult:
             if session.playlist_count() == before:
                 session.remove_index(number - 1)
                 synced = True
-        except YTMusicWrapperError:
-            pass
+        except YTMusicWrapperError as exc:
+            _trace("queue_remove", f"mpv was not kept in sync: {exc}")
         finally:
             session.close()
     return QueueRemoveResult(removed, len(queue.entries()), synced)
