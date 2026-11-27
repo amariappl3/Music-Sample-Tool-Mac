@@ -1061,7 +1061,7 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (14.4.4_Mac; program version 14.4.4)
+ON A MAC (14.4.5_Mac; program version 14.4.5)
 
 This Mac package was built and checked on Linux by simulating macOS. It
 has not been run on a real Mac yet. On your Mac, `./ytmusic launcher
@@ -1231,7 +1231,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{prog}" in the text becomes the command name supplied by the launcher,
-    or "python 14.4.4_Mac.py" when a developer runs the source directly.
+    or "python 14.4.5_Mac.py" when a developer runs the source directly.
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

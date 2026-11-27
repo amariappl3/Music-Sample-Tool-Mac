@@ -1,9 +1,9 @@
 """
-14.4.4 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+14.4.5 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
-MODULE MAP (14.4.4)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (14.4.5)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds one related job. Lower modules never import higher
     ones (one exception, marked where it happens). cli.py loads the modules
     of a command only when that command runs.
@@ -14,6 +14,8 @@ MODULE MAP (14.4.4)   (the window, ytmusic_gui, has its own map in its __init__.
                                  temp folder, FileVault, the Keychain, app
                                  signatures, notifications
     hardening.py      3, 5       input checks, program paths, _trace, URLs
+    tool_commands.py  3          how yt-dlp and mpv are started safely: trusted
+                                 programs, no outside config files, their options
     help_text.py      3b         the `help <topic>` texts
     models.py         4          SearchResult, QueueEntry, AlbumResolution
     secret_files.py   2, 5b      --auth and AcoustID key files
@@ -54,7 +56,8 @@ MODULE MAP (14.4.4)   (the window, ytmusic_gui, has its own map in its __init__.
     background.py     8b         the background downloader process
     playback.py       10, 11     mpv control, look-ahead, playback
     commands_player.py 14        `skip`, `pause`
-    commands_queue.py  14        `queue`, album filling
+    commands_album.py  14        album lookup and filling the gaps in an album
+    commands_queue.py  14        `queue`
     commands_download.py 14      `download`, --status, --stop
     services.py       -          the shared core the window uses: search,
                                  play, the player and the queue, as data
@@ -68,4 +71,4 @@ MODULE MAP (14.4.4)   (the window, ytmusic_gui, has its own map in its __init__.
 Overview: Beginner Guide, chapter "ytmusic_cli/__init__.py".
 """
 
-__version__ = "14.4.4_Mac"
+__version__ = "14.4.5_Mac"

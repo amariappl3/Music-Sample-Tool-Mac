@@ -375,7 +375,7 @@ def _saved_auth_file() -> Optional[str]:
     path ("ytmusic_auth" in cookies.json), never the file's contents. The
     file is checked again (sanitize_and_validate_auth_path) each time it is
     used, so one that was changed or moved since is refused then.
-    Called by: _album_report() (commands_queue), _cookies_status(),
+    Called by: _album_report() (commands_album), _cookies_status(),
     services.login_overview().
     """
     value = _load_cookie_config().get("ytmusic_auth")

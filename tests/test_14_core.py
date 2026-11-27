@@ -48,7 +48,7 @@ os.environ.update(HOME=str(_home), XDG_RUNTIME_DIR=str(_home / "run"), XDG_CONFI
 os.environ.pop("MPV_YTDL_COOKIES", None)
 (_home / "run").mkdir(mode=0o700)
 
-from ytmusic_cli import commands_player, commands_queue, hardening, services  # noqa: E402
+from ytmusic_cli import commands_album, commands_player, commands_queue, hardening, services  # noqa: E402
 from ytmusic_cli.models import QueueEntry, SearchResult  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, get_ui, set_ui  # noqa: E402
 
@@ -489,7 +489,7 @@ class _LibYT:
 
 
 rep = _eyez(title="4 your eyez only!")
-filled = commands_queue._fill_from_library(_LibYT(), rep)
+filled = commands_album._fill_from_library(_LibYT(), rep)
 check("same album (case and punctuation ignored), same title, same artist: filled from the library",
       rep.slots[0] == "LIBTRACK001" and rep.slots[4] == "LIBTRACK002", str(rep.slots))
 check("... another artist, another album, a deleted file, a file outside the library, and a "
@@ -504,11 +504,11 @@ check("... the rows point at the local files; the hidden count drops to what is 
       and rep.unavailable_rows == 6, f"{filled} {rep.rows} {rep.unavailable_rows}")
 rep = _eyez(album_artist="")
 check("no artist known for the album: nothing is filled (a title alone is not enough)",
-      commands_queue._fill_from_library(_LibYT(), rep) == 0 and rep.slots.count(None) == 9)
+      commands_album._fill_from_library(_LibYT(), rep) == 0 and rep.slots.count(None) == 9)
 check("a damaged library index fills nothing and does not crash",
       (_home / "lib12b").mkdir() is None
       and ((_home / "lib12b" / ".yt-index.json").write_text("{not json") or True)
-      and commands_queue._fill_from_library(type("Y", (_LibYT,), {"library_root": str(_home / "lib12b")})(),
+      and commands_album._fill_from_library(type("Y", (_LibYT,), {"library_root": str(_home / "lib12b")})(),
                                             _eyez()) == 0)
 
 # Through _album_report: the library comes first; the sign-in is offered only for what is left.
@@ -530,11 +530,11 @@ class _AskUI(Recorder):
         return 1
 
 
-_saved_album_login = commands_queue._album_login
-commands_queue._album_login = lambda: ("login", "your saved login 'x'", "keyring:x")
+_saved_album_login = commands_album._album_login
+commands_album._album_login = lambda: ("login", "your saved login 'x'", "keyring:x")
 ui12 = _AskUI()
 set_ui(ui12)
-yt12, rep = commands_queue._album_report(_LibYT(_eyez()), "album")
+yt12, rep = commands_album._album_report(_LibYT(_eyez()), "album")
 said = " ".join(text for text, _err in ui12.said)
 check("every missing track is in your library: all 10 queued, no sign-in offered, no "
       "'resolved 1 of 10' warning", len(rep.rows) == 10 and not _asked
@@ -543,10 +543,10 @@ check("every missing track is in your library: all 10 queued, no sign-in offered
 del _records["LIBTRACK015"]
 (_lib / ".yt-index.json").write_text(_json.dumps(_records))
 _asked.clear()
-yt12, rep = commands_queue._album_report(_LibYT(_eyez()), "album")
+yt12, rep = commands_album._album_report(_LibYT(_eyez()), "album")
 check("one still missing: the sign-in is offered for 1 hidden track, not 9",
       len(rep.rows) == 9 and len(_asked) == 1 and "hides 1 track(s)" in _asked[0], str(_asked))
-commands_queue._album_login = _saved_album_login
+commands_album._album_login = _saved_album_login
 set_ui(TerminalUI())
 
 print("13. a library record whose file is gone is removed, and that is said (14.1.3)")

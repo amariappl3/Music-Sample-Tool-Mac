@@ -19,10 +19,10 @@ from .constants import (
     _RAW_ID_RE, _SEARCH_TITLE_RATIO, _tracker, _ytmusicapi_class, YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _extract_ssl_eof, _is_valid_id, _reset_requests_session, _sanitize_query,
-    _strip_control, _trace, album_url, artist_url, extract_id, normalize_kind, playlist_url,
-    song_url,
+    _clamp_text, _extract_ssl_eof, _is_valid_id, _reset_requests_session, _strip_control, _trace, album_url,
+    artist_url, extract_id, normalize_kind, playlist_url, song_url,
 )
+from .tool_commands import _sanitize_query
 from .models import AlbumResolution, QueueEntry, SearchResult
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import (

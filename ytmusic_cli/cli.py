@@ -21,9 +21,10 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _looks_like_id_or_url, _safe_terminal_text, _strip_control,
-    _trace, _validate_mpv_ytdl_options, _ytdlp_isolated, normalize_kind,
+    _clamp_text, _looks_like_id_or_url, _safe_terminal_text, _strip_control, _trace,
+    _validate_mpv_ytdl_options, normalize_kind,
 )
+from .tool_commands import _ytdlp_isolated
 from .help_text import _print_help, HELP_TOPICS
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import library_root_from_arg, PersistentQueue
@@ -690,7 +691,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 14.4.4_Mac.py, and this file when run as a program (the last line).
+    Called by: 14.4.5_Mac.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -876,7 +877,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 14.4.4_Mac.py.", file=sys.stderr)
+              "Keep it next to 14.4.5_Mac.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 

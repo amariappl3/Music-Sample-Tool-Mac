@@ -1,0 +1,13 @@
+# The developer tools the self-check uses. They are NOT part of the tool itself and are
+# not in requirements.in or requirements.lock, so a normal install never has them.
+#
+#   ruff       style and common-mistake checker       (self-check A40)
+#   mypy       type checker                           (self-check A41)
+#   pip-audit  looks up known holes in your libraries (self-check H12)
+#
+# Install them into the tool's runtime with:   ./ytmusic launcher dev-tools
+# That uses launcher/lock/dev-<platform>.txt (exact versions and file hashes), made from
+# this file by:   python tools/lock_dev_tools.py OUTDIR
+ruff
+mypy
+pip-audit

@@ -56,8 +56,8 @@ for _name in ("MPV_YTDL_COOKIES", "YTMUSIC_NO_COOKIE_FALLBACK", "YTMUSIC_TRACE")
 (_home / "run").mkdir(mode=0o700)
 
 from ytmusic_cli import (  # noqa: E402
-    background, commands_download, commands_player, commands_queue, download, keyring_logins, login_errors,
-    signin,
+    background, commands_album, commands_download, commands_player, commands_queue, download, keyring_logins,
+    login_errors, signin,
 )
 from ytmusic_cli.download import Question, TrackTask  # noqa: E402
 from ytmusic_cli.models import QueueEntry  # noqa: E402
@@ -801,29 +801,29 @@ class FakeYT:
         return album(FakeYT.signed_in_found, 0) if self._authed else album(1, 9)
 
 
-commands_queue.YouTubeMusic = FakeYT                         # type: ignore[misc]
+commands_album.YouTubeMusic = FakeYT                         # type: ignore[misc]
 SAVED_BEFORE = dict(SAVED)
 SAVED.clear()                                                # this section: no saved login
 rec = Recorder(choices=[0])
 set_ui(rec)
-yt, rep = commands_queue._album_report(FakeYT(), "album")
+yt, rep = commands_album._album_report(FakeYT(), "album")
 check("no auth file saved: nothing asked, signed-out result kept", not rec.asked and len(rep.rows) == 1)
 check("cookies auth FILE: a private file in your home is accepted",
       "browser.json" in cookie_files._store_auth_file(str(auth_file)))
 FakeYT.made.clear()
-yt, rep = commands_queue._album_report(FakeYT(), "album")
+yt, rep = commands_album._album_report(FakeYT(), "album")
 check("signed-out gaps + an auth file: asked, naming how many tracks are hidden",
       len(rec.asked) == 1 and "hides 9 track(s)" in rec.asked[0], str(rec.asked))
 check("... Yes: looked up again signed in, and that result (and client) is used",
       len(rep.rows) == 10 and yt._authed and FakeYT.made[-1] == str(auth_file), str(FakeYT.made))
 rec = Recorder(choices=[1])
 set_ui(rec)
-yt, rep = commands_queue._album_report(FakeYT(), "album")
+yt, rep = commands_album._album_report(FakeYT(), "album")
 check("No: the signed-out result is kept, no signed-in client made", len(rep.rows) == 1 and not yt._authed)
 rec = Recorder(choices=[0])
 set_ui(rec)
 FakeYT.signed_in_found = 1
-yt, rep = commands_queue._album_report(FakeYT(), "album")
+yt, rep = commands_album._album_report(FakeYT(), "album")
 check("signed in found no more tracks: the signed-out result is kept, and it says so",
       not yt._authed and any("keeping the signed-out result" in s for s in rec.said), str(rec.said))
 FakeYT.signed_in_found = 10
@@ -831,11 +831,11 @@ rec = Recorder(choices=[0])
 set_ui(rec)
 authed = FakeYT(auth=str(auth_file))
 authed.resolve_album_report = lambda target: album(1, 9)          # type: ignore[method-assign]
-commands_queue._album_report(authed, "album")
+commands_album._album_report(authed, "album")
 check("already signed in (--auth): nothing asked", not rec.asked)
 rec = Recorder(choices=[0], can_ask=False)
 set_ui(rec)
-commands_queue._album_report(FakeYT(), "album")
+commands_album._album_report(FakeYT(), "album")
 check("no one to answer: nothing asked", not rec.asked)
 loose = _home / "loose.json"
 loose.write_text("{}")
@@ -886,12 +886,12 @@ class HeaderYT(FakeYT):
         made.append(auth_headers)
 
 
-commands_queue.YouTubeMusic = HeaderYT                       # type: ignore[misc]
+commands_album.YouTubeMusic = HeaderYT                       # type: ignore[misc]
 signin._open_login = open_with(GOOD)
 OPENED.clear()
 rec = Recorder(choices=[0])
 set_ui(rec)
-yt, rep = commands_queue._album_report(FakeYT(), "album")
+yt, rep = commands_album._album_report(FakeYT(), "album")
 check("hidden tracks + a saved login: asked, naming your saved login (and that it asks its password)",
       len(rec.asked) == 1 and "saved login 'tester'" in rec.asked[0] and "password" in rec.asked[0],
       str(rec.asked))
@@ -914,14 +914,14 @@ set_ui(Recorder(choices=[0]))
 os.environ["YTMUSIC_TRACE"] = "1"
 err = io.StringIO()
 with contextlib.redirect_stderr(err):
-    commands_queue._album_report(FakeYT(), "album")
+    commands_album._album_report(FakeYT(), "album")
 os.environ.pop("YTMUSIC_TRACE")
 check("... the trace never shows a cookie value", "abcDEF123" not in err.getvalue()
       and "login headers made" in err.getvalue(), err.getvalue()[-300:])
 signin._open_login = open_with(".youtube.com\tTRUE\t/\tTRUE\t0\tVISITOR_INFO1_LIVE\tx\n")
 rec = Recorder(choices=[0])
 set_ui(rec)
-yt, rep = commands_queue._album_report(FakeYT(), "album")
+yt, rep = commands_album._album_report(FakeYT(), "album")
 check("a login without the sign-in cookie (expired): a clear message, signed-out result kept",
       not yt._authed and any("SAPISID" in text and "cookies login" in text for text in rec.said), str(rec.said))
 check("... and its opened copy is deleted too", not opened_left())
@@ -929,7 +929,7 @@ SAVED["download"] = "firefox"
 SAVED["mpv"] = "firefox"
 rec = Recorder(choices=[0])
 set_ui(rec)
-commands_queue._album_report(FakeYT(), "album")
+commands_album._album_report(FakeYT(), "album")
 check("a browser name as default is not used for lookups (no browser cookie store is read)",
       not rec.asked)
 SAVED.update(SAVED_BEFORE)

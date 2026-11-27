@@ -9,8 +9,10 @@ file and stress-test names. As a rule of thumb:
 - **PERFORMANCE**: small fixes and performance increases. Example: `14.3.2` →
   `14.3.3`.
 
-The current release is one version with a name for each copy: `14.4.4_Linux` on Linux and `14.4.4_Mac` on the Mac. It adds no new functions. It
-fixes and checks what `14.4.3` already did (the AcoustID check notes, the
+The current release is one version with a name for each copy: `14.4.5_Linux` on Linux and `14.4.5_Mac` on the Mac. It adds one launcher
+command (`./ytmusic launcher dev-tools`, which installs the self-check's tools) and splits three long pieces of code into smaller files;
+nothing else changes. `14.4.4` (one version with a name for each copy, `14.4.4_Linux` and `14.4.4_Mac`) added no new functions. It
+fixed and checked what `14.4.3` already did (the AcoustID check notes, the
 pyacoustid lock, the refused-answer reason in playback failures, and the Mac
 lock file). `14.4.3`, the review-fixes release (the name you gave it),
 fixes, checks and hardens what `14.4.2` already did (silent errors, the

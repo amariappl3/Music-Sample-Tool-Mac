@@ -57,6 +57,31 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 14.4.5 (over 14.4.4) — a command to install the self-check's tools; three long pieces of code split
+
+Version 14.4.5 is the next release after 14.4.4 (see VERSIONING.md). One new launcher command, and
+code moved into smaller files. Nothing the program does changes.
+
+- NEW  `./ytmusic launcher dev-tools` installs ruff, mypy and pip-audit (what the self-check's A40,
+       A41 and H12 use) into the tool's own runtime, pinned with file hashes from
+       `launcher/lock/dev-<platform>.txt` (made by `tools/lock_dev_tools.py` from
+       `requirements-dev.in`). It never changes a library the tool itself uses, installs only wheels,
+       and is safe to repeat. The self-check's "not installed" notices now name the tool's own Python
+       and this command.
+- CHG  Two long pieces of code are split; nothing they do changes. `_cmd_download` (131 lines) is now
+       a short step list calling four named helpers (`_save_new_defaults`, `_fill_and_check_encoding`,
+       `_download_in_background`, `_download_and_wait`). The album lookup and gap-filling code (10
+       functions, 372 lines) moved from `commands_queue.py` into the new `commands_album.py`
+       (`commands_queue.py` 1,351 -> 980 lines). The moved functions are character-for-character
+       the same; tests that replaced a name inside `commands_queue` now replace it in `commands_album`.
+- CHG  `hardening.py` is split. The code that decides how yt-dlp and mpv are started (which programs
+       are trusted, refusing config files the tool did not write, their options and arguments, and
+       cleaning a search query or link before they see it: 16 functions) moved into the new
+       `tool_commands.py`. It builds on `hardening.py` and never the other way round, so there is no
+       import loop. Every function is identical to before (checked by comparing the parsed code), and
+       the five modules that use them only changed their `import` lines. `hardening.py` is now
+       838 lines on Linux and 886 on Mac (it was 1,271 and 1,319), which clears the Mac size warning.
+
 ## CHANGES IN 14.4.4 (over 14.4.3) — background warnings kept for 48 hours; AcoustID notes and lock; refusal reason in playback; review round 5 checks
 
     - CHG  The "already downloaded" prompt and the "metadata conflict" prompt

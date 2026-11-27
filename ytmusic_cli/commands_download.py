@@ -158,6 +158,44 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     from_cache = bool(getattr(args, "from_cache", False))
     kind = args.kind
     only_saving = not (target or use_last or from_cache)
+    saved = _save_new_defaults(args, use_json)
+    if saved and only_saving:
+        if use_json:
+            _print_json(saved)
+        return 0
+    _fill_and_check_encoding(args)
+    if kind == "song" and not target and not use_last and not from_cache:
+        raise YTMusicWrapperError(
+            "download needs a TARGET, --use-last, or --from-cache."
+        )
+    yt = YouTubeMusic(
+        auth=getattr(args, "auth", None),
+        use_tracker=not getattr(args, "no_tracker", False),
+        library_root=outdir,
+    )
+    yt, plan = _collect_download(
+        yt, target, kind, index=args.index, limit=args.limit,
+        album_fill=getattr(args, "album_fill", None),
+        interactive=sys.stdin.isatty() and not getattr(args, "yes", False),
+        use_last=use_last, refresh=refresh, from_cache=from_cache)
+    if not plan.tracks:
+        print(f"{kind.capitalize()} has no playable tracks.", file=sys.stderr)
+        return 1
+    verify_tags, tag_note = _acoustid_ready()
+    if tag_note:
+        print(f"Note: {tag_note}", file=sys.stderr)
+    if not getattr(args, "wait", False):
+        return _download_in_background(args, yt, plan, kind, verify_tags, use_json)
+    return _download_and_wait(args, yt, plan, verify_tags, use_json)
+
+
+def _save_new_defaults(args: argparse.Namespace, use_json: bool) -> dict[str, str]:
+    """Store any --default-* options given, say so, and return what was saved.
+
+    Also settles args.format (the option, else the saved default) because the
+    saved quality, sample rate and channels are kept per format.
+    Called by: _cmd_download().
+    """
     saved: dict[str, str] = {}
     new_default = getattr(args, "default_format", None)
     if new_default:
@@ -191,56 +229,57 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
             print(f"Note: the saved {args.format} settings do not fit together yet: {clash} Until you "
                   f"change one, each {args.format} download is refused unless it picks settings that fit.",
                   file=sys.stderr)
-    if saved and only_saving:
-        if use_json:
-            _print_json(saved)
-        return 0
+    return saved
+
+
+def _fill_and_check_encoding(args: argparse.Namespace) -> None:
+    """Fill quality, sample rate and channels from the saved defaults; refuse a combination that does not fit.
+
+    Raises YTMusicWrapperError naming the clash (same text as before the split).
+    Called by: _cmd_download().
+    """
     args.quality = getattr(args, "quality", None) or saved_download_quality(args.format)
     args.sample_rate = getattr(args, "sample_rate", None) or saved_sample_rate(args.format)
     args.channels = getattr(args, "channels", None) or saved_channels(args.format)
     problem = encoding_problem(args.format, args.quality, args.sample_rate, args.channels)
     if problem:
         raise YTMusicWrapperError(problem)
-    if kind == "song" and not target and not use_last and not from_cache:
-        raise YTMusicWrapperError(
-            "download needs a TARGET, --use-last, or --from-cache."
-        )
-    yt = YouTubeMusic(
-        auth=getattr(args, "auth", None),
-        use_tracker=not getattr(args, "no_tracker", False),
-        library_root=outdir,
-    )
-    yt, plan = _collect_download(
-        yt, target, kind, index=args.index, limit=args.limit,
-        album_fill=getattr(args, "album_fill", None),
-        interactive=sys.stdin.isatty() and not getattr(args, "yes", False),
-        use_last=use_last, refresh=refresh, from_cache=from_cache)
-    if not plan.tracks:
-        print(f"{kind.capitalize()} has no playable tracks.", file=sys.stderr)
-        return 1
+
+
+def _download_in_background(args: argparse.Namespace, yt: YouTubeMusic, plan: DownloadPlan, kind: str,
+                            verify_tags: bool, use_json: bool) -> int:
+    """Queue the plan with the background downloader and return at once (no --wait).
+
+    Called by: _cmd_download().
+    """
     tracks, album_track_total = plan.tracks, plan.track_total
     artist_map, album_map, track_number_map = plan.artist_map, plan.album_map, plan.track_number_map
-
     cookie_source = args.cookie_source
-    verify_tags, tag_note = _acoustid_ready()
-    if tag_note:
-        print(f"Note: {tag_note}", file=sys.stderr)
-    if not getattr(args, "wait", False):
-        if args.parallel > 1:
-            print("Note: --parallel only applies with --wait; background downloads "
-                  "use download threads 1 and 2.", file=sys.stderr)
-        tasks = _build_tasks(
-            tracks, yt.library_root, args.format, artist_map=artist_map,
-            album_map=album_map, track_number_map=track_number_map,
-            track_total=album_track_total, skip_existing=args.skip_existing,
-            keep_video=args.video, cookie_source=cookie_source,
-            verify_sidecar=verify_tags, audio_quality=args.quality,
-            sample_rate=args.sample_rate, channels=args.channels,
-        )
-        return _queue_download(
-            tasks, kind, album_track_total if kind == "album" else None,
-            yes=bool(getattr(args, "yes", False)), use_json=use_json)
+    if args.parallel > 1:
+        print("Note: --parallel only applies with --wait; background downloads "
+              "use download threads 1 and 2.", file=sys.stderr)
+    tasks = _build_tasks(
+        tracks, yt.library_root, args.format, artist_map=artist_map,
+        album_map=album_map, track_number_map=track_number_map,
+        track_total=album_track_total, skip_existing=args.skip_existing,
+        keep_video=args.video, cookie_source=cookie_source,
+        verify_sidecar=verify_tags, audio_quality=args.quality,
+        sample_rate=args.sample_rate, channels=args.channels,
+    )
+    return _queue_download(
+        tasks, kind, album_track_total if kind == "album" else None,
+        yes=bool(getattr(args, "yes", False)), use_json=use_json)
 
+
+def _download_and_wait(args: argparse.Namespace, yt: YouTubeMusic, plan: DownloadPlan, verify_tags: bool,
+                       use_json: bool) -> int:
+    """Download in this terminal (--wait) and print the summary; 0 if every track worked, else 1.
+
+    Called by: _cmd_download().
+    """
+    tracks, album_track_total = plan.tracks, plan.track_total
+    artist_map, album_map, track_number_map = plan.artist_map, plan.album_map, plan.track_number_map
+    cookie_source = args.cookie_source
     print(
         f"Downloading {len(tracks)} track(s) into {yt.library_root} "
         f"(format={args.format}, quality={args.quality}, sample rate={args.sample_rate}, "

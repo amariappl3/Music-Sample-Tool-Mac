@@ -16,9 +16,10 @@ from .constants import (
     encoding_problem, quality_problem, sample_rate_problem,
 )
 from .hardening import (
-    _clamp_text, _looks_like_id_or_url, _strip_control, _validate_mpv_ytdl_options, _ytdlp_isolated,
-    album_url, artist_url, extract_id, playlist_url, song_url,
+    _clamp_text, _looks_like_id_or_url, _strip_control, _validate_mpv_ytdl_options, album_url, artist_url,
+    extract_id, playlist_url, song_url,
 )
+from .tool_commands import _ytdlp_isolated
 from .download import _check_ytdlp_version
 from .models import QueueEntry, SearchResult
 from .secret_files import sanitize_and_validate_auth_path

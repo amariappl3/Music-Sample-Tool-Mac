@@ -25,9 +25,11 @@ from .constants import (
     _PREFETCH_AHEAD, _PREFETCH_POLL, _TRUSTED_MPV, _yt_dlp, PROG, YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _env_flag, _mpv_common_args, _mpv_parent_dir, _mpv_safe_url, _peer_credentials_ok,
-    _resolve_tool, _resolve_ytdlp, _safe_mpv_ytdl_option, _safe_remote_url, _safe_socket_path,
-    _ToolMessage, _trace, _validate_host, _ytdlp_binary_version, _ytdlp_command,
+    _clamp_text, _env_flag, _mpv_parent_dir, _peer_credentials_ok, _resolve_tool, _resolve_ytdlp,
+    _safe_remote_url, _safe_socket_path, _ToolMessage, _trace, _validate_host,
+)
+from .tool_commands import (
+    _mpv_common_args, _mpv_safe_url, _safe_mpv_ytdl_option, _ytdlp_binary_version, _ytdlp_command,
     _ytdlp_for_mpv,
 )
 from .storage import (

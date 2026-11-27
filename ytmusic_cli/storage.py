@@ -645,7 +645,7 @@ class LibraryIndex:
         Albums are compared like titles (_normalize_title_for_match), so case
         and punctuation do not matter. Only the index is read here; the
         caller checks each file with lookup() before using it.
-        Called by: _fill_from_library() (commands_queue).
+        Called by: _fill_from_library() (commands_album).
         """
         want = _normalize_title_for_match(album)
         if not want:

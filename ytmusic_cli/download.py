@@ -24,9 +24,9 @@ from .constants import (
 )
 from .hardening import (
     _clamp_text, _ensure_not_symlink, _env_flag, _is_valid_id, _new_staging_dir, _resolve_tool,
-    _safe_metadata_value, _ToolMessage, _trace, _version_tuple,
-    _ytdlp_isolated, extract_id,
+    _safe_metadata_value, _ToolMessage, _trace, _version_tuple, extract_id,
 )
+from .tool_commands import _ytdlp_isolated
 from .job_notes import note
 from .ui import get_ui
 from .storage import _normalize_category, _true_category, LibraryIndex

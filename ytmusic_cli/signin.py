@@ -874,7 +874,7 @@ def _ytmusic_login_headers(text: str) -> dict[str, str]:
     one ytmusicapi itself would compute); ytmusicapi renews it on each
     request. Raises YTMusicWrapperError when the login has no YouTube
     sign-in cookie (SAPISID), e.g. it expired.
-    Called by: _album_report() (commands_queue).
+    Called by: _album_report() (commands_album).
     """
     from .cookie_files import _cookie_file_bytes, _cookie_location
     from .keyring_logins import _delete_unlocked_copy
