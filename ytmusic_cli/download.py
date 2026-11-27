@@ -999,6 +999,10 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
     cutoff = (time.time() if now is None else now) - _LEFTOVER_AGE_SECONDS
 
     def old_enough(path: Path) -> bool:
+        """True when `path` was last changed before the cutoff; False if it cannot be read.
+
+        Called by: sweep_leftovers() (every leftover candidate).
+        """
         try:
             return os.lstat(path).st_mtime <= cutoff
         except OSError:

@@ -135,6 +135,12 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 - CHG  The three long window constructors (the Downloads, Logins and main window) are split into
        named helpers for the widgets, the layout and the signal connections. The same widgets are
        built in the same order; nothing changes on screen.
+- FIX  Type and readability checks of the stress test (A41, R2, R5): `signin.py` passes the
+       keyring name to yt-dlp as before (a name; yt-dlp makes its own enum) but now typed as Any,
+       so a strict yt-dlp type check passes; `notes_bundle.py` names the errors an import can
+       raise once (`_IMPORT_ERRORS`) instead of adding tuples inside `except`; the inner function
+       `old_enough` in `download.py` has a description; the module map lists `answers.py`.
+       No behaviour changes.
 - CHG  The Keychain: if it does not answer within 100 seconds, the tool waits 5 seconds, checks whether
        the change was made anyway, and tries again, up to 3 times. After the last try a boxed failure
        is printed and nothing is changed by the tool. Before, one timeout stopped the tool at once.

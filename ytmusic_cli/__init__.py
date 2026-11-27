@@ -47,6 +47,8 @@ MODULE MAP (14.4.4)   (the window, ytmusic_gui, has its own map in its __init__.
     downloader_state.py 8b       the downloader's state files, the banners
     downloader_client.py 8b      reaching the downloader: its socket, the
                                  saved reports, the question choices
+    answers.py        -          the numbered answers to a download question: one
+                                 list for the terminal, the window and the downloader
     job_notes.py      8b         warnings of background jobs: the job log and
                                  its 48-hour report notes
     background.py     8b         the background downloader process

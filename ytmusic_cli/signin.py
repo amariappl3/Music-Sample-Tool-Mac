@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlencode
 
 from .constants import (
@@ -516,8 +516,9 @@ def _extract_signin_cookies(name: str, profile: Path, chromium: bool) -> bytes:
     except ImportError:
         raise YTMusicWrapperError("yt-dlp is needed to read the sign-in: pip install yt-dlp") from None
     try:
-        jar = extract_cookies_from_browser(
-            name, str(profile), **({"keyring": "BASICTEXT"} if chromium else {}))
+        # yt-dlp turns the keyring NAME into its own enum; its type hints say enum, so Any.
+        keyring: Any = "BASICTEXT" if chromium else None
+        jar = extract_cookies_from_browser(name, str(profile), keyring=keyring)
     except Exception as exc:
         raise YTMusicWrapperError(
             f"The sign-in cookies could not be read: {_clamp_text(str(exc), 200)}") from None

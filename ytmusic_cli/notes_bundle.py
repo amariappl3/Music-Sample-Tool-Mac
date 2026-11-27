@@ -36,6 +36,8 @@ _FREE_CHECK_EVERY = 64 * 1024 * 1024           # ... checked again after every 6
 # (NotImplementedError), a cut-off file (EOFError) or a damaged deflate stream (zlib.error).
 _ZIP_READ_ERRORS: tuple[type[BaseException], ...] = (zipfile.BadZipFile, RuntimeError, NotImplementedError,
                                                      EOFError, zlib.error)
+# What importing one track from a bundle can raise: a file problem, ours, or a bad zip member.
+_IMPORT_ERRORS: tuple[type[BaseException], ...] = (OSError, YTMusicWrapperError, *_ZIP_READ_ERRORS)
 
 
 @dataclass
@@ -333,7 +335,7 @@ def _import_tracks(bundle: zipfile.ZipFile, manifest: dict[str, Any], library_ro
                 report.skipped.append(f"{key}: {rel} already exists in your library; not overwritten")
                 continue
             total += _copy_member(bundle, member, dest, _MAX_TOTAL_BYTES - total)   # real bytes, not the header's
-        except (OSError, YTMusicWrapperError) + _ZIP_READ_ERRORS as exc:
+        except _IMPORT_ERRORS as exc:
             report.skipped.append(f"{key}: {_clamp_text(str(exc) or type(exc).__name__, 200)}")
             continue
         library.record(video_id, dest, artist=str(entry.get("artist") or ""),
