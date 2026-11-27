@@ -57,6 +57,26 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 14.4.6 (over 14.4.5) — broad exception handlers audited; two downloader faults fixed
+
+Version 14.4.6 is the next release after 14.4.5 (see VERSIONING.md). It audits every broad `except`
+(`Exception` or `BaseException`); nothing else changes.
+
+- FIX  `DownloaderSession._run_entry`: if saving a report or parking a question crashed, the track was
+       never counted, so its batch never finished and its report was never written. The track is now
+       counted as failed ("internal error (OSError)"), and a crash after it was counted is passed on
+       without counting it twice.
+- FIX  `DownloaderSession._question_thread`: a question that crashed left its job showing "waiting for
+       your answer" for good. The job is now told it failed, and if that report cannot be saved the
+       thread still carries on.
+- FIX  A saved queue that cannot be checked at start was ignored unless YTMUSIC_DEBUG was set. It now
+       prints one warning line with the error type (no paths); the command still runs.
+- CHG  A crashed track download ("unexpected error (KeyError): ...") and the sign-in cookie reader now
+       name the error's type; the sign-in reader also leaves a trace line.
+- NEW  Readability check R1: every `except Exception` or `except BaseException` must re-raise or carry
+       `# noqa: BLE001 - reason` on its line. Each remaining broad handler now has one.
+- NEW  Eight checks in tests/test_14_fixes.py (section 11); six fail on the 14.4.5 code.
+
 ## CHANGES IN 14.4.5 (over 14.4.4) — a command to install the self-check's tools; three long pieces of code split
 
 Version 14.4.5 is the next release after 14.4.4 (see VERSIONING.md). One new launcher command, and

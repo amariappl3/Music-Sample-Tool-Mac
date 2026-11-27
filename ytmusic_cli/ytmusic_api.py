@@ -309,7 +309,7 @@ class YouTubeMusic:
                 time.sleep(random.uniform(*_JITTER_RANGE))
                 try:
                     result = func(*args, **kwargs)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - kept as last_exc; retried or raised after the loop
                     last_exc = exc
                     if _extract_ssl_eof(exc):
                         reset = _reset_requests_session(getattr(self._yt, "_session", None))

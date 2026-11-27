@@ -519,7 +519,8 @@ def _extract_signin_cookies(name: str, profile: Path, chromium: bool) -> bytes:
         # yt-dlp turns the keyring NAME into its own enum; its type hints say enum, so Any.
         keyring: Any = "BASICTEXT" if chromium else None
         jar = extract_cookies_from_browser(name, str(profile), keyring=keyring)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - yt-dlp's cookie reader raises many types; turned into one clean error
+        _trace("_extract_signin_cookies", f"reading the sign-in cookies failed: {type(exc).__name__}")
         raise YTMusicWrapperError(
             f"The sign-in cookies could not be read: {_clamp_text(str(exc), 200)}") from None
     lines = ["# Netscape HTTP Cookie File"]

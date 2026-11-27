@@ -1125,8 +1125,9 @@ def _download_track_safely(task: TrackTask, lib: "LibraryIndex", staging: Path, 
     try:
         return _download_track(task, lib, staging, mode=mode, answer=answer,
                                answer_tags=answer_tags, show_progress=show_progress)
-    except Exception as exc:
-        return task.url, False, f"unexpected error: {_clamp_text(str(exc), 200)}", None
+    except Exception as exc:  # noqa: BLE001 - one track's crash must not stop the others; it is reported
+        _trace("_download_track_safely", f"unexpected {type(exc).__name__}")
+        return task.url, False, f"unexpected error ({type(exc).__name__}): {_clamp_text(str(exc), 200)}", None
 
 
 def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
@@ -1222,7 +1223,7 @@ def _ytdlp_flat_playlist(playlist_id: str) -> tuple[list[dict[str, Any]], str]:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(f"{BASE_URL}/playlist?list={playlist_id}",
                                         download=False)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - yt-dlp raises many types; the reason goes back to the caller
         return [], _clamp_text(str(exc), 120)
     rows: list[dict[str, Any]] = []
     for entry in (info or {}).get("entries") or []:

@@ -65,8 +65,8 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "ytmusic_cli/__init__.py": "the Mac copy lists macos.py in its module table",
     "ytmusic_cli/downloader_client.py": "the Mac desktop notice goes through macos.desktop_notice",
     "requirements.in": "Mac-only libraries and their markers (psutil, keyring, pycryptodomex)",
-    "tests/stress_14_4_5.py": "Mac branches: keyring stand-in, Homebrew programs, desktop-session check",
-    "tests/test_14_4_5.py": "the Mac checks AES-GCM profiles with a Keychain key; Linux checks gpg profiles",
+    "tests/stress_14_4_6.py": "Mac branches: keyring stand-in, Homebrew programs, desktop-session check",
+    "tests/test_14_4_6.py": "the Mac checks AES-GCM profiles with a Keychain key; Linux checks gpg profiles",
     "tests/test_14_core.py": "Mac stand-ins for the Keychain; .enc profile names instead of .gpg",
     "tests/test_14_fixes.py": "the stray-mpv checks are Linux-only (the Mac checks run in test_14_macos.py)",
     "CHANGELOG.md": "each copy records its own platform changes",
@@ -80,7 +80,7 @@ PLATFORM_DIFFERENT: dict[str, str] = {
 }
 
 VERSION_RE = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)
-# The launcher is named after its version and OS, e.g. 14.4.5_Linux.py: check 4 covers it.
+# The launcher is named after its version and OS, e.g. 14.4.6_Linux.py: check 4 covers it.
 LAUNCHER_RE = re.compile(r"^\d+\.\d+\.\d+_(Linux|Mac)\.py$")
 VERSION_FILE = "ytmusic_cli/constants.py"
 

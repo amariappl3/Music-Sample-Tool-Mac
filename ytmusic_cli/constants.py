@@ -196,7 +196,7 @@ def _acoustid() -> Any:
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _HERE = _PACKAGE_DIR.parent
-_ENTRY_NAME = "14.4.5_Mac.py"
+_ENTRY_NAME = "14.4.6_Mac.py"
 
 
 def _entry_script() -> Path:
@@ -270,7 +270,7 @@ def _load_tracker() -> Any:
             sys.modules["yt_tracker"] = module
             spec.loader.exec_module(module)
             return module
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - your own helper file may fail in any way; a warning is shown
             sys.modules.pop("yt_tracker", None)
             _ui().say(f"Warning: could not load {candidate} "
                   f"({type(exc).__name__}: {exc}). Running untracked.", error=True)
@@ -292,7 +292,7 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "14.4.5_Mac"
+__version__ = "14.4.6_Mac"
 
 # PROG is how the help text spells the command for the current launcher.
 # The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the

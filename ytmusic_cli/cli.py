@@ -691,7 +691,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 14.4.5_Mac.py, and this file when run as a program (the last line).
+    Called by: 14.4.6_Mac.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -723,7 +723,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 130
     except BrokenPipeError:
         return _quiet_closed_pipe()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the last net: one clean line, exit 1; YTMUSIC_DEBUG re-raises
         if debug:
             raise
         print(f"Unexpected error ({type(exc).__name__}): "
@@ -802,7 +802,7 @@ def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
     program normally, so clean-up still runs; MPV_YTDL_OPTIONS and yt-dlp's
     isolation are checked; commands that run yt-dlp check its version; a
     queue session whose mpv is gone is forgotten (reconcile_on_startup; a
-    failure there only shows with YTMUSIC_DEBUG, as it never stops a command).
+    failure there never stops a command, but one warning line says so).
     Called by: main().
     """
     real_command = args.command not in (None, "help")
@@ -821,7 +821,10 @@ def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
         outdir_arg = getattr(args, "outdir", _DEFAULT_LIBRARY)
         try:
             PersistentQueue(library_root_from_arg(outdir_arg)).reconcile_on_startup()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - the command still runs; the user is told, not left guessing
+            _trace("_prepare_run", f"queue reconciliation failed: {type(exc).__name__}")
+            print("Warning: could not check the saved queue at start "
+                  f"({type(exc).__name__}); `queue list` shows what is saved.", file=sys.stderr)
             if debug:
                 print(f"[debug] queue reconciliation skipped: {exc!r}", file=sys.stderr)
 
@@ -877,7 +880,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 14.4.5_Mac.py.", file=sys.stderr)
+              "Keep it next to 14.4.6_Mac.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 

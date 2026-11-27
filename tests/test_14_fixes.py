@@ -788,6 +788,111 @@ check("a library that cannot be loaded: one note with the reason and the fix, ch
       _first is None and _second is None and len(_said) == 1
       and "could not be loaded" in _said[0] and "launcher repair" in _said[0], _said)
 
+# ============================================================== 11. broad handlers (broad-handler audit)
+print("11. a crash inside the downloader's bookkeeping or at start-up is reported, never lost")
+import argparse                                                       # noqa: E402
+import threading                                                      # noqa: E402
+from ytmusic_cli import background, cli                               # noqa: E402
+from ytmusic_cli.download import Question, TrackTask                  # noqa: E402
+
+_reports: list = []
+background.DownloaderSession._sync_attention = lambda self: None
+background.DownloaderSession._release_unlocked = lambda self: None
+background.prune_old_logs = lambda: None
+background.DownloaderSession._report = lambda self, job_id, **kw: _reports.append((job_id, kw))
+_hroot = ROOT / "handlers-library"
+_hroot.mkdir()
+_htask = TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
+                   title="T", library_root=str(_hroot), number=1, total=1)
+
+
+def _fresh_session():
+    """A downloader session with one batch of one track, as _handle() would make it."""
+    session = background.DownloaderSession()
+    batch = background._Batch(id=1, kind="song", mode="park", tasks=[_htask])
+    session.batches[1] = batch
+    return session, batch
+
+
+# a) the bookkeeping crashes BEFORE the track is counted (here: parking its question)
+session, batch = _fresh_session()
+session._run_track = lambda task, mode, *a, **k: (False, "", Question("exists", {"path": "x"}))
+session._park = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+try:
+    session._run_entry(1, (batch, _htask))
+    _raised = None
+except Exception as exc:                                              # noqa: BLE001 - the test reports it
+    _raised = exc
+check("a crash before the track is counted: the track is counted as failed, not lost (before: batch never finished)",
+      _raised is None and batch.done == 1 and batch.state == "done" and len(batch.failed) == 1,
+      f"raised={_raised!r} done={batch.done} state={batch.state} failed={batch.failed}")
+check("the failure names the error's type, and the report is written once",
+      batch.failed and "internal error (RuntimeError)" in batch.failed[0][1]
+      and sum(1 for _j, kw in _reports if kw.get("label") == "song") == 1, repr(batch.failed))
+
+# b) a crash AFTER the track is counted must not count it twice
+session, batch = _fresh_session()
+session._run_track = lambda task, mode, *a, **k: (True, "ok", None)
+session._report_batch = lambda b: (_ for _ in ()).throw(OSError("disk full"))
+try:
+    session._run_entry(1, (batch, _htask))
+    _raised = None
+except OSError as exc:
+    _raised = exc
+check("a crash after counting is passed on (the thread traces it) and never counts the track twice",
+      isinstance(_raised, OSError) and batch.done == 1 and batch.ok == 1 and not batch.failed,
+      f"raised={_raised!r} done={batch.done} ok={batch.ok}")
+
+# c) a normal track is counted exactly as before
+session, batch = _fresh_session()
+session._run_track = lambda task, mode, *a, **k: (True, "ok", None)
+session._run_entry(1, (batch, _htask))
+check("a normal track still counts once as ok and finishes the batch",
+      batch.done == 1 and batch.ok == 1 and batch.state == "done" and not batch.failed)
+
+# d) the question thread: a crash is reported on the job, and the thread goes on
+session = background.DownloaderSession()
+session._park(1, _htask, Question("exists", {"path": "x"}))
+_item = session.questions[0]
+_handed = [_item]
+session._next_answered_question = lambda: _handed.pop() if _handed else None
+session._resolve_question = lambda item: (_ for _ in ()).throw(ValueError("boom"))
+_reports.clear()
+_t = threading.Thread(target=session._question_thread)
+_t.start()
+_t.join(10)
+check("a question that crashes is taken off the queue, and its job is told (before: 'waiting' forever)",
+      not _t.is_alive() and _item not in session.questions
+      and any(j == 1 and kw.get("parked") == -1 and kw.get("failed")
+              and "internal error (ValueError)" in kw["failed"][0][1] for j, kw in _reports), repr(_reports))
+session._report = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+try:
+    session._report_question_crash(_item, ValueError("boom"))
+    _raised = None
+except Exception as exc:                                              # noqa: BLE001 - the test reports it
+    _raised = exc
+check("if even that report cannot be saved, the thread still does not crash", _raised is None, repr(_raised))
+
+# e) start-up: a queue that cannot be checked is said once, and the command still runs
+for _name in ("_validate_mpv_ytdl_options", "_ytdlp_isolated", "_reap_orphan_mpv"):
+    setattr(cli, _name, lambda *a, **k: None)
+cli._needs_ytdlp_check = lambda args: False
+cli.PersistentQueue = lambda root: type("Q", (), {"reconcile_on_startup":
+                                                  lambda self: (_ for _ in ()).throw(PermissionError("nope"))})()
+_err = io.StringIO()
+with redirect_stderr(_err):
+    cli._prepare_run(argparse.Namespace(command="queue", outdir=str(_hroot)), False)
+check("a queue that cannot be checked at start gives one warning line with the error type, and does not stop "
+      "the command (before: silent unless YTMUSIC_DEBUG)",
+      _err.getvalue().count("Warning: could not check the saved queue") == 1
+      and "PermissionError" in _err.getvalue() and str(_hroot) not in _err.getvalue(), _err.getvalue())
+
+# f) one track's crash is reported with its type
+download._download_track = lambda *a, **k: (_ for _ in ()).throw(KeyError("boom"))
+_res = download._download_track_safely(_htask, None, ROOT, mode="park")
+check("a track that crashes is reported as failed, with the error's type",
+      _res[1] is False and "unexpected error (KeyError)" in _res[2], repr(_res))
+
 print()
 print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))
 sys.exit(1 if fails else 0)

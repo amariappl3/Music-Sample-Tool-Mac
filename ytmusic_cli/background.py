@@ -391,7 +391,7 @@ class DownloaderSession:
                 self._dispatch_locked()
             try:
                 self._run_entry(number, entry)
-            except Exception as exc:                   # never let one track end the thread
+            except Exception as exc:  # noqa: BLE001 - never let one track end the thread; _run_entry already counted it
                 _trace("_normal_thread", f"download thread {number}: unexpected {type(exc).__name__}")
             finally:
                 with self.cond:
@@ -433,7 +433,7 @@ class DownloaderSession:
             _url, ok, msg, question = _download_track_safely(
                 task, self._library_for(root), staging, mode=mode, answer=answer, answer_tags=answer_tags)
             return ok, msg, question
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a crash is this track's failure, shown in the report
             return False, f"could not run: {_clamp_text(str(exc), 200)}", None
         finally:
             if staging is not None:
@@ -452,26 +452,42 @@ class DownloaderSession:
         """
         batch, task = entry
         title = _clamp_text(task.title, 120)
-        _trace("_run_entry", f"download thread {number}: track {task.number} of {task.total} of job {batch.id} started")
-        with job_scope(batch.id, title) as collected:
-            ok, msg, question = self._run_track(task, batch.mode)
-        if collected.texts or collected.dropped:
-            self._report(batch.id, notes=collected.take())
-        parked = question is not None and self._park(batch.id, task, question)
-        with self.cond:
-            batch.done += 1
-            if parked:
-                batch.parked += 1
-            elif question is not None:
-                batch.failed.append((title, "needed your answer, but the question queue was "
-                                            "full or the downloader was stopping; not downloaded"))
-            elif ok:
-                batch.ok += 1
-            else:
-                batch.failed.append((title, _clamp_text(msg, 300)))
-            complete = self._complete_locked(batch)
-        _trace("_run_entry", f"download thread {number}: track {task.number} of job {batch.id} "
-               + ("parked" if parked else "ok" if ok and question is None else "failed"))
+        counted = False       # True once this track is in the batch's totals (see the except below)
+        try:
+            _trace("_run_entry", f"download thread {number}: track {task.number} of {task.total} of job {batch.id} started")
+            with job_scope(batch.id, title) as collected:
+                ok, msg, question = self._run_track(task, batch.mode)
+            if collected.texts or collected.dropped:
+                self._report(batch.id, notes=collected.take())
+            parked = question is not None and self._park(batch.id, task, question)
+            with self.cond:
+                batch.done += 1
+                if parked:
+                    batch.parked += 1
+                elif question is not None:
+                    batch.failed.append((title, "needed your answer, but the question queue was "
+                                                "full or the downloader was stopping; not downloaded"))
+                elif ok:
+                    batch.ok += 1
+                else:
+                    batch.failed.append((title, _clamp_text(msg, 300)))
+                counted = True
+                complete = self._complete_locked(batch)
+            _trace("_run_entry", f"download thread {number}: track {task.number} of job {batch.id} "
+                   + ("parked" if parked else "ok" if ok and question is None else "failed"))
+        except Exception as exc:  # noqa: BLE001 - counted as a failed track below, or passed on if already counted
+            # A crash in the bookkeeping (a report that could not be saved, a
+            # full disk) must not leave the track uncounted: the batch would
+            # then never finish and its report would never be written. So the
+            # track is counted as failed, with the error's type in the report.
+            _trace("_run_entry", f"download thread {number}: unexpected {type(exc).__name__}")
+            if counted:
+                raise                                  # already counted; _normal_thread traces it
+            with self.cond:
+                batch.done += 1
+                batch.failed.append((title, f"internal error ({type(exc).__name__}); "
+                                            "the track may not have been saved"))
+                complete = self._complete_locked(batch)
         if complete:
             self._report_batch(batch)
 
@@ -725,8 +741,9 @@ class DownloaderSession:
                 return
             try:
                 self._resolve_question(item)
-            except Exception as exc:                   # never let one question end the thread
+            except Exception as exc:  # noqa: BLE001 - never let one question end the thread; the job is told
                 _trace("_question_thread", f"question {item.id}: unexpected {type(exc).__name__}")
+                self._report_question_crash(item, exc)
             finally:
                 with self.cond:
                     if item in self.questions:
@@ -735,6 +752,22 @@ class DownloaderSession:
                     self.idle_since = time.monotonic()
             self._sync_attention()
             self._release_unlocked()
+
+    def _report_question_crash(self, item: "_ParkedItem", exc: Exception) -> None:
+        """Tell the job's report that one question ended in an internal error.
+
+        Without this the job would show that question as "waiting for your
+        answer" forever, although it was already taken off the queue.
+        A failure to write this report is traced (nothing more can be done).
+        Called by: DownloaderSession._question_thread().
+        """
+        title = _clamp_text(item.task.title, 120)
+        try:
+            self._report(item.job_id, parked=-1,
+                         failed=[(title, f"internal error ({type(exc).__name__}); "
+                                         "the track may not have been saved")])
+        except Exception as report_exc:  # noqa: BLE001 - the report itself failed; nothing left to tell
+            _trace("_report_question_crash", f"report not saved: {type(report_exc).__name__}")
 
     def _resolve_question(self, item: _ParkedItem) -> None:
         """Carry out one answered question and save the result as a report.
@@ -769,7 +802,7 @@ class DownloaderSession:
                     ok, msg = self._apply_tag_answer(task, question.detail, choice, item.tags)
                 else:
                     ok, msg, follow_up = self._run_track(task, "park", choice, answer_tags=item.tags)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - a crash is this question's failure, shown in the report
                 ok, msg = False, f"unexpected error: {_clamp_text(str(exc), 200)}"
         notes = collected.take()
         if item.by_rule and (follow_up is not None or not ok):
@@ -977,7 +1010,7 @@ class DownloaderSession:
                 reply = {"ok": False, "error": "unknown request"}
         except (OSError, ValueError, RecursionError, YTMusicWrapperError) as exc:
             reply = {"ok": False, "error": _clamp_text(str(exc), 200)}
-        except Exception as exc:                       # a bad request never ends the session
+        except Exception as exc:  # noqa: BLE001 - a bad request never ends the session; the caller gets an error reply
             _trace("_handle", f"unexpected {type(exc).__name__} while answering a request")
             reply = {"ok": False, "error": "the request could not be handled"}
         with contextlib.suppress(OSError):
