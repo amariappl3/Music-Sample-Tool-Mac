@@ -70,8 +70,6 @@ def run(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
         outdir       the library folder (--outdir)
         auth         a checked ytmusicapi auth file (--auth), or None
         use_tracker  False for --no-tracker
-
-    Called by: ytmusic_cli.cli._open_window() for the `gui` command.
     """
     if _running_as_root():
         print("Error: the window does not run as root (or through sudo). Open it as your "

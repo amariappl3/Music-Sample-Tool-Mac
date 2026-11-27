@@ -28,7 +28,8 @@ from .playback import ForegroundStartFailed, MpvSession, _probe_stream_error, pl
 def _print_partial_matches(yt: YouTubeMusic, query: str, kind: Optional[str]) -> None:
     """Print "No results ... Did you mean:" with the closest matches.
 
-    Called by: _cmd_download(), _resolve_queue_target(), _cmd_search(), _cmd_play().
+    Called by: cli._cmd_search(), cli._cmd_play(), commands_download._collect_download(),
+    commands_queue._resolve_queue_target().
     """
     try:
         matches = yt.partial_matches(query, kind=kind, limit=5)

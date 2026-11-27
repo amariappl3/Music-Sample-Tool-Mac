@@ -248,7 +248,7 @@ def _delete_unlocked_copy(text: str) -> None:
 def _hand_over_unlocked(text: Optional[str]) -> None:
     """The background downloader now owns this opened-login file: do not delete it at exit.
 
-    Called by: _queue_download(), _ask_waiting_questions().
+    Called by: commands_download._send_download(), commands_download._send_answer().
     """
     for path in list(_UNLOCKED_COPIES):
         if str(path) == text:
@@ -390,8 +390,9 @@ def _ask_new_password() -> str:
 def _cookie_profile_key_id(sealed: bytes) -> Optional[str]:
     """Return the Keychain key id in a Mac AES-GCM profile header, if valid.
 
-    Called by: _seal_cookie_profile(), _open_cookie_profile(), cookie_files
-    and cookies_command when they validate, replace or remove a profile.
+    Called by: cookie_files._cookie_location(), cookies_command._cookies_import(),
+    cookies_command._encrypt_old_profile(), cookies_command._cookies_remove(),
+    signin._clear_all_logins(), _open_cookie_profile().
     """
     if len(sealed) < len(_COOKIE_PROFILE_MAGIC) + 16 + 12 + 16 or not sealed.startswith(_COOKIE_PROFILE_MAGIC):
         return None
@@ -439,7 +440,8 @@ def _seal_cookie_profile(data: bytes, name: str) -> bytes:
 def _open_cookie_profile(sealed: bytes, name: str) -> bytes:
     """Open a Mac AES-GCM profile using its GPG-wrapped Keychain key.
 
-    Called by: _private_cookie_copy() (cookie_files).
+    Called by: cookie_files._checked_cookie_file(), cookie_files._cookie_file_bytes(),
+    cookies_command._encrypt_old_profile().
     """
     AES = _aes()
     from .macos import keychain_lookup
@@ -699,7 +701,7 @@ def _remove_old_kept_files() -> None:
 def _secret_tool(arguments: list[str], data: bytes = b"") -> subprocess.CompletedProcess:
     """Run secret-tool (the desktop keyring's command-line tool) with a fixed argument list.
 
-    Called by: _save_keyring_login(), _unlock_keyring_login(), _delete_keyring_login().
+    Called by: _keyring_store(), _keyring_lookup(), _keyring_still_holds(), _keyring_delete().
     """
     try:
         tool = _resolve_tool("secret-tool", ("/usr/bin/secret-tool",))
@@ -821,7 +823,8 @@ def _keep_saved_login_enabled() -> bool:
     """True if `cookies keep on` is set. Off by default: the password is asked every time.
 
     Only the exact JSON value true counts, so a damaged setting stays off.
-    Called by: _unlock_keyring_login(), _cookies_keep(), _cookies_status().
+    Called by: _unlock_keyring_login(), cookies_command._cookies_keep(),
+    cookies_command._cookies_status_lines(), services.login_settings().
     """
     return _load_cookie_config().get("keep_saved_login") is True
 

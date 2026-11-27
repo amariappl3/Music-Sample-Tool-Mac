@@ -269,8 +269,6 @@ class SearchPanel(QWidget):
 
     def add(self, target: str, kind: str, index: int = 1, label: str = "") -> None:
         """`queue add TARGET --kind --index`, with the album-fill and playlist-limit options set here.
-
-        Called by: add_selected(), and MainWindow for the queue panel's "Add".
         """
         client, root = self._client, self._root
         if client is None or root is None:

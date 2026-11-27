@@ -13,7 +13,7 @@ import signal
 import socket
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -29,6 +29,7 @@ from .storage import (
     _clear_last_socket, library_root_from_arg, LibraryIndex, PersistentQueue,
 )
 from .mpv_cleanup import _remove_socket_dir
+from .refusal_log import MAX_LOG_ENTRIES, age_text, plain_refusal, read_log, record
 from .ytmusic_api import YouTubeMusic
 from .playback import (
     _block_until_idle, _playback_failed_hint, _probe_stream_error, _wait_for_process_exit,
@@ -55,7 +56,7 @@ from .ui import get_ui
 def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]:
     """Which queue entry (0-based) is mpv playing now? None if unknown.
 
-    Called by: queue_state(), _watch_queue().
+    Called by: queue_state(), _render_queue().
     """
     session = MpvSession.reconnect()
     if session is None:
@@ -83,17 +84,63 @@ def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]
     return None
 
 
-def _print_queue_list(entries: list[QueueEntry], playing_idx: Optional[int]) -> None:
-    """Print the queue, marking the playing track with ">".
+_refusal_warned = False     # the "could not save the refusal log" warning is printed once per run
 
-    Called by: _queue_cmd_list(), _watch_queue().
+
+def _refused_tracks(root: Path, entries: list[QueueEntry],
+                    playing_idx: Optional[int]) -> dict[str, str]:
+    """Which queue entries had their stream link refused in the running mpv session, and why.
+
+    Returns {video ID: one-sentence reason}. The launcher mpv uses records each refusal with the
+    track's link (see refusal_log); mpv has already moved on to the next track, so nothing else
+    says why a track was skipped. New refusals are also added to the saved log of the library
+    folder, so they outlive the session. The track playing now is never marked: it was refused
+    earlier and plays now (for example after yt-dlp was updated). A log that cannot be written
+    is reported once on stderr, then only traced, because the window asks every few seconds.
+    Called by: queue_state(), _render_queue().
+    """
+    global _refusal_warned
+    session = MpvSession.reconnect()
+    if session is None:
+        return {}
+    try:
+        refusals = session.refusals()
+    finally:
+        session.close()
+    if not refusals:
+        return {}
+    try:
+        record(root, refusals)
+    except YTMusicWrapperError as exc:
+        _trace("_refused_tracks", f"refusal log not saved: {exc}")
+        if not _refusal_warned:
+            _refusal_warned = True
+            print(f"Warning: the refusal log could not be saved: {_clamp_text(str(exc), 300)}",
+                  file=sys.stderr)
+    playing = entries[playing_idx].video_id if playing_idx is not None else None
+    in_queue = {e.video_id for e in entries} - {playing}
+    latest: dict[str, str] = {}
+    for item in refusals:               # oldest first, so the newest reason wins
+        if item["video_id"] in in_queue:
+            latest[item["video_id"]] = plain_refusal(item["reason"])
+    return latest
+
+
+def _print_queue_list(entries: list[QueueEntry], playing_idx: Optional[int],
+                      refused: Optional[dict[str, str]] = None) -> None:
+    """Print the queue, marking the playing track with ">" and a refused track with its reason.
+
+    `refused` maps a video ID to the one-sentence reason its stream link was refused (see
+    _refused_tracks); mpv has skipped such a track, so the line says so.
+    Called by: _queue_cmd_list(), _render_queue().
     """
     if not entries:
         print("Queue is empty.")
         return
     for i, e in enumerate(entries, 1):
         mark = ">" if playing_idx == i - 1 else " "
-        print(f"{mark}{i:>3}. {e.label()}  [{e.source or 'remote'}]")
+        note = f"  ({refused[e.video_id]})" if refused and e.video_id in refused else ""
+        print(f"{mark}{i:>3}. {e.label()}  [{e.source or 'remote'}]{note}")
     print(f"{len(entries)} track(s)"
           + ("; '>' marks the track playing now." if playing_idx is not None else "."))
 
@@ -105,13 +152,15 @@ def _render_queue(queue: PersistentQueue, root: Path, use_json: bool) -> None:
     """
     entries = queue.entries()
     playing_idx = _playing_queue_index(entries, root)
+    refused = _refused_tracks(root, entries, playing_idx)
     if use_json:
         _print_json({
             "playing": None if playing_idx is None else playing_idx + 1,
             "entries": [asdict(e) for e in entries],
+            "refused": refused,
         })
     else:
-        _print_queue_list(entries, playing_idx)
+        _print_queue_list(entries, playing_idx, refused)
 
 
 def _read_mpv_lines(session: MpvSession) -> Optional[list[bytes]]:
@@ -321,10 +370,12 @@ class QueueAddResult:
 
 @dataclass
 class QueueState:
-    """The stored queue, which entry (0-based) mpv is playing now (or None), and whether a shuffle can be undone."""
+    """The stored queue, which entry (0-based) mpv is playing now (or None), whether a shuffle can be undone,
+    and the entries whose stream link was refused (video ID -> one-sentence reason; see _refused_tracks)."""
     entries: list[QueueEntry]
     playing_index: Optional[int]
     shuffle_saved: bool = False
+    refused: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -429,7 +480,9 @@ def queue_state(root: Path) -> QueueState:
     """
     queue = PersistentQueue(root)
     entries = queue.entries()
-    return QueueState(entries, _playing_queue_index(entries, root), queue.shuffle_saved())
+    playing_idx = _playing_queue_index(entries, root)
+    return QueueState(entries, playing_idx, queue.shuffle_saved(),
+                      _refused_tracks(root, entries, playing_idx))
 
 
 def queue_remove(root: Path, number: int) -> QueueRemoveResult:
@@ -766,8 +819,6 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
 
 def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue add`: resolve the target (or reuse the last search), add it, print what was added.
-
-    Called by: _cmd_queue().
     """
     use_last = bool(getattr(args, "use_last", False))
     from_cache = bool(getattr(args, "from_cache", False))
@@ -802,9 +853,9 @@ def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
 
 def _queue_cmd_list(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue list` (alias `show`): print the queue once, or keep printing with --watch.
-
-    Called by: _cmd_queue().
     """
+    if getattr(args, "refusals", False):
+        return _print_refusal_log(root, use_json)
     if getattr(args, "watch", False):
         return _watch_queue(args)
     state = queue_state(root)
@@ -812,16 +863,36 @@ def _queue_cmd_list(args: argparse.Namespace, root: Path, use_json: bool) -> int
         _print_json({
             "playing": None if state.playing_index is None else state.playing_index + 1,
             "entries": [asdict(e) for e in state.entries],
+            "refused": state.refused,
         })
         return 0
-    _print_queue_list(state.entries, state.playing_index)
+    _print_queue_list(state.entries, state.playing_index, state.refused)
+    return 0
+
+
+def _print_refusal_log(root: Path, use_json: bool) -> int:
+    """`queue list --refusals`: print the saved log of refused stream links, newest last.
+
+    Each line gives the age, the track's link and the guard's own reason (the technical wording
+    that the queue list shortens). An empty log is a normal answer, not an error.
+    Called by: _queue_cmd_list().
+    """
+    items = read_log(root)
+    if use_json:
+        _print_json({"refusals": items})
+        return 0
+    if not items:
+        print("No refused stream links are on record.")
+        return 0
+    for item in items:
+        link = item["url"] or "(link not recorded)"
+        print(f"{age_text(item['time']):>12}  {link}\n{'':>14}{item['reason']}")
+    print(f"{len(items)} refusal(s) on record (the newest {MAX_LOG_ENTRIES} are kept).")
     return 0
 
 
 def _queue_cmd_remove(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue remove N`: delete entry N (also from mpv when the two are in step).
-
-    Called by: _cmd_queue().
     """
     gone = queue_remove(root, args.index)
     if use_json:
@@ -836,8 +907,6 @@ def _queue_cmd_remove(args: argparse.Namespace, root: Path, use_json: bool) -> i
 
 def _queue_cmd_clear(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue clear [--all]`: empty the queue (the playing track stays unless --all).
-
-    Called by: _cmd_queue().
     """
     clear_all = bool(getattr(args, "clear_all", False))
     cleared = queue_clear(root, clear_all)
@@ -889,9 +958,7 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
     Anonymous first: a login only for a new mpv that streams, and your
     saved login only after a sign-in error (start_queue_with_login).
     With --no-keep-alive (block) it waits here until the queue ends, then
-    closes the private mpv it started.
-    Called by: _cmd_queue().
-    """
+    closes the private mpv it started."""
     if not PersistentQueue(root).entries():
         print(
             "Queue is empty.\n"
@@ -939,8 +1006,6 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
 
 def _queue_cmd_shuffle(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue shuffle [--undo]`: shuffle the queue, or put back the order from before.
-
-    Called by: _cmd_queue().
     """
     undo = bool(getattr(args, "undo", False))
     result = queue_shuffle(root, undo=undo)

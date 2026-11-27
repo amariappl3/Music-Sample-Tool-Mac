@@ -278,7 +278,7 @@ class NotesBox(QWidget):
             self.pop_out()
 
     def save(self) -> None:
-        """Save the note shown, if it was changed. Called by: the timer, _load(), MainWindow.closeEvent()."""
+        """Save the note shown, if it was changed. Called by: _load()."""
         self._timer.stop()
         if not self._dirty or self._key is None or self._expected is None:
             return

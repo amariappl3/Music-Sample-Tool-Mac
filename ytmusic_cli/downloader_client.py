@@ -48,7 +48,7 @@ def question_choices(kind: str, offered: Optional[list[str]] = None) -> list[tup
 
     `offered` is the list the downloader sent with the question (the menu
     without option 5 when AcoustID cannot run). None means every choice of the kind.
-    Called by: services.download_status(), commands_download._cmd_download_status().
+    Called by: services.download_status(), commands_download._ask_waiting_questions().
     """
     choices = list(_QUESTION_CHOICES.get(kind, ()))
     if offered is None:
@@ -305,8 +305,9 @@ def _dl_request(payload: dict[str, Any], *, start: bool) -> Optional[dict[str, A
 
     Returns None when no session is running (and start is False, or one
     could not be started). start=True starts a session first.
-    Called by: _queue_download(), _cmd_download_status(),
-    _ask_waiting_questions(), _cmd_download_stop().
+    Called by: commands_download._send_download(), commands_download._ask_waiting_questions(),
+    commands_download._send_answer(), commands_download._cmd_download_status(),
+    commands_download._cmd_download_stop(), services.download_status().
     """
     sock = _dl_connect()
     if sock is None and start:

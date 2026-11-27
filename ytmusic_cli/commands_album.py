@@ -57,7 +57,7 @@ def _album_login() -> tuple[str, str, Optional[str]]:
         ("", "", None)                                 neither is saved
     Your saved login comes first: the same sign-in as streaming and
     downloading, so no separate browser.json is needed.
-    Called by: _album_report(), _complete_album().
+    Called by: _album_report(), _say_album_notes().
     """
     from .cookie_files import _describe_cookie_text, _parse_cookie_source
     from .signin import _saved_login
@@ -419,7 +419,7 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
     (find_album_track per gap), none. Ends by rebuilding report.rows.
     When a fill is needed but no menu is possible (no terminal, or --yes),
     it sets the "albumfill" banner (_notice_set) for the next command.
-    Called by: _resolve_queue_target() and _cmd_download().
+    Called by: commands_download._collect_download(), commands_queue._resolve_queue_target().
     """
     if not report.needs_fill():
         return report

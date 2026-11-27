@@ -41,8 +41,6 @@ class JobLogWindow(QDialog):
 
     def __init__(self, poll: JobRunner, parent: Optional[QWidget] = None) -> None:
         """Build the window on `parent`; nothing is read until it is shown or Refresh is pressed.
-
-        Called by: DownloadsPanel.open_logs().
         """
         super().__init__(parent)
         self.setWindowTitle("Download logs")

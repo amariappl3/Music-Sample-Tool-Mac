@@ -160,7 +160,7 @@ class QueuePanel(QWidget, DeferredRefresh):
         scroll position is kept.
         """
         shown = (tuple((e.video_id, e.label(), e.source) for e in state.entries), state.playing_index,
-                 state.shuffle_saved)
+                 state.shuffle_saved, tuple(sorted(state.refused.items())))
         if shown == self._shown:
             return
         self._shown = shown
@@ -171,8 +171,9 @@ class QueuePanel(QWidget, DeferredRefresh):
         self.entries.clear()
         for number, entry in enumerate(state.entries, 1):
             playing = number - 1 == state.playing_index
+            why = state.refused.get(entry.video_id)
             item = QListWidgetItem(f"{'>' if playing else ' '} {number:>3}. {entry.label()}  "
-                                   f"[{entry.source or 'remote'}]")
+                                   f"[{entry.source or 'remote'}]" + (f"  ({why})" if why else ""))
             item.setData(Qt.ItemDataRole.UserRole, entry.video_id)
             if playing:
                 font = item.font()

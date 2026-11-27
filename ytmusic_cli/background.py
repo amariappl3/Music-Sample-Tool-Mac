@@ -251,8 +251,6 @@ class DownloaderSession:
 
     def __init__(self) -> None:
         """Set up empty queues. The threads start in start_threads().
-
-        Called by: _downloader_main().
         """
         self.cond = threading.Condition()
         self.queues: list[list[tuple[_Batch, TrackTask]]] = [[] for _ in range(_DL_NORMAL_THREADS)]

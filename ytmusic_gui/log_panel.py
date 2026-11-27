@@ -25,8 +25,7 @@ class LogPanel(QPlainTextEdit):
         """Add one message (several lines are fine). `error` marks it with "!".
 
         QPlainTextEdit only ever shows plain text, so text from YouTube cannot
-        format itself. Called by: QtUI.say() (through a signal), the panels.
-        """
+        format itself."""
         stamp = time.strftime("%H:%M:%S")
         mark = "!" if error else " "
         for line in (text.splitlines() or [""]):

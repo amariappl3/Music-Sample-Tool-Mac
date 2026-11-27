@@ -196,7 +196,7 @@ def _acoustid() -> Any:
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _HERE = _PACKAGE_DIR.parent
-_ENTRY_NAME = "14.4.7_Mac.py"
+_ENTRY_NAME = "14.4.8_Mac.py"
 
 
 def _entry_script() -> Path:
@@ -292,7 +292,7 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "14.4.7_Mac"
+__version__ = "14.4.8_Mac"
 
 # PROG is how the help text spells the command for the current launcher.
 # The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the
@@ -398,7 +398,7 @@ def quality_problem(audio_format: str, quality: str) -> Optional[str]:
 def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
     """Why `rate` does not go with `audio_format` (a sentence), or None when it does.
 
-    Called by: the same places as quality_problem().
+    Called by: encoding_problem().
     """
     allowed = AUDIO_SAMPLE_RATES.get(audio_format)
     if allowed is None:
@@ -413,7 +413,7 @@ def sample_rate_problem(audio_format: str, rate: str) -> Optional[str]:
 def channels_problem(audio_format: str, channels: str) -> Optional[str]:
     """Why `channels` does not go with `audio_format` (a sentence), or None when it does.
 
-    Called by: the same places as quality_problem().
+    Called by: encoding_problem().
     """
     allowed = AUDIO_CHANNELS.get(audio_format)
     if allowed is None:
@@ -449,8 +449,8 @@ def encoding_problem(audio_format: str, quality: str, rate: str, channels: str =
     channels_problem), and the bitrate must be one the encoder can really
     give at that sample rate (_max_kbps): otherwise ffmpeg would quietly
     make a different file than the one asked for.
-    Called by: _cmd_download(), services.start_download(), _task_from_dict(),
-    download._encoding_plan().
+    Called by: background._task_from_dict(), commands_download._fill_and_check_encoding(),
+    cookie_files.saved_settings_problem(), services.start_download(), download._encoding_plan().
     """
     problem = (quality_problem(audio_format, quality) or sample_rate_problem(audio_format, rate)
                or channels_problem(audio_format, channels))
@@ -689,10 +689,17 @@ def answer_problem(text):
     return field_problem(answer, 0)
 
 
-def note_refusal(problem):
-    # Leave the reason in this session's folder, where the player reads it (MpvSession.refusal_note).
+def note_refusal(problem, url):
+    # Leave the reason in this session's folder, where the player reads it (MpvSession.refusal_note
+    # for the latest one, refusal_log.read_session_refusals for the list that marks queue entries).
+    entry = {'time': time.time(), 'reason': problem, 'url': url[:300]}
     try:
-        save(os.path.join(HERE, 'ytdl-refusal.json'), {'time': time.time(), 'reason': problem})
+        save(os.path.join(HERE, 'ytdl-refusal.json'), entry)
+        log_path = os.path.join(HERE, 'ytdl-refusals.jsonl')
+        if not os.path.exists(log_path) or os.path.getsize(log_path) < 65536:
+            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+            with os.fdopen(fd, 'a', encoding='utf-8') as fh:
+                fh.write(json.dumps(entry) + '\\n')
     except (OSError, TypeError, ValueError) as exc:
         trace('could not record the refusal (%s)' % type(exc).__name__)
 
@@ -753,7 +760,7 @@ else:
 problem = answer_problem(text)
 if problem is not None:
     print('ytdl-launcher: refused a yt-dlp answer that ' + problem, file=sys.stderr, flush=True)
-    note_refusal(problem)
+    note_refusal(problem, url)
     sys.exit(1)
 delay = min(ready - time.time(), MAX_WAIT)
 if delay > 0:

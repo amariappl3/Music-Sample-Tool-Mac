@@ -57,6 +57,32 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 14.4.8 (over 14.4.7) — a refused stream link is explained for the track it hit; "Called by" lines checked; help shows the real version
+
+Version 14.4.8 is the next release after 14.4.7 (see VERSIONING.md).
+
+- NEW  A track whose stream link yt-dlp's safety check refused is now marked in `queue list`, `queue list --watch`,
+       `queue list --json` ("refused": video ID to reason) and the window's queue: "(skipped: YouTube's stream link
+       failed the safety check. Updating yt-dlp usually fixes it.)". Before, the reason appeared only when
+       playback failed right at the start; a refusal on track 5 of a running queue left no trace. The track
+       playing now is never marked, because it plays. mpv skips a refused track by itself; nothing retries it.
+- NEW  `queue list --refusals` prints the saved log of refused links (age, link, the check's own wording). The log
+       is `.yt-refusals.jsonl` in the library folder, private (0600), written whole through a temporary file,
+       and keeps the newest 200. A log that cannot be written gives one warning per run, never a silent skip.
+- CHG  The launcher mpv runs (text in constants.py) now appends each refusal, with the track's link, to
+       `ytdl-refusals.jsonl` in mpv's own private folder (capped at 64 KiB, 0600, never through a symlink). The
+       existing `ytdl-refusal.json` (the latest one) is written as before. Everything read back from those files
+       is checked for type, clamped and size-limited; a bad line is skipped, never trusted. New module:
+       ytmusic_cli/refusal_log.py (identical in both copies).
+- FIX  `help` (the overview) said "version 14.3.2". It now shows the running version. About ten more version tags
+       ("(14.1.2)", "(14.4.2)" ...) are gone from help topics, option help, tooltips and docstrings: they meant
+       nothing to a user, and this change log keeps the history.
+- CHG  Stale "Called by" lines (about 90, mostly pointing at functions that the 14.4.5 and 14.4.7 splits emptied) are
+       corrected from the real call sites; where a name could not be traced reliably (a generic method name) the
+       line was removed rather than guessed. A new check, R7, fails the run if a "Called by" line names a function
+       that is gone or no longer mentions the function it is listed for.
+- NEW  29 checks in tests/test_14_fixes.py (section 13, including the symlink and bad-time cases) and two in tests/test_14_gui.py; R7 in the self-check.
+
 ## CHANGES IN 14.4.7 (over 14.4.6) — the five most complex functions split; five broad handlers narrowed; a clearer start-up warning
 
 Version 14.4.7 is the next release after 14.4.6 (see VERSIONING.md). Nothing a user can do changes,

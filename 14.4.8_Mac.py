@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""14.4.7_Mac.py — starts the YouTube Music CLI.
+"""14.4.8_Mac.py — starts the YouTube Music CLI.
 
-Overview: Beginner Guide, chapter "14.4.7_Mac.py".
+Overview: Beginner Guide, chapter "14.4.8_Mac.py".
 """
 import os
 import stat
@@ -46,7 +46,7 @@ def _problem(path: Path, me: int) -> str:
 
     Safe: a real file or folder (not a symlink), owned by you or root, and
     not writable by any other account (_others_can_write).
-    Called by: _check_package(), _check_libraries().
+    Called by: _check_folder(), _check_libraries().
     """
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
@@ -133,10 +133,10 @@ def _check_package() -> None:
     """
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 14.4.7_Mac.py.")
+                 "Keep the ytmusic_cli folder next to 14.4.8_Mac.py.")
     if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 14.4.7 download.")
+                 "Copy the whole ytmusic_cli folder from the 14.4.8 download.")
     if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
         _check_folder(_GUI_PACKAGE)
 

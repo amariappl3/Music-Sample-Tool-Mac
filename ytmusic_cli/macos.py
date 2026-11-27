@@ -146,7 +146,7 @@ def keychain_backend_ok() -> tuple[bool, str]:
     Otherwise (False, what to do). keyring picks the "best" backend it can
     find; another installed library could add one that keeps passwords in a
     plain file, so the active backend's module is checked by name.
-    Called by: keychain_store(), keychain_lookup(), keychain_delete().
+    Called by: _keychain().
     """
     try:
         import keyring
@@ -334,7 +334,7 @@ def browser_apps(program: str) -> list[str]:
 
     /Applications first, then your own ~/Applications.
     `program` is the Linux name from signin._SIGNIN_BROWSERS.
-    Called by: _browser_candidates() (signin).
+    Called by: signin._signin_browser_scan().
     """
     if not IS_MAC or program not in _BROWSER_APPS:
         return []
@@ -350,7 +350,7 @@ def browser_apps(program: str) -> list[str]:
 def app_bundle(program: str) -> Optional[Path]:
     """The .app folder that `program` is inside (…/X.app/Contents/MacOS/x), or None.
 
-    Called by: app_signature_ok(), _program_trust() (signin).
+    Called by: app_signature_ok(), signin._mac_app_trust().
     """
     path = Path(program)
     if len(path.parts) >= 4 and path.parent.name == "MacOS" and path.parent.parent.name == "Contents" \
@@ -370,7 +370,7 @@ def app_signature_ok(program: str) -> tuple[bool, str]:
     Otherwise (False, why). It is NOT remembered: it runs when the browsers
     are listed and again right before the chosen one starts, so an app
     changed in between is caught (a deep check takes a few seconds).
-    Called by: _program_trust() (signin).
+    Called by: signin._mac_app_trust().
     """
     if not IS_MAC:
         return False, "not a Mac"
@@ -440,7 +440,7 @@ def peer_uid(sock: socket.socket) -> Optional[int]:
     Asks macOS with getsockopt(SOL_LOCAL, LOCAL_PEERCRED). On Linux those
     numbers mean something else, which fails or gives no xucred, so this
     answers None there; Linux uses SO_PEERCRED instead.
-    Called by: hardening._peer_credentials_ok() (on a Mac); test_14_macos.py.
+    Called by: hardening._mac_peer_shadow().
     """
     try:
         data = sock.getsockopt(SOL_LOCAL, LOCAL_PEERCRED, _XUCRED_SIZE)

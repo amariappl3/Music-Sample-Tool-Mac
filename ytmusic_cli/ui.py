@@ -40,7 +40,7 @@ class TerminalUI:
     def can_show_menus(self) -> bool:
         """True when a numbered menu can be shown and answered: stdin AND stdout are a terminal.
 
-        Called by: _cookies_login(), _login_after_sign_in_error().
+        Called by: _cookies_login().
         """
         return sys.stdin.isatty() and sys.stdout.isatty()
 
@@ -146,7 +146,7 @@ def set_ui(ui: TerminalUI) -> None:
     """Install `ui` as the user interface for the rest of this process.
 
     Must be a TerminalUI (or a subclass), so every method above exists.
-    Called by: ytmusic_gui.app.run() (the window), and tests.
+    Called by: app.main().
     """
     global _current
     if not isinstance(ui, TerminalUI):

@@ -120,7 +120,7 @@ def _safe_metadata_value(value: str) -> str:
     by ffmpeg, so the dash is replaced with "_".
 
     Called by: 6 functions, e.g. QueueEntry.label(), SearchResult.__str__(),
-    _download_once().
+    download._tag_values(), download._check_tags_with_acoustid().
     """
     cleaned = _clamp_text(value)
     return "_" + cleaned[1:] if cleaned.startswith("-") else cleaned
@@ -153,7 +153,7 @@ def _mpv_parent_dir() -> Path:
     That runtime folder is in memory and only you can open it; other users
     cannot even see the ytm-* names, unlike in /tmp. Falls back to
     ~/.cache/ytmusic-cli/mpv, and only then to the temp folder.
-    Called by: MpvSession.open_persistent(), _mpv_parent_dirs().
+    Called by: playback.MpvSession._open_persistent_now(), _mpv_parent_dirs().
     """
     state = _private_state_dir()
     if state is not None:
@@ -166,7 +166,7 @@ def _mpv_parent_dir() -> Path:
 def _mpv_parent_dirs() -> tuple[Path, ...]:
     """Every folder an mpv socket of ours may be in: the current one, and the temp
     folder.
-    Called by: _safe_socket_path(), _remove_socket_dir().
+    Called by: _safe_socket_path(), mpv_cleanup._in_our_mpv_area().
     """
     return tuple(dict.fromkeys((_mpv_parent_dir().resolve(), Path(tempfile.gettempdir()).resolve())))
 
@@ -392,7 +392,7 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
     remembered in _RESOLVED_TOOLS.
 
     Called by: 7 functions, e.g. MpvSession._open_persistent_now(),
-    _check_mpv_version(), _download_once().
+    download._mpv_version_answered(), download._ydl_base_options().
     """
     if name in _RESOLVED_TOOLS:
         return _RESOLVED_TOOLS[name]
@@ -830,7 +830,8 @@ def _looks_like_bare_id(token: str) -> bool:
 def _looks_like_id_or_url(value: str) -> bool:
     """True if the text should be treated as an ID or link, not searched for.
 
-    Called by: _resolve_queue_target(), _cmd_download(), _cmd_search(), _cmd_play().
+    Called by: commands_queue._resolve_queue_target(), cli._cmd_search(), cli._cmd_play(),
+    commands_download._collect_download(), services.is_link().
     """
     v = _strip_control(_strip_invisible(str(value or ""))).strip().strip("\"'<>")
     if not v:

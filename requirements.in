@@ -10,7 +10,7 @@ ytmusicapi
 yt-dlp[default]
 # Used for macOS AES-GCM cookie-profile encryption (already pinned in the lock).
 pycryptodomex
-# The window (`python 14.4.7_Mac.py gui`). Essentials is the part of Qt it uses
+# The window (`python 14.4.8_Mac.py gui`). Essentials is the part of Qt it uses
 # (widgets), without the large add-ons. The command line works without it.
 PySide6-Essentials
 # On a Mac (14.1.3_Mac): psutil finds lost mpv players (Linux reads /proc instead),

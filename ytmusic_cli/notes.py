@@ -115,7 +115,7 @@ def note_key(text: str) -> tuple[str, bool]:
     the caller turns it into the album's own ID (services.note_key_online)
     so both forms share one note. Raises YTMusicWrapperError for anything
     that is not a YouTube link or ID (extract_id's checks).
-    Called by: the `note` command, services.note_key_online().
+    Called by: commands_notes._resolve_key(), services.note_key_for_listing().
     """
     kind, item_id = link_kind(text)
     if item_id.startswith("OLAK5uy_"):

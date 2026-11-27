@@ -310,7 +310,7 @@ def set_download_quality_default(audio_format: str, quality: str) -> str:
 
 
 def download_sample_rate_default(audio_format: str) -> str:
-    """The sample rate `audio_format` downloads use unless one is chosen for a single download (14.4.1)."""
+    """The sample rate `audio_format` downloads use unless one is chosen for a single download."""
     return saved_sample_rate(audio_format)
 
 
@@ -320,7 +320,7 @@ def set_download_sample_rate_default(audio_format: str, rate: str) -> str:
 
 
 def download_channels_default(audio_format: str) -> str:
-    """The channels `audio_format` downloads use unless chosen for a single download (14.4.2)."""
+    """The channels `audio_format` downloads use unless chosen for a single download."""
     return saved_channels(audio_format)
 
 

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from .constants import PROG
+from .constants import PROG, __version__
 
 
 # ============================================================================
@@ -17,7 +17,7 @@ from .constants import PROG
 
 HELP_TOPICS = {
     "overview": """\
-YouTube Music CLI (version 14.3.2)
+YouTube Music CLI (version {version})
 
 Search YouTube Music, stream or download tracks, and keep a persistent
 play queue that survives restarts. Playback runs in a background mpv
@@ -167,7 +167,7 @@ ALBUMS AND PARTIAL TRACK LISTS
     the same track number; otherwise a title that matches exactly one
     playlist row). Ambiguous matches are skipped, not guessed. When
     fewer tracks resolve than the album's trackCount, the tool first
-    looks in YOUR LIBRARY (14.1.2): a track you downloaded before is used
+    looks in YOUR LIBRARY: a track you downloaded before is used
     when its record has the same album, the same title and one of the
     album's artists (no network, no login). Only what is still missing
     makes `download --kind album` and `queue add --kind album` print
@@ -302,7 +302,7 @@ QUEUE
     {prog} queue add TARGET [--kind song|album|playlist] [--index N]
                             [--limit N] [--use-last | --refresh | --from-cache]
                             [--album-fill ask|playlist|loose|search|versions|none]
-    {prog} queue list|show [--watch]
+    {prog} queue list|show [--watch | --refusals]
     {prog} queue remove N | clear [--all] | shuffle [--undo]
     {prog} queue play|sync [--start N] [--no-clear] [--video]
                            [--no-keep-alive]
@@ -560,7 +560,7 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
     TARGET is a search phrase, an ID, or a URL. Files are saved as
     <library>/<Artist>/<Album>/<title> [<id>].<ext>.
 
-FORMAT, QUALITY, SAMPLE RATE AND CHANNELS (14.3.2; more in 14.4.1, 14.4.2)
+FORMAT, QUALITY, SAMPLE RATE AND CHANNELS
     --format picks the file type; --quality how it is encoded:
         m4a      64k 96k 128k* 160k 192k 256k, or auto
         mp3      64k 96k 128k 160k 192k* 256k 320k, or auto
@@ -639,7 +639,7 @@ ALBUMS AND PARTIAL TRACK LISTS
     the same track number; otherwise a title that matches exactly one
     playlist row). Ambiguous matches are skipped, not guessed. When
     fewer tracks resolve than the album's trackCount, the tool first
-    looks in YOUR LIBRARY (14.1.2): a track you downloaded before is used
+    looks in YOUR LIBRARY: a track you downloaded before is used
     when its record has the same album, the same title and one of the
     album's artists (no network, no login). Only what is still missing
     makes `download --kind album` and `queue add --kind album` print
@@ -730,7 +730,9 @@ SECURITY
 queue - persistent editable queue backed by mpv's playlist
 
     {prog} queue add TARGET [--kind song|album|playlist]
-    {prog} queue list [--watch]     numbered; '>' marks the playing track
+    {prog} queue list [--watch]     numbered; '>' marks the playing track; a track
+                                    whose stream link yt-dlp refused says so
+    {prog} queue list --refusals    the saved log of refused stream links
     {prog} queue remove N           also removes it from a running mpv
     {prog} queue clear              no prompt; keeps the current track, in
                                     the stored queue AND in mpv's playlist
@@ -758,6 +760,13 @@ queue - persistent editable queue backed by mpv's playlist
     reprinted with the playing track marked '>'. Ctrl-C stops.
     If no mpv session is running, the queue is printed once and the
     command exits.
+
+--refusals (queue list)
+    When yt-dlp's safety check refuses a track's stream link, mpv skips the
+    track. The queue list then shows "(skipped: ...)" after it. This option
+    prints the saved log instead: when, which link, and the check's own
+    reason. The log lives in the library folder (.yt-refusals.jsonl) and
+    keeps the newest 200. Updating yt-dlp usually fixes a refusal.
 
 ALBUMS AND PARTIAL TRACK LISTS
     `queue add --kind album` uses the same backfill described in
@@ -1061,7 +1070,7 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (14.4.7_Mac; program version 14.4.7)
+ON A MAC (14.4.8_Mac; program version 14.4.8)
 
 This Mac package was built and checked on Linux by simulating macOS. It
 has not been run on a real Mac yet. On your Mac, `./ytmusic launcher
@@ -1217,7 +1226,7 @@ WHERE THINGS ARE STORED
     ~/Music/YTMusic (or --outdir)      tracks, .yt-queue.json, .yt-index.json,
                                        .yt-last-search.json
     ~/.config/ytmusic-cli/             cookies.json, cookies/ (saved profiles)
-                                       notes.json (your notes; `note`, 14.3.2)
+                                       notes.json (your notes; `note`)
     $XDG_RUNTIME_DIR/ytmusic-cli/      which mpv is running; download cookie
                                        copies (deleted after each download)
     $XDG_RUNTIME_DIR/ytmusic-cli/mpv/ytm-XXXX/  one running mpv: socket, mpv.log, its
@@ -1230,14 +1239,15 @@ WHERE THINGS ARE STORED
 def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
-    "{prog}" in the text becomes the command name supplied by the launcher,
-    or "python 14.4.7_Mac.py" when a developer runs the source directly.
+    "{version}" becomes the program version, "{prog}" in the text becomes the command name supplied by the launcher,
+    or "python 14.4.8_Mac.py" when a developer runs the source directly.
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """
     key = topic or "overview"
     text = HELP_TOPICS.get(key, HELP_TOPICS["overview"])
-    text = text.replace("{prog_file}", Path(sys.argv[0]).name or "ytmusic_cli.py").replace("{prog}", PROG)
+    text = (text.replace("{prog_file}", Path(sys.argv[0]).name or "ytmusic_cli.py")
+            .replace("{prog}", PROG).replace("{version}", __version__))
     if key == "overview":
         text += "\nTOPICS:  " + ", ".join(HELP_TOPICS)
     return text

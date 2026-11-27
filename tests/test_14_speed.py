@@ -36,7 +36,7 @@ if os.getuid() == 0:
     sys.exit(0)
 
 PROJECT = Path(__file__).resolve().parent.parent
-ENTRY = PROJECT / "14.4.7_Mac.py"
+ENTRY = PROJECT / "14.4.8_Mac.py"
 ROOT = Path(tempfile.mkdtemp(prefix="t14-speed-"))
 HOME = ROOT / "home"
 HOME.mkdir()

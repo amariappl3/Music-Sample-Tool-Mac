@@ -34,8 +34,6 @@ class SearchResult:
 
     def __str__(self) -> str:
         """The one-line text shown by `search`, e.g. "[song] Artist - Title  URL".
-
-        Called by: print() and f-strings, e.g. the search command (cli._cmd_search).
         """
         who = ", ".join(_safe_metadata_value(a) for a in self.artists if a)
         label = f"{who} - {_safe_metadata_value(self.title)}" if who else _safe_metadata_value(self.title)

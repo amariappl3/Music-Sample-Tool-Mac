@@ -126,7 +126,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
                                     "format. Opus is always 48 kHz.")
         self._default_channels: dict[str, str] = {}
         self.channels = QComboBox()
-        self.channels.setToolTip("The channels (14.4.2): auto keeps YouTube's (almost always stereo); mono "
+        self.channels.setToolTip("The channels: auto keeps YouTube's (almost always stereo); mono "
                                  "mixes both sides into one for smaller files. Picked here: the next "
                                  "download only (--channels); Make default keeps it for this format.")
         self.default_button = QPushButton("Make default")

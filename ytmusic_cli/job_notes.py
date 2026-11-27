@@ -44,8 +44,6 @@ class JobNotes:
 
     def __init__(self) -> None:
         """Start an empty collector.
-
-        Called by: job_scope().
         """
         self.texts: list[str] = []
         self.dropped = 0
@@ -94,8 +92,7 @@ def note(text: str, *, secrets: tuple[str, ...] = ()) -> None:
     `secrets` are exact strings (such as an AcoustID key) replaced by
     [hidden] before anything is stored. A job note that cannot reach its log
     file says why, in the report, so the loss is never silent.
-    Called by: tagging._sidecar_fingerprint_lookup(), tagging._sidecar_verify(),
-    download._check_tags_with_acoustid().
+    Called by: tagging._sidecar_fingerprint_lookup(), download._check_tags_with_acoustid().
     """
     current = getattr(_local, "job", None)
     if current is None:

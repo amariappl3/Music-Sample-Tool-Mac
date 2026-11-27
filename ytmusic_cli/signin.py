@@ -243,8 +243,9 @@ def _user_browsers_allowed() -> bool:
     """True if `cookies user-browsers on` is set (off by default).
 
     Only the exact JSON value true counts, so a damaged setting stays off.
-    Called by: _signin_browser_scan(), _check_browser_program(), _cookies_user_browsers(),
-    _cookies_status().
+    Called by: _signin_browser_scan(), _check_browser_program(),
+    cookies_command._cookies_user_browsers(), cookies_command._cookies_status_lines(),
+    services.login_settings().
     """
     return _load_cookie_config().get("allow_user_browsers") is True
 
@@ -406,7 +407,7 @@ def _signin_profile_base(program: str) -> Path:
     A snap browser (Ubuntu's Firefox is one) may only write inside
     ~/snap/<name>/common, so its profile goes there; others use
     ~/.local/share/ytmusic-cli/signin.
-    Called by: _run_signin_browser(), _clear_all_logins().
+    Called by: _run_signin_browser(), _all_signin_profile_bases().
     """
     if _is_snap_program(program):
         return Path.home() / "snap" / Path(program).name / "common" / "ytmusic-cli-signin"
@@ -741,8 +742,8 @@ def _saved_login(context: str) -> Optional[str]:
     Since a saved login is not used up front: downloads and streams
     start anonymously, and this login is offered only after YouTube asks
     for a sign-in (see _open_login and its callers).
-    Called by: _resolve_login(), _login_after_sign_in_error() (commands_player),
-    _download_one() (download), _login_offered() (commands_download).
+    Called by: commands_album._album_login(), commands_download._login_offered(),
+    commands_player._login_after_sign_in_error(), download._download_one().
     """
     text = _cookie_default(context)
     if not text:
@@ -762,8 +763,8 @@ def _open_login(text: str) -> str:
     source (browser, profile, file) is returned unchanged.
     Raises YTMusicWrapperError when the login cannot be opened (wrong
     password three times, no keyring, ...).
-    Called by: _resolve_login(), _login_after_sign_in_error() (commands_player),
-    _fallback_login() (download), _ask_waiting_questions() (commands_download).
+    Called by: _resolve_login(), commands_player._login_after_sign_in_error(),
+    login_errors._fallback_login(), commands_download._send_answer(), _ytmusic_login_headers().
     """
     if text.lower().startswith(_KEYRING_PREFIX):
         _kind, name = _parse_cookie_source(text)

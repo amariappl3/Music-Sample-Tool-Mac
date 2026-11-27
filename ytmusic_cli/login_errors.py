@@ -178,7 +178,7 @@ def _residual_note(message: str) -> str:
     Such an error is "other" (no login is offered), so the user is told here why,
     instead of a silent non-offer. Empty for every other error, and for an error with a
     sign-in PHRASE (that one is "unknown" and loud on its own).
-    Called by: playback._playback_failed_hint(), download._download_one().
+    Called by: playback._playback_failed_hint(), download._download_to_staging().
     """
     if _classify_error(message)[0] != "other" or re.search(_STRONG_SIGN_IN, message, re.IGNORECASE):
         return ""

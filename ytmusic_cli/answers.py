@@ -40,7 +40,7 @@ _TAG_FIELDS = ("artist", "album", "title")
 def menu_keys(acoustid_on: bool) -> tuple[str, ...]:
     """The answer words offered: all five when AcoustID can run, else the first four.
 
-    Called by: tagging._menu_rows(), background (status and answer checks).
+    Called by: background.DownloaderSession._offered_words().
     """
     return tuple(key for key, _label, needs in MENU if acoustid_on or not needs)
 

@@ -34,7 +34,7 @@ def _pid_alive(pid: int) -> bool:
 
     Linux: its /proc folder. Elsewhere (a Mac): os.kill(pid, 0), which
     sends nothing and only asks whether the process is there. 14.1.3_Mac.
-    Called by: _reap_orphan_mpv() (is a foreground player's owner still running?).
+    Called by: _may_be_stray_mpv().
     """
     if _PROC.is_dir():
         return Path(f"/proc/{pid}").exists()
@@ -82,7 +82,7 @@ def _start_marker(pid: int) -> Optional[float]:
 
     A process ID can be reused after its process ends; the pair (pid, start
     time) cannot. Linux: /proc's start ticks. A Mac: psutil's create_time.
-    Called by: _scan_proc(), _scan_psutil(), _kill_with_escalation().
+    Called by: _kill_with_escalation().
     """
     if _PROC.is_dir():
         ticks = _proc_start_ticks(pid)
@@ -187,7 +187,7 @@ def _tag_value(environment: list[bytes]) -> Optional[bytes]:
 
 
 def _scan_proc() -> list[_TaggedProcess]:
-    """Linux: your tagged processes, read from /proc. Called by: _reap_orphan_mpv()."""
+    """Linux: your tagged processes, read from /proc. Called by: _orphan_scan()."""
     found = []
     for entry in _PROC.iterdir():
         if not entry.name.isdigit():
@@ -214,7 +214,7 @@ def _scan_psutil() -> Optional[list[_TaggedProcess]]:
 
     None when psutil is not installed (the caller says so). A process that
     ends while it is read, or whose details macOS will not give, is skipped.
-    Called by: _reap_orphan_mpv().
+    Called by: _orphan_scan().
     """
     try:
         import psutil

@@ -531,8 +531,6 @@ class MainWindow(QMainWindow):
 
     def report(self, message: str, error: bool = False) -> None:
         """Show a message in the log and the status bar. Errors are marked "!".
-
-        Called by: every panel, QtUI.say() (through a signal), the runners.
         """
         self.log.add(message, error)
         first_line = message.splitlines()[0] if message else ""

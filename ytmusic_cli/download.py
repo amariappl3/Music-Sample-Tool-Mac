@@ -246,7 +246,7 @@ def _encoding_plan(audio_format: str, audio_quality: str, sample_rate: str = "au
     that is already AAC or Opus and silently ignore them, so the tool
     re-encodes itself (_reencode). "auto" everywhere: what yt-dlp does.
     A pairing the checks refuse raises YTMusicWrapperError (they ran before,
-    so this is only a second guard). Called by: _download_once().
+    so this is only a second guard). Called by: _add_format_options().
     """
     problem = encoding_problem(audio_format, audio_quality, sample_rate, channels)
     if problem:
@@ -669,7 +669,8 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
 
     One TrackTask per track, in order. A track gets a track total only when
     it has a track number.
-    Called by: download_tracks(), _cmd_download().
+    Called by: download_tracks(), commands_download._download_in_background(),
+    services.start_download().
     """
     artist_map = artist_map or {}
     album_map = album_map or {}
@@ -1219,7 +1220,7 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
         assume_yes         True for --yes: never ask anything
         verify_sidecar     True when an AcoustID key is configured
     Files are written to a staging folder first and moved into place only
-    when complete. Called by: _cmd_download().
+    when complete. Called by: commands_download._download_and_wait().
     """
     import concurrent.futures   # only here: it also loads `logging`, which other commands never need
     lib = library or LibraryIndex(library_root)

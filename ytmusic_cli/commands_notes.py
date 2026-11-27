@@ -117,7 +117,7 @@ def _refresh_copies(key: str, args: argparse.Namespace, store: NotesStore) -> No
 
 def _cmd_note_files(args: argparse.Namespace, use_json: bool, store: NotesStore, root: Path,
                     auth_path: Optional[str]) -> int:
-    """--copies, --export and --import (14.4.1). Called by: _cmd_note()."""
+    """--copies, --export and --import. Called by: _cmd_note()."""
     from .commands_player import _print_json
     if args.copies:
         message = store_copies(args.copies)

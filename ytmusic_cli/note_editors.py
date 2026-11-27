@@ -125,7 +125,7 @@ def edit_file_for(key: str, text: str) -> Path:
 
     The name comes from the key ("song:ID" -> song_ID.txt), which notes.make_key
     has already checked: only letters, digits, "_" and "-".
-    Called by: the window, before open_in_editor().
+    Called by: notes_box.NotesBox.open_external().
     """
     name = key.replace(":", "_")
     if not name.replace("_", "").replace("-", "").isalnum():

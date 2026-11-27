@@ -29,7 +29,7 @@ def describe(result: services.SearchResult) -> str:
     """One line for the results list: "Song: Artist - Title (Album, 3:07)".
 
     The fields were already cleaned by the core; QListWidget shows plain text.
-    Called by: ResultsView.show_rows().
+    Called by: ResultsView._fill().
     """
     who = ", ".join(a for a in result.artists if a)
     name = f"{who} - {result.title}" if who else result.title
@@ -234,7 +234,9 @@ class ResultsView(QWidget):
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def _shown(self) -> list[tuple[services.SearchResult, tuple[str, ...]]]:
-        """The rows on show, with their marks (for Back). Called by: remember()."""
+        """The rows on show, with their marks (for Back). Called by: downloads_panel.DownloadsPanel.__init__(), downloads_panel.DownloadsPanel.show_status(),
+        queue_panel.QueuePanel.show_state(), ResultsView.snapshot().
+        """
         rows = []
         for i in range(self.results.count()):
             item = self.results.item(i)
@@ -333,7 +335,7 @@ class ResultsView(QWidget):
     # ---- acting on the rows ---------------------------------------------
 
     def _double_clicked(self, _item: QListWidgetItem) -> None:
-        """Play a song or video; open an album, playlist or artist (14.3.1; it used to add them)."""
+        """Play a song or video; open an album, playlist or artist."""
         chosen = self.selected()
         if chosen is None or not self._ready:
             return

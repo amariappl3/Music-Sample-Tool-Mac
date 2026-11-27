@@ -116,7 +116,8 @@ def _checked_cookie_file(path_str: str, what: str) -> tuple[str, int, int]:
     First the secret-file checks of _validate_private_file() (home or
     private runtime folder, regular file, not a symlink, yours, made 0600),
     then the size limit (1 MB) and the cookies.txt format checks.
-    Called by: _cookie_location(), _cookies_import(), _cookies_status().
+    Called by: _cookie_location(), cookies_command._cookies_import(),
+    cookies_command._encrypt_old_profile().
     """
     checked = _validate_private_file(path_str, what.removesuffix(" file"))
     path = Path(checked)
@@ -208,8 +209,9 @@ def _save_cookie_config(cfg: dict[str, Any]) -> None:
 def _cookie_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
     """Return the "defaults" part of the settings as a dict (always a dict).
 
-    Called by: _cookie_default(), _store_cookie_default(), _cookies_status(),
-    _cookies_remove().
+    Called by: _cookie_default(), _store_cookie_default(), cookies_command._cookies_status_lines(),
+    cookies_command._cookies_remove(), keyring_logins._delete_keyring_login(),
+    signin._clear_all_logins().
     """
     defaults = cfg.get("defaults")
     return defaults if isinstance(defaults, dict) else {}
@@ -220,7 +222,8 @@ def saved_download_format() -> str:
 
     Kept in the settings file (cookies.json, "download_format"). A value this
     version does not know (a damaged or hand-edited file) is ignored with a
-    warning, never used. Called by: _cmd_download(), services.download_format_default().
+    warning, never used. Called by: commands_download._save_new_defaults(), commands_download._cmd_download_status(),
+    services.start_download(), services.download_format_default().
     """
     try:
         value = _load_cookie_config().get("download_format")
@@ -239,7 +242,7 @@ def saved_download_format() -> str:
 def store_download_format(value: str) -> str:
     """Save `value` as the default download format; returns what to say.
 
-    Called by: _cmd_download() (--default-format), services.set_download_format_default().
+    Called by: commands_download._save_new_defaults(), services.set_download_format_default().
     """
     value = _strip_control(str(value or "")).strip().lower()
     if value not in AUDIO_FORMATS:
@@ -312,7 +315,8 @@ def saved_download_quality(audio_format: str) -> str:
 
     Each format keeps its own ("download_quality": {"mp3": "320k", ...} in the
     settings file), because a bitrate means nothing to flac and a bit depth
-    nothing to mp3. Called by: _cmd_download(), services.download_quality_default().
+    nothing to mp3. Called by: commands_download._fill_and_check_encoding(), commands_download._cmd_download_status(),
+    saved_settings_problem(), services.start_download(), services.download_quality_default().
     """
     return _saved_per_format("quality", audio_format)
 
@@ -320,7 +324,7 @@ def saved_download_quality(audio_format: str) -> str:
 def store_download_quality(audio_format: str, value: str) -> str:
     """Save `value` as the default quality for `audio_format`; returns what to say.
 
-    Called by: _cmd_download() (--default-quality), services.set_download_quality_default().
+    Called by: commands_download._save_new_defaults(), services.set_download_quality_default().
     """
     return _store_per_format("quality", audio_format, value)
 
@@ -328,7 +332,8 @@ def store_download_quality(audio_format: str, value: str) -> str:
 def saved_sample_rate(audio_format: str) -> str:
     """The sample rate downloads in `audio_format` use when none is given: saved, else "auto".
 
-    Called by: _cmd_download(), services.download_sample_rate_default().
+    Called by: commands_download._fill_and_check_encoding(), commands_download._cmd_download_status(),
+    saved_settings_problem(), services.start_download(), services.download_sample_rate_default().
     """
     return _saved_per_format("sample_rate", audio_format)
 
@@ -336,7 +341,7 @@ def saved_sample_rate(audio_format: str) -> str:
 def store_sample_rate(audio_format: str, value: str) -> str:
     """Save `value` as the default sample rate for `audio_format`; returns what to say.
 
-    Called by: _cmd_download() (--default-sample-rate), services.set_download_sample_rate_default().
+    Called by: commands_download._save_new_defaults(), services.set_download_sample_rate_default().
     """
     return _store_per_format("sample_rate", audio_format, value)
 
@@ -344,7 +349,8 @@ def store_sample_rate(audio_format: str, value: str) -> str:
 def saved_channels(audio_format: str) -> str:
     """The channels downloads in `audio_format` use when none are given: saved, else "auto".
 
-    Called by: _cmd_download(), services.download_channels_default().
+    Called by: commands_download._fill_and_check_encoding(), commands_download._cmd_download_status(),
+    saved_settings_problem(), services.start_download(), services.download_channels_default().
     """
     return _saved_per_format("channels", audio_format)
 
@@ -352,7 +358,7 @@ def saved_channels(audio_format: str) -> str:
 def store_channels(audio_format: str, value: str) -> str:
     """Save `value` as the default channels for `audio_format`; returns what to say.
 
-    Called by: _cmd_download() (--default-channels), services.set_download_channels_default().
+    Called by: commands_download._save_new_defaults(), services.set_download_channels_default().
     """
     return _store_per_format("channels", audio_format, value)
 
@@ -362,7 +368,7 @@ def saved_settings_problem(audio_format: str) -> Optional[str]:
 
     Each one is checked alone when it is saved; this checks them together, so saving a low sample rate can warn that the saved bitrate
     no longer fits it, instead of every later download being refused
-    without notice. Called by: _cmd_download(), services.download_defaults_problem().
+    without notice. Called by: commands_download._save_new_defaults(), services.download_defaults_problem().
     """
     return encoding_problem(audio_format, saved_download_quality(audio_format),
                             saved_sample_rate(audio_format), saved_channels(audio_format))
@@ -375,8 +381,8 @@ def _saved_auth_file() -> Optional[str]:
     path ("ytmusic_auth" in cookies.json), never the file's contents. The
     file is checked again (sanitize_and_validate_auth_path) each time it is
     used, so one that was changed or moved since is refused then.
-    Called by: _album_report() (commands_album), _cookies_status(),
-    services.login_overview().
+    Called by: commands_album._album_login(), cookies_command._cookies_status_lines(),
+    cookies_command._cookies_auth(), services.login_settings().
     """
     value = _load_cookie_config().get("ytmusic_auth")
     return value if isinstance(value, str) and value.strip() else None
@@ -408,8 +414,10 @@ def _cookie_folder(create: bool = False) -> Path:
     """Return the folder that holds saved profiles: yours if set, else the default.
 
     With create=True the default folder is made (0700) if it is missing.
-    Called by: _cookie_location(), _cookies_status(), _cookies_import(),
-    _cookies_choose(), _cookies_folder(), _cookies_remove().
+    Called by: _cookie_location(), cookies_command._cookies_status_lines(),
+    cookies_command._cookies_import(), cookies_command._cookies_encrypt_old(),
+    cookies_command._login_options(), cookies_command._cookies_folder(),
+    cookies_command._cookies_remove().
     """
     raw = _load_cookie_config().get("folder")
     if isinstance(raw, str) and raw:
@@ -422,7 +430,8 @@ def _list_profiles(folder: Path) -> list[str]:
     """Return the names of the saved profiles in `folder`, sorted.
 
     A profile is an encrypted NAME.enc file (not a symlink) whose NAME matches
-    _PROFILE_NAME_RE. Called by: _cookies_status(), _cookies_choose().
+    _PROFILE_NAME_RE. Called by: cookies_command._cookies_status_lines(), cookies_command._login_options(),
+    services.login_settings(), signin._clear_all_logins().
     """
     if not folder.is_dir():
         return []
@@ -539,7 +548,7 @@ def _login_kind(text: Optional[str]) -> str:
     Returns "none", "browser <name>", "saved profile", "cookie file" or
     "unreadable setting".
 
-    Called by: _cookie_default(), _prepare_login().
+    Called by: _cookie_default(), signin._resolve_login().
     """
     if not text:
         return "none"
@@ -554,8 +563,9 @@ def _login_kind(text: Optional[str]) -> str:
 def _describe_cookie_text(text: Optional[str]) -> str:
     """Say in words what a cookie source is, for messages. Never shows cookie values.
 
-    Called by: _cookies_status(), _store_cookie_default(), _ask_cookie_fallback(),
-    _login_after_sign_in_error(), _login_offered().
+    Called by: commands_album._album_login(), commands_download._login_offered(),
+    commands_player._login_after_sign_in_error(), cookies_command._cookies_status_lines(),
+    login_errors._ask_cookie_fallback(), _store_cookie_default().
     """
     if not text:
         return "none"
@@ -727,9 +737,10 @@ _KEYRING_PREFIX = "keyring:"
 def _keyring_names(cfg: dict[str, Any]) -> list[str]:
     """The names of the logins saved in the keyring (kept in cookies.json; never a password).
 
-    Called by: _store_cookie_default(), _save_keyring_login(), _unlock_keyring_login(),
-    _delete_keyring_login(), _clear_all_logins(), _cookies_status(), _cookies_choose(),
-    _cookies_logout().
+    Called by: _store_cookie_default(), keyring_logins._save_keyring_login(),
+    keyring_logins._unlock_keyring_login(), keyring_logins._delete_keyring_login(),
+    _clear_all_logins(), cookies_command._cookies_status_lines(), cookies_command._login_options(),
+    cookies_command._cookies_logout().
     """
     raw = cfg.get("keyring_logins")
     names = raw if isinstance(raw, list) else []

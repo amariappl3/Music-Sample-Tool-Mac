@@ -463,6 +463,9 @@ def _build_parser() -> argparse.ArgumentParser:
     ql.add_argument("--watch", action="store_true",
                     help="Subscribe to mpv's playlist and reprint the queue "
                          "whenever it changes. Ctrl-C stops.")
+    ql.add_argument("--refusals", action="store_true",
+                    help="Print the saved log of stream links that yt-dlp's safety "
+                         "check refused (time, link, reason) instead of the queue.")
     _add_library_opts(ql)
     _add_output_opts(ql)
 
@@ -591,7 +594,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cf.add_argument("path", nargs="?",
                     help="New folder inside your home folder, or 'default' (no argument: show it)")
     cksub.add_parser("encrypt-old", help="Encrypt older unencrypted profiles (NAME.txt) with your password, "
-                                         "then delete the plain copies (14.4.1)")
+                                         "then delete the plain copies")
     cr = cksub.add_parser("remove", help="Delete a saved profile")
     cr.add_argument("name", help="Profile name")
     cr.add_argument("--yes", action="store_true", help="Delete without asking")
@@ -641,7 +644,7 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("--country", default="US")
     _add_output_opts(c)
 
-    nt = sub.add_parser("note", help="Your note on a song, album, playlist or artist (14.3.2)",
+    nt = sub.add_parser("note", help="Your note on a song, album, playlist or artist",
                         description="Show, save or delete your note on a song, album, playlist or "
                                     "artist, named by a link or ID. The window's Notes box shows the same "
                                     "notes. Kept in ~/.config/ytmusic-cli/notes.json (plain text, not "
@@ -691,7 +694,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 14.4.7_Mac.py, and this file when run as a program (the last line).
+    Called by: 14.4.8_Mac.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -891,7 +894,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 14.4.7_Mac.py.", file=sys.stderr)
+              "Keep it next to 14.4.8_Mac.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 

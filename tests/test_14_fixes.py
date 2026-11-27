@@ -41,7 +41,7 @@ import sys
 import tempfile
 import time
 import zipfile
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 if os.getuid() == 0:
@@ -967,6 +967,156 @@ check("... also for a ValueError", _ok2 is None, repr(_ok2))
 _bug2 = _announce_with(TypeError("a bug in the stream code"))
 check("a bug of another kind while switching to UTF-8 is no longer swallowed",
       isinstance(_bug2, TypeError), repr(_bug2))
+
+# ============================================================== 13. refused answers in the queue (14.4.8)
+from ytmusic_cli import commands_queue as cq, refusal_log as rl  # noqa: E402
+from ytmusic_cli.models import QueueEntry  # noqa: E402
+
+# The launcher keeps a list, not only the latest refusal, and records which link it was.
+VID_A, VID_B = "AAAAAAAAAAA", "BBBBBBBBBBB"
+two_script, _ = fake_launcher("refusal-two-" + secrets.token_hex(4), json.dumps({"id": "x", "url": "https://a" + chr(10) + "b"}))
+for vid in (VID_A, VID_B):
+    subprocess.run([sys.executable, str(two_script), *OPTS, "--", "https://music.youtube.com/watch?v=" + vid],
+                   capture_output=True, timeout=60)
+two_file = two_script.parent / "ytdl-refusals.jsonl"
+two_lines = two_file.read_text(encoding="utf-8").splitlines() if two_file.exists() else []
+check("refusals: the launcher keeps one line per refusal, with the link (before: only the latest, no link)",
+      len(two_lines) == 2 and VID_A in two_lines[0] and VID_B in two_lines[1], two_lines)
+check("refusals: that list is private (mode 0600)",
+      two_file.exists() and stat.S_IMODE(two_file.stat().st_mode) == 0o600)
+got = rl.read_session_refusals(two_script.parent)
+check("refusals: read_session_refusals gives both, oldest first, with video IDs",
+      [g["video_id"] for g in got] == [VID_A, VID_B], got)
+
+# Bad content from another process never gets through, and never raises.
+junk = Path(tempfile.mkdtemp(prefix="refusal-junk-", dir=ROOT))
+(junk / rl.SESSION_FILE).write_text("\n".join([
+    "not json", json.dumps([1]), json.dumps({"time": True, "reason": "x"}), json.dumps({"time": 1.0, "reason": ""}),
+    json.dumps({"time": float("nan"), "reason": "x"}), json.dumps({"time": 5, "reason": "ok", "url": 7}),
+    json.dumps({"time": 6, "reason": "r" * 5000, "url": "https://music.youtube.com/watch?v=" + VID_A})]) + "\n")
+parsed = rl.read_session_refusals(junk)
+check("refusals: lines that are not objects, have a bad time, no reason or a non-text link are skipped",
+      [p["time"] for p in parsed] == [5.0, 6.0], parsed)
+check("refusals: a very long reason is cut", len(parsed[1]["reason"]) <= 300 and parsed[1]["video_id"] == VID_A)
+big = Path(tempfile.mkdtemp(prefix="refusal-big-", dir=ROOT))
+(big / rl.SESSION_FILE).write_bytes(b"x" * (200 * 1024))
+check("refusals: a file over 128 KiB is ignored", rl.read_session_refusals(big) == [])
+check("refusals: a missing folder gives an empty list", rl.read_session_refusals(ROOT / "nope") == [])
+odd = Path(tempfile.mkdtemp(prefix="refusal-odd-", dir=ROOT))
+(odd / rl.SESSION_FILE).write_text("\n".join([
+    '{"time": Infinity, "reason": "x"}', '{"time": -Infinity, "reason": "x"}', '{"time": NaN, "reason": "x"}',
+    '{"time": 1' + "0" * 400 + ', "reason": "x"}', '{"time": -5, "reason": "x"}', '{"time": 1e12, "reason": "x"}',
+    json.dumps({"time": 1.7e9, "reason": "fine"})]) + "\n")
+odd_got = rl.read_session_refusals(odd)
+check("refusals: infinite, NaN, negative, absurdly large and out-of-range times are rejected (no crash later)",
+      [o["reason"] for o in odd_got] == ["fine"], odd_got)
+check("age: a time far in the past or future never raises", rl.age_text(1.7e9) .endswith("ago") and rl.age_text(1e11, 0.0) == "just now")
+secret = Path(tempfile.mkdtemp(prefix="refusal-secret-", dir=ROOT)) / "secret.jsonl"
+secret.write_text(json.dumps({"time": 1.7e9, "reason": "from a file that is not ours"}) + "\n")
+linked = Path(tempfile.mkdtemp(prefix="refusal-link-", dir=ROOT))
+(linked / rl.SESSION_FILE).symlink_to(secret)
+check("refusals: a symlink in place of the session file is not followed", rl.read_session_refusals(linked) == [])
+linked_lib = Path(tempfile.mkdtemp(prefix="refusal-linklib-", dir=ROOT))
+(linked_lib / rl.LOG_NAME).symlink_to(secret)
+before = secret.read_text()
+try:
+    rl.record(linked_lib, [{"time": time.time(), "reason": "r", "url": "u", "video_id": ""}])
+    wrote = True
+except Exception as exc:                                              # noqa: BLE001 - the test records the type
+    wrote = not isinstance(exc, constants.YTMusicWrapperError)
+check("log: a symlink in place of the log is never written through (the target is left unchanged)",
+      not wrote and secret.read_text() == before and rl.read_log(linked_lib) == [])
+trap_script, _ = fake_launcher("refusal-trap-" + secrets.token_hex(4), json.dumps({"id": "x", "url": "https://a" + chr(10) + "b"}))
+trap_target = trap_script.parent / "victim.txt"
+trap_target.write_text("untouched")
+(trap_script.parent / "ytdl-refusals.jsonl").symlink_to(trap_target)
+subprocess.run([sys.executable, str(trap_script), *OPTS, "--", "https://music.youtube.com/watch?v=" + VID_A],
+               capture_output=True, timeout=60)
+check("launcher: a symlink planted where it appends is not written through", trap_target.read_text() == "untouched")
+
+# The saved log: no repeats, private, capped.
+lib = Path(tempfile.mkdtemp(prefix="refusal-lib-", dir=ROOT))
+check("log: new refusals are added", rl.record(lib, got) == 2)
+check("log: the same refusals again add nothing (the window asks every 3 seconds)", rl.record(lib, got) == 0)
+check("log: it is private (mode 0600)", stat.S_IMODE((lib / rl.LOG_NAME).stat().st_mode) == 0o600)
+many = [{"time": time.time() + 10 + i, "reason": "r", "url": f"https://x/{i}", "video_id": ""} for i in range(250)]
+rl.record(lib, many)
+kept = rl.read_log(lib)
+check("log: only the newest 200 are kept", len(kept) == 200 and kept[-1]["url"] == "https://x/249", len(kept))
+
+# Wording.
+plain = rl.plain_refusal("contains a line break or control character in a field mpv reads (the CVE-2026-123095 injection pattern)")
+check("wording: a person gets a sentence and a next step, not the CVE pattern",
+      plain.startswith("skipped:") and "yt-dlp" in plain and "CVE" not in plain and "control" not in plain, plain)
+check("wording: an unreadable answer is described differently",
+      "could not be read" in rl.plain_refusal("is not valid JSON, or nests too deeply"))
+check("age: just now / minutes / hours / days",
+      [rl.age_text(100.0, 130.0), rl.age_text(100.0, 400.0), rl.age_text(0.0, 7300.0), rl.age_text(0.0, 200000.0)]
+      == ["just now", "5 min ago", "2 h ago", "2 d ago"])
+
+
+class _FakeSession:
+    """What _refused_tracks asks of a running mpv session: refusals() and close()."""
+    def __init__(self, items):
+        self.items = items
+
+    def refusals(self):
+        return self.items
+
+    def close(self):
+        pass
+
+
+queue_entries = [QueueEntry(video_id=v, title=v, artist="Band", target="x") for v in (VID_A, VID_B, "CCCCCCCCCCC")]
+real_reconnect = cq.MpvSession.reconnect
+try:
+    cq.MpvSession.reconnect = classmethod(lambda cls: _FakeSession(got))
+    lib2 = Path(tempfile.mkdtemp(prefix="refusal-q-", dir=ROOT))
+    marked = cq._refused_tracks(lib2, queue_entries, None)
+    check("queue: refused entries are marked, others are not", set(marked) == {VID_A, VID_B}, marked)
+    check("queue: the refusals reached the saved log", len(rl.read_log(lib2)) == 2)
+    check("queue: the track playing now is not marked (it plays now)",
+          set(cq._refused_tracks(lib2, queue_entries, 0)) == {VID_B})
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        cq._print_queue_list(queue_entries, None, marked)
+    lines_out = buf.getvalue().splitlines()
+    check("queue list: a refused track says why on its line; a normal one is unchanged",
+          "(skipped:" in lines_out[0] and "(skipped:" in lines_out[1] and "(" not in lines_out[2], lines_out)
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        cq._print_queue_list(queue_entries, None)
+    check("queue list: the old output is unchanged when nothing was refused", "skipped" not in buf.getvalue())
+    cq.MpvSession.reconnect = classmethod(lambda cls: None)
+    check("queue: no running mpv means nothing is marked", cq._refused_tracks(lib2, queue_entries, None) == {})
+    # A log that cannot be written is said once, not silently and not every refresh.
+    cq.MpvSession.reconnect = classmethod(lambda cls: _FakeSession(got))
+    blocked = Path(tempfile.mkdtemp(prefix="refusal-ro-", dir=ROOT))
+    (blocked / rl.LOG_NAME).mkdir()                      # a folder where the log file should be
+    cq._refusal_warned = False
+    err = io.StringIO()
+    with redirect_stderr(err):
+        cq._refused_tracks(blocked, queue_entries, None)
+        cq._refused_tracks(blocked, queue_entries, None)
+    check("queue: a log that cannot be saved is warned about once", err.getvalue().count("refusal log could not be saved") == 1,
+          err.getvalue())
+finally:
+    cq.MpvSession.reconnect = real_reconnect
+
+# queue list --refusals
+buf = io.StringIO()
+with redirect_stdout(buf):
+    cq._print_refusal_log(lib, False)
+check("queue list --refusals: prints the saved log with the guard's own reason",
+      "refusal(s) on record" in buf.getvalue() and "https://x/249" in buf.getvalue())
+buf = io.StringIO()
+with redirect_stdout(buf):
+    cq._print_refusal_log(Path(tempfile.mkdtemp(prefix="refusal-empty-", dir=ROOT)), False)
+check("queue list --refusals: an empty log is a plain statement", "No refused stream links" in buf.getvalue())
+buf = io.StringIO()
+with redirect_stdout(buf):
+    cq._print_refusal_log(lib, True)
+check("queue list --refusals --json: valid JSON with a refusals list", len(json.loads(buf.getvalue())["refusals"]) == 200)
 
 print()
 print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))

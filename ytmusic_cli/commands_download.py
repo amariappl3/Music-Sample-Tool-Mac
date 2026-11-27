@@ -373,7 +373,7 @@ def _queue_download(tasks: list[TrackTask], kind: str, expected: Optional[int], 
                     yes: bool, use_json: bool) -> int:
     """Hand a download to the background downloader and say where its tracks went.
 
-    Called by: _cmd_download().
+    Called by: _download_in_background().
     """
     reply = _send_download(tasks, kind, expected, yes=yes)
     if use_json:
@@ -509,7 +509,7 @@ def _ask_waiting_questions() -> None:
 def _custom_default(q: dict[str, Any]) -> dict[str, Any]:
     """The values a custom-metadata prompt starts from: the question's own tags, if it has any.
 
-    Called by: _cmd_download_status().
+    Called by: _ask_waiting_questions().
     """
     raw_detail = q.get("detail")
     detail: dict[str, Any] = raw_detail if isinstance(raw_detail, dict) else {}
@@ -573,7 +573,7 @@ def _short_error(message: str) -> str:
     The "ERROR: [youtube] <video id>:" start of a yt-dlp message is dropped,
     common problems get a plain name (_PLAIN_ERRORS), anything else is cut
     to 90 characters.
-    Called by: _print_recent_jobs().
+    Called by: _recent_job_lines().
     """
     text = _clamp_text(message, 500)
     text = re.sub(r"^(ERROR:\s*)?(\[[^\]]+\]\s*)?([A-Za-z0-9_-]{11}:\s*)?", "", text)

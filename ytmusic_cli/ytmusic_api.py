@@ -281,9 +281,6 @@ class YouTubeMusic:
                            disk
             use_tracker    False for --no-tracker
             library_root   the --outdir value
-
-        Called by: _run_command(), _queue_cmd_add(), _cmd_download(), _album_report() (the
-        signed-in lookup), services.make_client().
         """
         if not isinstance(language, str) or not language.strip():
             raise YTMusicWrapperError("Language must be a non-empty string.")
@@ -327,16 +324,12 @@ class YouTubeMusic:
     @property
     def library(self) -> LibraryIndex:
         """The LibraryIndex for this library folder.
-
-        Called by: _cmd_download().
         """
         return self._library
 
     @property
     def library_root(self) -> Path:
         """The library folder as a Path.
-
-        Called by: _cmd_download().
         """
         return self._library_root
 
@@ -547,7 +540,8 @@ class YouTubeMusic:
         Without any of these, the saved list is reused only when the query and
         kind are the same. A stale or missing cache falls back to a live search.
 
-        Called by: _cmd_download(), _resolve_queue_target(), _cmd_play().
+        Called by: cli._cmd_play(), commands_download._collect_download(),
+        commands_queue._resolve_queue_target().
         """
         if use_last and refresh:
             raise YTMusicWrapperError("--use-last and --refresh are mutually exclusive.")
@@ -632,8 +626,8 @@ class YouTubeMusic:
     def get_song(self, video_id_or_url: str) -> dict[str, Any]:
         """Fetch a song's details; adds "url" and, if downloaded, "local_path".
 
-        Called by: YouTubeMusic.resolve_song_entry(), _cmd_download(),
-        _run_youtube_command().
+        Called by: YouTubeMusic.resolve_song_entry(), cli._run_youtube_command(),
+        commands_download._collect_download(), services.lookup(), services.open_link().
         """
         vid = extract_id(video_id_or_url)
         data = self._call(self._yt.get_song, "videos.list", vid)
@@ -803,8 +797,8 @@ class YouTubeMusic:
         Step 3: strict matching - fill a missing row only when exactly one
                 playlist row can be it (_match_playlist_row), and never use
                 one video for two rows (_fill_strictly).
-        Looser filling is the user's choice and happens in _complete_album().
-        Called by: _resolve_queue_target() and _cmd_download().
+        Looser filling is the user's choice and happens in commands_album._fill_from_versions().
+        Called by: commands_album._album_report().
         """
         data = self.get_album(browse_id_or_url)
         report, row_count = _album_report_from_page(data)
@@ -889,7 +883,7 @@ class YouTubeMusic:
 
         This is --album-fill versions. Returns how many slots were filled.
 
-        Called by: _complete_album().
+        Called by: commands_album._fill_from_versions().
         """
         used = {vid for vid in report.slots if vid is not None}
         filled = 0
@@ -932,7 +926,8 @@ class YouTubeMusic:
         fills, never the number it had on the playlist it came from. Each
         position is used once, so no two tracks share a number.
 
-        Called by: YouTubeMusic.resolve_album_report(), _complete_album().
+        Called by: YouTubeMusic.resolve_album_report(), commands_album._fill_from_library(),
+        commands_album._complete_album().
         """
         rows: list[tuple[str, str, str, str, str]] = []
         numbers: dict[str, int] = {}
@@ -958,7 +953,7 @@ class YouTubeMusic:
         the same; a result from the same album is preferred. YTMUSIC_DEBUG=1
         prints why each candidate was accepted or rejected.
 
-        Called by: _complete_album().
+        Called by: commands_album._fill_by_search().
         """
         debug = bool(os.environ.get("YTMUSIC_DEBUG"))
         want_title = _normalize_title_for_match(title)
@@ -1009,7 +1004,7 @@ class YouTubeMusic:
     def resolve_playlist(self, playlist_id_or_url: str, limit: int = 100) -> list[tuple[str, str, str, str, str]]:
         """The playable rows of a playlist: (video_id, target, title, artist, album).
 
-        Called by: _cmd_download(), _resolve_queue_target().
+        Called by: commands_download._collect_download(), commands_queue._resolve_queue_target().
         """
         data = self.get_playlist(playlist_id_or_url, limit=limit)
         out: list[tuple[str, str, str, str, str]] = []

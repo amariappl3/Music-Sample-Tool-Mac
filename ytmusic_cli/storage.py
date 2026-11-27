@@ -207,7 +207,7 @@ def _say_once_a_day(key: str, message: str) -> None:
     be a silent error. So the warning is said, and a stamp file
     (.said-<key> in your private state folder, 0600) remembers when; it is
     said again after 24 hours. Without a private folder it is said every time.
-    Called by: _reap_orphan_mpv() (mpv_cleanup), _unlocked_dir() (keyring_logins).
+    Called by: keyring_logins._unlocked_dir(), mpv_cleanup._orphan_scan().
     """
     if not _ONCE_A_DAY_KEY_RE.match(key):
         raise ValueError(f"bad once-a-day key: {key!r}")
@@ -247,8 +247,8 @@ def _read_last_socket_text() -> Optional[str]:
 def _read_last_socket() -> Optional[Path]:
     """Return the remembered socket path if it still passes _safe_socket_path().
 
-    Called by: MpvSession.reconnect(),
-    PersistentQueue.reconcile_on_startup(), _reap_orphan_mpv().
+    Called by: playback.MpvSession.reconnect(), PersistentQueue.reconcile_on_startup(),
+    mpv_cleanup._reachable_live_socket().
     """
     text = _read_last_socket_text()
     if not text or len(text) > _MAX_INPUT or _CONTROL_RE.search(text):
@@ -390,7 +390,7 @@ def _row_track_number(row: dict[str, Any]) -> Optional[int]:
 def _first_artist_name(row: dict[str, Any]) -> str:
     """The first artist's name from a ytmusicapi row, or "".
 
-    Called by: _album_report_from_page(), _complete_album().
+    Called by: ytmusic_api._album_report_from_page(), commands_album._fill_from_playlist().
     """
     artists = row.get("artists")
     if isinstance(artists, list) and artists and isinstance(artists[0], dict):
@@ -670,8 +670,8 @@ class LibraryIndex:
                album: str = "", title: str = "") -> None:
         """Add or update the entry for a downloaded track.
 
-        Called by: _settle_existing_track(), _move_into_library(),
-        _check_tags_with_acoustid(), DownloaderSession._apply_tag_answer().
+        Called by: _settle_existing_track(), _check_tags_with_acoustid(),
+        DownloaderSession._apply_tag_answer().
         """
         if not _RAW_ID_RE.match(video_id):
             return
@@ -818,7 +818,7 @@ def _sanitize_queue_target(target: str, video_id: str,
     Keeps a local audio file inside the library; anything else becomes the
     plain YouTube link for the video ID.
 
-    Called by: PersistentQueue._load_locked().
+    Called by: PersistentQueue._entries_from().
     """
     if root is not None and target.startswith("/"):
         path = Path(target)
@@ -840,8 +840,7 @@ class PersistentQueue:
     def __init__(self, root: Path) -> None:
         """Set up paths; the file is read by each method when needed.
 
-        Called by: _prepare_run(), YouTubeMusic.__init__(), the queue_* functions and
-        _watch_queue() (commands_queue.py), services.startup().
+        Called by: YouTubeMusic.__init__().
         """
         self.root = root
         self.path = root / _QUEUE_NAME
@@ -934,8 +933,10 @@ class PersistentQueue:
     def entries(self) -> list[QueueEntry]:
         """Return the queue as a list (a copy; changing it changes nothing).
 
-        Called by: queue_state(), queue_start(), _queue_cmd_play(), _watch_queue()
-        and 3 more in commands_queue.py.
+        Called by: queue_state(), queue_start(), _queue_cmd_play(), commands_queue._playing_queue_index(),
+        commands_queue._refused_tracks(), commands_queue._print_queue_list(),
+        commands_queue._render_queue(), commands_queue._resolve_queue_target(),
+        commands_queue._refresh_targets().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()

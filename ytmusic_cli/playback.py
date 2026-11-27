@@ -41,6 +41,7 @@ from .cookie_files import _cookie_copy
 from .download import _check_mpv_version
 from .ui import get_ui
 from .login_errors import _residual_note
+from .refusal_log import read_session_refusals
 
 
 # ============================================================================
@@ -70,8 +71,6 @@ class MpvSession:
                  sock_path: Optional[Path] = None,
                  stderr_pipe: Optional[Any] = None) -> None:
         """Wrap an already-connected socket. Use the class methods to get one.
-
-        Called by: MpvSession._connect() (as cls(...)).
         """
         self._sock = sock
         self._sock_path = sock_path
@@ -148,7 +147,7 @@ class MpvSession:
     def _drain_stderr(self) -> None:
         """Collect whatever mpv has printed so far, without waiting.
 
-        Called by: MpvSession._wait_for_entry(), MpvSession.stderr_tail(),
+        Called by: MpvSession._wait_for_entry(), MpvSession._mpv_error_text(),
         MpvSession.wait_until_playing().
         """
         if self._stderr_pipe is None:
@@ -195,7 +194,7 @@ class MpvSession:
     def log_tail(self, limit: int = 700) -> str:
         """The last warning/error lines from mpv's log file, for diagnostics.
 
-        Called by: MpvSession.stderr_tail().
+        Called by: MpvSession._mpv_error_text().
         """
         if self._sock_path is None:
             return ""
@@ -237,6 +236,19 @@ class MpvSession:
         if time.time() - when > _REFUSAL_NOTE_SECONDS:
             return ""
         return _REFUSAL_PREFIX + reason
+
+    def refusals(self) -> list[dict]:
+        """Every yt-dlp answer refused in this session, oldest first (see refusal_log).
+
+        Each item has "time", "reason", "url" and "video_id" (empty when the link was not
+        recorded or not recognised). [] when none were refused. Unlike refusal_note(), no
+        time limit applies: the caller decides which tracks the refusals belong to.
+
+        Called by: commands_queue._refused_tracks().
+        """
+        if self._sock_path is None:
+            return []
+        return read_session_refusals(Path(self._sock_path).parent)
 
     def stderr_tail(self, limit: int = 700) -> str:
         """The most useful recent mpv error text, with a yt-dlp refusal first if there was one.
@@ -390,8 +402,8 @@ class MpvSession:
     def reconnect(cls) -> Optional["MpvSession"]:
         """Connect to the remembered kept-alive mpv; None if there is none.
 
-        Called by: 8 functions, e.g. MpvSession._open_persistent_now(),
-        MpvSession.refresh(), _cmd_pause().
+        Called by: 8 functions, e.g. MpvSession._open_persistent_now(), MpvSession.refresh(),
+        commands_player.player_pause().
         """
         sock_path = _read_last_socket()
         if sock_path is None:
@@ -489,8 +501,8 @@ class MpvSession:
         "Audio is flowing" means audio-params/channel-count is above zero,
         which only happens once the stream has really opened.
 
-        Called by: MpvSession._entry_state(),
-        MpvSession.wait_until_playing(), _cmd_skip(), play_kept_alive().
+        Called by: MpvSession._entry_state(), MpvSession.wait_until_playing(),
+        commands_player.player_status(), commands_player.play_kept_alive().
         """
         try:
             idle = self._get("idle-active")
@@ -552,7 +564,8 @@ class MpvSession:
     def skip(self) -> bool:
         """Go to the next playlist entry. False if already at the last one.
 
-        Called by: _cmd_skip(), play_kept_alive().
+        Called by: commands_player.player_skip(), commands_player.play_kept_alive(),
+        search_panel.SearchPanel.play_result(), search_panel.done_with_notes().
         """
         pos = self._get("playlist-pos")
         count = self._get("playlist-count")
@@ -605,14 +618,14 @@ class MpvSession:
     def pause_on(self) -> None:
         """Pause playback.
 
-        Called by: _cmd_pause(), play_kept_alive().
+        Called by: commands_player.player_pause(), commands_player.play_kept_alive().
         """
         self._set("pause", True)
 
     def pause_off(self) -> None:
         """Resume playback.
 
-        Called by: _cmd_pause().
+        Called by: commands_player.player_pause().
         """
         self._set("pause", False)
 
