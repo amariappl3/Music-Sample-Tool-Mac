@@ -9,7 +9,7 @@ file and stress-test names. As a rule of thumb:
 - **PERFORMANCE**: small fixes and performance increases. Example: `14.3.2` →
   `14.3.3`.
 
-The current release is one version with a name for each copy: `14.4.6_Linux` on Linux and `14.4.6_Mac` on the Mac. It audits every broad exception handler and fixes two faults in the background downloader's bookkeeping; nothing else changes. `14.4.5` added one launcher
+The current release is one version with a name for each copy: `14.4.7_Linux` on Linux and `14.4.7_Mac` on the Mac. It splits the five most complex functions into short ones with the same behaviour, narrows five broad exception handlers and makes one start-up warning name its real cause. `14.4.6` audited every broad exception handler and fixed two faults in the background downloader's bookkeeping. `14.4.5` added one launcher
 command (`./ytmusic launcher dev-tools`, which installs the self-check's tools) and split three long pieces of code into smaller files. `14.4.4` (one version with a name for each copy, `14.4.4_Linux` and `14.4.4_Mac`) added no new functions. It
 fixed and checked what `14.4.3` already did (the AcoustID check notes, the
 pyacoustid lock, the refused-answer reason in playback failures, and the Mac

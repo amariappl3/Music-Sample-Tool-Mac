@@ -98,6 +98,64 @@ def _print_queue_list(entries: list[QueueEntry], playing_idx: Optional[int]) -> 
           + ("; '>' marks the track playing now." if playing_idx is not None else "."))
 
 
+def _render_queue(queue: PersistentQueue, root: Path, use_json: bool) -> None:
+    """Print the queue once, as text or JSON.
+
+    Called by: _watch_queue().
+    """
+    entries = queue.entries()
+    playing_idx = _playing_queue_index(entries, root)
+    if use_json:
+        _print_json({
+            "playing": None if playing_idx is None else playing_idx + 1,
+            "entries": [asdict(e) for e in entries],
+        })
+    else:
+        _print_queue_list(entries, playing_idx)
+
+
+def _read_mpv_lines(session: MpvSession) -> Optional[list[bytes]]:
+    """Wait up to a second for mpv to speak; return the complete lines it sent.
+
+    None means stop watching (no connection, or mpv closed it); an empty
+    list means nothing arrived in time. A half line stays in the session's
+    buffer for the next call.
+    Called by: _watch_queue().
+    """
+    if session._sock is None:
+        return None
+    session._sock.settimeout(1.0)
+    try:
+        chunk = session._sock.recv(4096)
+    except socket.timeout:
+        return []
+    if not chunk:
+        return None
+    session._rbuf.extend(chunk)
+    lines: list[bytes] = []
+    while b"\n" in session._rbuf:
+        line, _, rest = bytes(session._rbuf).partition(b"\n")
+        session._rbuf = bytearray(rest)
+        lines.append(line)
+    return lines
+
+
+def _is_queue_change(line: bytes) -> bool:
+    """True when one line from mpv reports a change of playlist-pos or playlist-count.
+
+    Blank lines, text that is not JSON and other events are not changes.
+    Called by: _watch_queue().
+    """
+    if not line.strip():
+        return False
+    try:
+        msg = json.loads(line.decode("utf-8"))
+    except ValueError:
+        return False
+    return (isinstance(msg, dict) and msg.get("event") == "property-change"
+            and msg.get("name") in ("playlist-pos", "playlist-count"))
+
+
 def _watch_queue(args: argparse.Namespace) -> int:
     """`queue list --watch`: reprint the queue whenever mpv's playlist changes.
 
@@ -111,19 +169,7 @@ def _watch_queue(args: argparse.Namespace) -> int:
     queue = PersistentQueue(root)
     use_json = bool(getattr(args, "json", False))
 
-    def _render() -> None:
-        """Print the queue once, as text or JSON."""
-        entries = queue.entries()
-        playing_idx = _playing_queue_index(entries, root)
-        if use_json:
-            _print_json({
-                "playing": None if playing_idx is None else playing_idx + 1,
-                "entries": [asdict(e) for e in entries],
-            })
-        else:
-            _print_queue_list(entries, playing_idx)
-
-    _render()
+    _render_queue(queue, root, use_json)
     session = MpvSession.reconnect()
     if session is None:
         if not use_json:
@@ -137,33 +183,12 @@ def _watch_queue(args: argparse.Namespace) -> int:
             print("(watching queue; Ctrl-C to stop)", file=sys.stderr)
         while True:
             try:
-                if session._sock is None:
+                lines = _read_mpv_lines(session)
+                if lines is None:
                     return 0
-                session._sock.settimeout(1.0)
-                try:
-                    chunk = session._sock.recv(4096)
-                except socket.timeout:
-                    continue
-                if not chunk:
-                    return 0
-                session._rbuf.extend(chunk)
-                while b"\n" in session._rbuf:
-                    line, _, rest = bytes(session._rbuf).partition(b"\n")
-                    session._rbuf = bytearray(rest)
-                    if not line.strip():
-                        continue
-                    try:
-                        msg = json.loads(line.decode("utf-8"))
-                    except ValueError:
-                        continue
-                    if not isinstance(msg, dict):
-                        continue
-                    if msg.get("event") != "property-change":
-                        continue
-                    name = msg.get("name")
-                    if name not in ("playlist-pos", "playlist-count"):
-                        continue
-                    _render()
+                for line in lines:
+                    if _is_queue_change(line):
+                        _render_queue(queue, root, use_json)
             except KeyboardInterrupt:
                 if not use_json:
                     print("\nStopped watching.", file=sys.stderr)
@@ -696,7 +721,7 @@ def _end_private_mpv(session: MpvSession) -> None:
     sock_path = session._sock_path
     try:
         session.quit()
-    except Exception as exc:  # noqa: BLE001 - mpv may already be gone; it is closed next; traced, not hidden
+    except YTMusicWrapperError as exc:  # mpv may already be gone; it is closed next; traced, not hidden
         _trace("_end_private_mpv", f"quit of the temporary mpv failed: {type(exc).__name__}")
     session.close()
     pid = getattr(session, "_pid", None)

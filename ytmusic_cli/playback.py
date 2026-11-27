@@ -377,7 +377,7 @@ class MpvSession:
                 try:
                     proc.kill()
                     proc.wait(timeout=1.0)
-                except Exception as exc:  # noqa: BLE001 - its folder is removed next; traced, not hidden
+                except (OSError, subprocess.TimeoutExpired) as exc:  # its folder is removed next; traced, not hidden
                     _trace("_open_persistent_now", f"stopping an mpv that failed to start failed: {type(exc).__name__}")
             shutil.rmtree(sock_dir, ignore_errors=True)
             raise
@@ -688,7 +688,7 @@ class MpvSession:
         """
         try:
             self._send(["quit"])
-        except Exception as exc:  # noqa: BLE001 - mpv may already be gone; the caller closes and stops it next
+        except YTMusicWrapperError as exc:  # mpv may already be gone; the caller closes and stops it next
             _trace("MpvSession.quit", f"quit not delivered: {type(exc).__name__}")
 
     def append(self, url_or_path: str) -> None:
@@ -1063,7 +1063,7 @@ def play_with_mpv(url: str, audio_only: bool = True, *, report: bool = True) -> 
     finally:
         try:
             session.quit()
-        except Exception as exc:  # noqa: BLE001 - mpv may already be gone; it is closed next; traced, not hidden
+        except YTMusicWrapperError as exc:  # mpv may already be gone; it is closed next; traced, not hidden
             _trace("play_with_mpv", f"quit of mpv failed: {type(exc).__name__}")
         session.close()
         if proc_pid is not None:

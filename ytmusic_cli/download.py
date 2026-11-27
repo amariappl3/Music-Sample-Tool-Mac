@@ -304,6 +304,128 @@ def _reencode(source: Path, audio_format: str, args: tuple[str, ...]) -> Path:
     return final
 
 
+def _ydl_base_options(outdir: Path) -> dict[str, Any]:
+    """The yt-dlp settings every download shares.
+
+    One track only, no config files, no colour or progress output, safe file
+    names under `outdir`, and ffmpeg from a trusted folder when one is found.
+    Called by: _download_once().
+    """
+    opts: dict[str, Any] = {
+        "outtmpl": str(outdir / "%(title).150B [%(id)s].%(ext)s"),
+        "ignoreconfig": True,
+        "quiet": True,
+        "no_warnings": True,
+        "no_color": True,
+        "ignoreerrors": False,
+        "noprogress": True,
+        "restrictfilenames": True,
+        "noplaylist": True,
+    }
+    with contextlib.suppress(YTMusicWrapperError):
+        opts["ffmpeg_location"] = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
+    return opts
+
+
+def _add_format_options(ydl_opts: dict[str, Any], *, keep_video: bool, audio_format: str,
+                        audio_quality: str, sample_rate: str,
+                        channels: str) -> tuple[_EncodingPlan, Optional[str]]:
+    """Add the format and encoding settings to `ydl_opts`. Returns (plan, refusal).
+
+    refusal is None when all is well, else the text of the refused combination
+    (the caller turns it into a failed download). plan says whether yt-dlp
+    encodes the audio itself or this program re-encodes it afterwards.
+    Called by: _download_once().
+    """
+    plan = _EncodingPlan()
+    if keep_video:
+        ydl_opts["format"] = "bestvideo*+bestaudio/best"
+        return plan, None
+    ydl_opts["format"] = "bestaudio/best"
+    if audio_format == "best":
+        return plan, None
+    try:
+        plan = _encoding_plan(audio_format, audio_quality, sample_rate, channels)
+    except YTMusicWrapperError as exc:
+        return plan, str(exc)
+    if not plan.own:
+        extract: dict[str, Any] = {"key": "FFmpegExtractAudio", "preferredcodec": audio_format}
+        if plan.extract_quality:
+            extract["preferredquality"] = plan.extract_quality
+        ydl_opts.setdefault("postprocessors", []).append(extract)
+        if plan.extract_args:
+            ydl_opts["postprocessor_args"] = {"extractaudio": list(plan.extract_args)}
+    return plan, None
+
+
+def _tag_values(artist: str, album: str, title: str, track_number: Optional[int],
+                track_total: Optional[int]) -> dict[str, str]:
+    """The tags to write, made safe: only the ones that were given.
+
+    The track tag reads "3/12" when the total is known and not smaller than
+    the number, else just "3".
+    Called by: _download_once().
+    """
+    values: dict[str, str] = {}
+    for key, val in (("artist", artist), ("album", album), ("title", title)):
+        if val:
+            values[key] = _safe_metadata_value(val)
+    if track_number is not None:
+        values["track"] = (
+            f"{track_number}/{track_total}"
+            if track_total and track_total >= track_number
+            else str(track_number)
+        )
+    return values
+
+
+def _locate_download(ydl: Any, info: dict[str, Any], url: str, outdir: Path, *,
+                     keep_video: bool, audio_format: str, plan: _EncodingPlan) -> Path:
+    """Work out which file yt-dlp produced; Path() when there is none.
+
+    In order: what yt-dlp reported, the name it would have used, then any
+    audio file in `outdir` carrying this video's ID.
+    Called by: _download_once().
+    """
+    final_path = Path()
+    downloads = info.get("requested_downloads")
+    if isinstance(downloads, list) and downloads and isinstance(downloads[0], dict):
+        reported = downloads[0].get("filepath") or downloads[0].get("_filename")
+        if isinstance(reported, str):
+            final_path = Path(reported)
+    if not final_path.is_file():
+        final_path = Path(ydl.prepare_filename(info))
+        if not keep_video and audio_format != "best" and not plan.own:
+            final_path = final_path.with_suffix(f".{audio_format}")
+    if not final_path.is_file():
+        try:
+            vid = extract_id(url, prefer="v")
+        except YTMusicWrapperError:
+            return Path()
+        for candidate in outdir.glob(f"*[[]{vid}[]]*"):
+            if candidate.suffix.lower() in _AUDIO_EXTS:
+                return candidate
+    return final_path
+
+
+def _staged_file_problem(final_path: Path, outdir: Path) -> Optional[str]:
+    """Why a downloaded file is refused, or None when it may be used.
+
+    It must be an audio file, directly inside `outdir`, and not a link.
+    Called by: _download_once().
+    """
+    if final_path.suffix.lower() not in _AUDIO_EXTS:
+        return f"refusing unexpected extension: {final_path.suffix}"
+    try:
+        inside = (not final_path.is_symlink()
+                  and final_path.resolve().parent == outdir.resolve())
+    except (OSError, RuntimeError):
+        inside = False
+    if not inside:
+        return "refusing a file outside the staging folder"
+    return None
+
+
 def _download_once(url: str, outdir: Path, audio_format: str, *,
                    audio_quality: str = "auto",
                    sample_rate: str = "auto",
@@ -331,51 +453,16 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
         return False, Path(), _ToolMessage("yt-dlp Python module not available"), {}
     _check_ytdlp_version(enforce=True)
     _ytdlp_isolated()
-    outtmpl = str(outdir / "%(title).150B [%(id)s].%(ext)s")
-    ydl_opts: dict[str, Any] = {
-        "outtmpl": outtmpl,
-        "ignoreconfig": True,
-        "quiet": True,
-        "no_warnings": True,
-        "no_color": True,
-        "ignoreerrors": False,
-        "noprogress": True,
-        "restrictfilenames": True,
-        "noplaylist": True,
-    }
-    with contextlib.suppress(YTMusicWrapperError):
-        ydl_opts["ffmpeg_location"] = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
-    plan = _EncodingPlan()
-    if keep_video:
-        ydl_opts["format"] = "bestvideo*+bestaudio/best"
-    else:
-        ydl_opts["format"] = "bestaudio/best"
-        if audio_format != "best":
-            try:
-                plan = _encoding_plan(audio_format, audio_quality, sample_rate, channels)
-            except YTMusicWrapperError as exc:
-                return False, Path(), _ToolMessage(str(exc)), {}
-            if not plan.own:
-                extract: dict[str, Any] = {"key": "FFmpegExtractAudio", "preferredcodec": audio_format}
-                if plan.extract_quality:
-                    extract["preferredquality"] = plan.extract_quality
-                ydl_opts.setdefault("postprocessors", []).append(extract)
-                if plan.extract_args:
-                    ydl_opts["postprocessor_args"] = {"extractaudio": list(plan.extract_args)}
+    ydl_opts = _ydl_base_options(outdir)
+    plan, refusal = _add_format_options(ydl_opts, keep_video=keep_video, audio_format=audio_format,
+                                        audio_quality=audio_quality, sample_rate=sample_rate,
+                                        channels=channels)
+    if refusal is not None:
+        return False, Path(), _ToolMessage(refusal), {}
     # The login for this run, if you chose one. It is never your saved file.
     ydl_opts.update(_ydl_cookie_opts(chosen))
     ydl_opts.setdefault("postprocessors", []).append({"key": "FFmpegMetadata"})
-
-    values: dict[str, str] = {}
-    for key, val in (("artist", artist), ("album", album), ("title", title)):
-        if val:
-            values[key] = _safe_metadata_value(val)
-    if track_number is not None:
-        values["track"] = (
-            f"{track_number}/{track_total}"
-            if track_total and track_total >= track_number
-            else str(track_number)
-        )
+    values = _tag_values(artist, album, title, track_number, track_total)
 
     try:
         sanitize_pp, literal_pp = _postprocessor_classes()
@@ -387,39 +474,13 @@ def _download_once(url: str, outdir: Path, audio_format: str, *,
             info = ydl.extract_info(url, download=True)
             if not isinstance(info, dict):
                 return False, Path(), _ToolMessage("yt-dlp returned no info"), {}
-            # Work out which file yt-dlp produced: what it reported, else the name
-            # it would have used, else any file in the folder carrying this video ID.
-            final_path = Path()
-            downloads = info.get("requested_downloads")
-            if isinstance(downloads, list) and downloads and isinstance(downloads[0], dict):
-                reported = downloads[0].get("filepath") or downloads[0].get("_filename")
-                if isinstance(reported, str):
-                    final_path = Path(reported)
-            if not final_path.is_file():
-                final_path = Path(ydl.prepare_filename(info))
-                if not keep_video and audio_format != "best" and not plan.own:
-                    final_path = final_path.with_suffix(f".{audio_format}")
-            if not final_path.is_file():
-                try:
-                    vid = extract_id(url, prefer="v")
-                except YTMusicWrapperError:
-                    return False, Path(), _ToolMessage("yt-dlp produced no file"), info
-                for candidate in outdir.glob(f"*[[]{vid}[]]*"):
-                    if candidate.suffix.lower() in _AUDIO_EXTS:
-                        final_path = candidate
-                        break
+            final_path = _locate_download(ydl, info, url, outdir, keep_video=keep_video,
+                                          audio_format=audio_format, plan=plan)
             if not final_path.is_file():
                 return False, Path(), _ToolMessage("yt-dlp produced no file"), info
-            if final_path.suffix.lower() not in _AUDIO_EXTS:
-                return False, Path(), _ToolMessage(
-                    f"refusing unexpected extension: {final_path.suffix}"), {}
-            try:
-                inside = (not final_path.is_symlink()
-                          and final_path.resolve().parent == outdir.resolve())
-            except (OSError, RuntimeError):
-                inside = False
-            if not inside:
-                return False, Path(), _ToolMessage("refusing a file outside the staging folder"), {}
+            problem = _staged_file_problem(final_path, outdir)
+            if problem is not None:
+                return False, Path(), _ToolMessage(problem), {}
             if plan.own:
                 final_path = _reencode(final_path, audio_format, plan.own_args)
             return True, final_path, "ok", info

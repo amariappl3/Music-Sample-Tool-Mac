@@ -12,7 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from .constants import (
     _BACKOFF_BASE, _BACKOFF_JITTER, _JITTER_RANGE, _MAX_ATTEMPTS, _MAX_LIMIT, _MAX_QUERY,
@@ -180,6 +180,84 @@ def _fill_strictly(report: AlbumResolution, used_ids: set[str]) -> None:
         report.slots[i] = vid
         report.backfilled += 1
     report.playlist_note += f"; strict matching filled {report.backfilled}"
+
+
+
+def _debug_line(on: bool, text: str) -> None:
+    """Print one "[debug] ..." line to stderr when `on` (YTMUSIC_DEBUG=1).
+
+    Called by: YouTubeMusic.find_album_track().
+    """
+    if on:
+        print(f"[debug] {text}", file=sys.stderr)
+
+
+class _AlbumCandidate(NamedTuple):
+    """What _album_candidate_facts() learned about one search result."""
+    title: str
+    artists: list[str]
+    artist_ok: bool
+    title_ok: bool
+    excluded: bool
+    taken: bool
+
+
+def _album_candidate_facts(result: SearchResult, want_title: str, want_artist: str,
+                           exclude: set[str]) -> _AlbumCandidate:
+    """Compare one search result with the missing track: title, artist, id.
+
+    All names are normalised first. An artist matches when either name
+    contains the other; a title matches when it is the same, starts with the
+    wanted title and a space, or is close enough (_SEARCH_TITLE_RATIO).
+    Called by: YouTubeMusic.find_album_track().
+    """
+    got = _normalize_title_for_match(result.title)
+    got_artists = [_normalize_title_for_match(a) for a in result.artists if a]
+    artist_ok = not want_artist or any(
+        want_artist in a or a in want_artist for a in got_artists)
+    title_ok = (
+        got == want_title
+        or got.startswith(want_title + " ")
+        or difflib.SequenceMatcher(None, want_title, got).ratio()
+           >= _SEARCH_TITLE_RATIO
+    )
+    return _AlbumCandidate(got, got_artists, artist_ok, title_ok,
+                           result.id in exclude, not _is_valid_id(result.id))
+
+
+def _print_album_candidate(pos: int, result: SearchResult, want_title: str,
+                           facts: _AlbumCandidate) -> None:
+    """YTMUSIC_DEBUG only: say why one search result was accepted or rejected.
+
+    Called by: YouTubeMusic.find_album_track().
+    """
+    ratio = difflib.SequenceMatcher(None, want_title, facts.title).ratio()
+    reason = (
+        "excluded (already used)" if facts.excluded
+        else "no valid id" if facts.taken
+        else "artist mismatch" if not facts.artist_ok
+        else "title mismatch" if not facts.title_ok
+        else "ok"
+    )
+    print(f"[debug]   #{pos} id={result.id} title={result.title!r} "
+          f"-> norm={facts.title!r} artist={result.artists!r} "
+          f"-> norm={facts.artists!r} ratio={ratio:.2f} {reason}",
+          file=sys.stderr)
+
+
+def _album_title_match(got: str, want_title: str) -> Optional[tuple[float, str]]:
+    """How well a normalised title fits the wanted one: (ratio, wording), or None.
+
+    The same title, or one that starts with it and a space, scores 1.0.
+    Otherwise the similarity must reach _SEARCH_TITLE_RATIO.
+    Called by: YouTubeMusic.find_album_track().
+    """
+    if got == want_title or got.startswith(want_title + " "):
+        return 1.0, "same title"
+    ratio = difflib.SequenceMatcher(None, want_title, got).ratio()
+    if ratio < _SEARCH_TITLE_RATIO:
+        return None
+    return ratio, f"similar title, {ratio:.0%}"
 
 
 class YouTubeMusic:
@@ -885,65 +963,34 @@ class YouTubeMusic:
         debug = bool(os.environ.get("YTMUSIC_DEBUG"))
         want_title = _normalize_title_for_match(title)
         if not want_title:
-            if debug:
-                print(f"[debug] find_album_track({title!r}): empty title; not searched",
-                      file=sys.stderr)
+            _debug_line(debug, f"find_album_track({title!r}): empty title; not searched")
             return None, "the album row has no title to search for"
         query = f"{artist} {title}".strip()
-        if debug:
-            print(f"[debug] find_album_track({title!r}): query={query!r} "
-                  f"artist={artist!r} album={album_name!r}", file=sys.stderr)
+        _debug_line(debug, f"find_album_track({title!r}): query={query!r} "
+                           f"artist={artist!r} album={album_name!r}")
         try:
             results = self.search(query, "songs", limit=5, persist=False)
         except YTMusicWrapperError as exc:
-            if debug:
-                print(f"[debug]   search raised: {_clamp_text(str(exc), 200)}",
-                      file=sys.stderr)
+            _debug_line(debug, f"  search raised: {_clamp_text(str(exc), 200)}")
             return None, f"search failed: {_clamp_text(str(exc), 160)}"
         if not results:
-            if debug:
-                print("[debug]   search returned 0 results", file=sys.stderr)
+            _debug_line(debug, "  search returned 0 results")
             return None, f"no results for {query!r}"
         want_artist = _normalize_title_for_match(artist)
         want_album = _normalize_title_for_match(album_name)
         best: Optional[tuple[int, float, SearchResult, str]] = None
         for pos, result in enumerate(results, 1):
-            got = _normalize_title_for_match(result.title)
-            got_artists = [_normalize_title_for_match(a) for a in result.artists if a]
-            artist_ok = not want_artist or any(
-                want_artist in a or a in want_artist for a in got_artists)
-            title_ok = (
-                got == want_title
-                or got.startswith(want_title + " ")
-                or difflib.SequenceMatcher(None, want_title, got).ratio()
-                   >= _SEARCH_TITLE_RATIO
-            )
-            excluded = result.id in exclude
-            taken = not _is_valid_id(result.id)
+            facts = _album_candidate_facts(result, want_title, want_artist, exclude)
             if debug:
-                ratio = difflib.SequenceMatcher(None, want_title, got).ratio()
-                reason = (
-                    "excluded (already used)" if excluded
-                    else "no valid id" if taken
-                    else "artist mismatch" if not artist_ok
-                    else "title mismatch" if not title_ok
-                    else "ok"
-                )
-                print(f"[debug]   #{pos} id={result.id} title={result.title!r} "
-                      f"-> norm={got!r} artist={result.artists!r} "
-                      f"-> norm={got_artists!r} ratio={ratio:.2f} {reason}",
-                      file=sys.stderr)
-            if excluded or taken:
+                _print_album_candidate(pos, result, want_title, facts)
+            if facts.excluded or facts.taken:
                 continue
-            if want_artist and not artist_ok:
+            if want_artist and not facts.artist_ok:
                 continue
-            if got == want_title or got.startswith(want_title + " "):
-                ratio, how = 1.0, "same title"
-            else:
-                ratio = difflib.SequenceMatcher(None, want_title, got).ratio()
-                if ratio < _SEARCH_TITLE_RATIO:
-                    continue
-                how = f"similar title, {ratio:.0%}"
+            match = _album_title_match(facts.title, want_title)
+            if match is None:
+                continue
+            ratio, how = match
             same_album = int(bool(want_album)
                              and _normalize_title_for_match(result.album or "") == want_album)
             if same_album:
@@ -951,15 +998,11 @@ class YouTubeMusic:
             if best is None or (same_album, ratio) > (best[0], best[1]):
                 best = (same_album, ratio, result, how)
         if best is not None:
-            if debug:
-                print(f"[debug]   selected id={best[2].id} ({best[3]})",
-                      file=sys.stderr)
+            _debug_line(debug, f"  selected id={best[2].id} ({best[3]})")
             return best[2], best[3]
         top = results[0]
-        if debug:
-            print("[debug]   no candidate passed both checks; closest: "
-                  f"title={top.title!r} artist={top.artists!r}",
-                  file=sys.stderr)
+        _debug_line(debug, "  no candidate passed both checks; closest: "
+                           f"title={top.title!r} artist={top.artists!r}")
         return None, (f"{len(results)} result(s), none by this artist with this title; "
                       f"closest: '{top.title}' by {', '.join(top.artists) or 'unknown'}")
 

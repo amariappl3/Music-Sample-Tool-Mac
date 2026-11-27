@@ -691,7 +691,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 14.4.6_Mac.py, and this file when run as a program (the last line).
+    Called by: 14.4.7_Mac.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -773,7 +773,7 @@ def _announce_command(args: argparse.Namespace) -> None:
         if reconfigure:
             try:
                 reconfigure(encoding="utf-8", errors="replace")
-            except Exception as exc:  # noqa: BLE001 - output then keeps the terminal's own encoding; traced, not hidden
+            except (OSError, ValueError) as exc:  # output then keeps the terminal's own encoding; traced, not hidden
                 _trace("main", f"switching output to UTF-8 failed: {type(exc).__name__}")
 
 
@@ -802,7 +802,8 @@ def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
     program normally, so clean-up still runs; MPV_YTDL_OPTIONS and yt-dlp's
     isolation are checked; commands that run yt-dlp check its version; a
     queue session whose mpv is gone is forgotten (reconcile_on_startup; a
-    failure there never stops a command, but one warning line says so).
+    failure there never stops a command, but one warning line says so; a
+    refused --outdir gets its own line naming the folder problem).
     Called by: main().
     """
     real_command = args.command not in (None, "help")
@@ -820,7 +821,17 @@ def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
         _reap_orphan_mpv()
         outdir_arg = getattr(args, "outdir", _DEFAULT_LIBRARY)
         try:
-            PersistentQueue(library_root_from_arg(outdir_arg)).reconcile_on_startup()
+            queue_root = library_root_from_arg(outdir_arg)
+        except YTMusicWrapperError as exc:
+            # A refused --outdir is not a queue fault: say what is wrong with the folder. The
+            # command itself still reports the same error and stops; this line only makes
+            # sure the warning never blames the saved queue for it.
+            _trace("_prepare_run", "library folder refused, queue not checked")
+            print(f"Warning: the saved queue was not checked at start: {_clamp_text(str(exc), 300)}",
+                  file=sys.stderr)
+            return
+        try:
+            PersistentQueue(queue_root).reconcile_on_startup()
         except Exception as exc:  # noqa: BLE001 - the command still runs; the user is told, not left guessing
             _trace("_prepare_run", f"queue reconciliation failed: {type(exc).__name__}")
             print("Warning: could not check the saved queue at start "
@@ -880,7 +891,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 14.4.6_Mac.py.", file=sys.stderr)
+              "Keep it next to 14.4.7_Mac.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 

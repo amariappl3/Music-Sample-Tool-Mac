@@ -57,6 +57,26 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 14.4.7 (over 14.4.6) — the five most complex functions split; five broad handlers narrowed; a clearer start-up warning
+
+Version 14.4.7 is the next release after 14.4.6 (see VERSIONING.md). Nothing a user can do changes,
+except one warning line that now names its real cause.
+
+- CHG  Five of the most complex functions are split into short ones with the same behaviour (McCabe
+       complexity before to after): `_download_once` 30 to 12, `_reap_orphan_mpv` 18 to 9, `_complete_album` 21 to 9,
+       `find_album_track` 19 to 12 and `_watch_queue` 19 to 11. Each was compared with the 14.4.6
+       code on generated cases (results, messages, files and options passed to yt-dlp identical);
+       the process cleanup was also compared with real throw-away processes on Linux. The comparison
+       scripts were throw-away and are not part of the program.
+- FIX  A refused --outdir (for example /tmp/music, or /) made the start-up say "could not check the saved
+       queue (YTMusicWrapperError)". It now says that the saved queue was not checked and names the
+       folder problem; the command still reports the same error and stops.
+- CHG  Five broad handlers now catch only the failures they expect, so a real bug there is no longer
+       swallowed: the three `quit()` calls on mpv (YTMusicWrapperError), stopping an mpv that failed to
+       start (OSError, TimeoutExpired) and the switch to UTF-8 output (OSError, ValueError). The others stay
+       broad on purpose, each with its reason on its line.
+- NEW  Six checks in tests/test_14_fixes.py (sections 11 and 12); three of them fail on the 14.4.6 code.
+
 ## CHANGES IN 14.4.6 (over 14.4.5) — broad exception handlers audited; two downloader faults fixed
 
 Version 14.4.6 is the next release after 14.4.5 (see VERSIONING.md). It audits every broad `except`

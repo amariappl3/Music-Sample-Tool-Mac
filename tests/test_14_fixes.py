@@ -887,11 +887,86 @@ check("a queue that cannot be checked at start gives one warning line with the e
       _err.getvalue().count("Warning: could not check the saved queue") == 1
       and "PermissionError" in _err.getvalue() and str(_hroot) not in _err.getvalue(), _err.getvalue())
 
+# e2) a refused --outdir is named as the cause; it is not blamed on the saved queue
+_err = io.StringIO()
+with redirect_stderr(_err):
+    cli._prepare_run(argparse.Namespace(command="queue", outdir="/"), False)
+check("a refused --outdir gets one warning that names the folder problem, not the queue "
+      "(before: 'could not check the saved queue (YTMusicWrapperError)')",
+      _err.getvalue().count("Warning: the saved queue was not checked at start:") == 1
+      and "Library root" in _err.getvalue() and "YTMusicWrapperError" not in _err.getvalue()
+      and "could not check the saved queue" not in _err.getvalue(), _err.getvalue())
+
 # f) one track's crash is reported with its type
 download._download_track = lambda *a, **k: (_ for _ in ()).throw(KeyError("boom"))
 _res = download._download_track_safely(_htask, None, ROOT, mode="park")
 check("a track that crashes is reported as failed, with the error's type",
       _res[1] is False and "unexpected error (KeyError)" in _res[2], repr(_res))
+
+# ---------------------------------------------------------------------------
+print()
+print("12. a handler catches the failures it expects; a bug of another kind is no longer swallowed")
+from ytmusic_cli.constants import YTMusicWrapperError                  # noqa: E402
+from ytmusic_cli.playback import MpvSession                            # noqa: E402
+
+_ms = object.__new__(MpvSession)
+
+
+def _quit_with(error):
+    """Run MpvSession.quit() when mpv's reply fails with `error`; return what escaped, or None."""
+    def boom(_command):
+        raise error
+    _ms._send = boom                                                    # type: ignore[method-assign]
+    try:
+        _ms.quit()
+    except Exception as exc:                                            # noqa: BLE001 - the test reports it
+        return exc
+    return None
+
+
+_expected = _quit_with(YTMusicWrapperError("mpv closed the IPC connection."))
+check("quit() on an mpv that is already gone is quietly accepted", _expected is None, repr(_expected))
+_bug = _quit_with(RuntimeError("a bug in the sending code"))
+check("quit() no longer hides a bug of another kind (before: swallowed, only traced)",
+      isinstance(_bug, RuntimeError), repr(_bug))
+
+
+class _Stream:
+    """A stream whose reconfigure() fails with a chosen error."""
+    def __init__(self, error):
+        self.error = error
+
+    def reconfigure(self, **_kw):
+        raise self.error
+
+    def write(self, _text):
+        return 0
+
+    def flush(self):
+        return None
+
+
+def _announce_with(error):
+    """Run cli._announce_command() with both streams failing to switch to UTF-8."""
+    saved = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = _Stream(error), _Stream(error)
+    try:
+        cli._announce_command(argparse.Namespace(command="help"))
+    except Exception as exc:                                            # noqa: BLE001 - the test reports it
+        return exc
+    finally:
+        sys.stdout, sys.stderr = saved
+    return None
+
+
+_ok = _announce_with(OSError("not a terminal"))
+check("a stream that cannot switch to UTF-8 (OSError) keeps its own encoding, and the command goes on",
+      _ok is None, repr(_ok))
+_ok2 = _announce_with(ValueError("cannot reconfigure"))
+check("... also for a ValueError", _ok2 is None, repr(_ok2))
+_bug2 = _announce_with(TypeError("a bug in the stream code"))
+check("a bug of another kind while switching to UTF-8 is no longer swallowed",
+      isinstance(_bug2, TypeError), repr(_bug2))
 
 print()
 print("all passed" if not fails else f"{len(fails)} FAILED: " + "; ".join(fails))

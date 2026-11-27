@@ -306,6 +306,65 @@ def _remove_socket_dir(sock_path: Path) -> None:
     shutil.rmtree(parent, ignore_errors=True)
 
 
+def _orphan_scan() -> list[_TaggedProcess]:
+    """Your tagged processes: from /proc on Linux, through psutil on a Mac.
+
+    An empty list means there is nothing to clean up, or (on a Mac without
+    psutil) that it cannot be done; that case says so once a day.
+    Called by: _reap_orphan_mpv().
+    """
+    if _PROC.is_dir():
+        return _scan_proc()
+    if not macos.IS_MAC:
+        return []
+    scanned = _scan_psutil()
+    if scanned is None:
+        _say_once_a_day("psutil", "Warning: lost mpv players cannot be cleaned up on this Mac: "
+                        "the psutil library is missing. Install it in your .venv: "
+                        "pip install psutil  (see requirements.in)")
+        return []
+    return scanned
+
+
+def _reachable_live_socket() -> Optional[Path]:
+    """The remembered live session's socket, if something answers on it; else None.
+
+    Called by: _reap_orphan_mpv().
+    """
+    live_socket = _read_last_socket()
+    if live_socket is None:
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.3)
+            s.connect(str(live_socket))
+    except OSError:
+        return None
+    return live_socket
+
+
+def _may_be_stray_mpv(proc: _TaggedProcess) -> bool:
+    """True when a tagged process could be one of our stray mpv players.
+
+    A "fg-<pid>" tag counts only while that owner is gone; it is not this
+    program; and the program itself is named exactly mpv (the second word
+    covers mpv started through a wrapper script). Age and socket checks are
+    the caller's.
+    Called by: _reap_orphan_mpv().
+    """
+    # Not the kept-alive tag, so it must be "fg-<owner pid>": leave it alone
+    # while that owner is still running.
+    if proc.tag != b"1":
+        owner = proc.tag[len(_MPV_TAG_FG_PREFIX):]
+        if not proc.tag.startswith(_MPV_TAG_FG_PREFIX.encode()) or not owner.isdigit():
+            return False
+        if _pid_alive(int(owner)):
+            return False
+    if proc.pid == os.getpid():
+        return False
+    return any(os.path.basename(word) == "mpv" for word in proc.command[:2])
+
+
 def _reap_orphan_mpv() -> None:
     """Stop mpv processes this tool started that nothing uses any more (Linux and Mac).
 
@@ -319,44 +378,12 @@ def _reap_orphan_mpv() -> None:
     top of this section. On a Mac without psutil it says so, once a day.
     Called by: _prepare_run() at start and at exit, and MpvSession.refresh().
     """
-    if _PROC.is_dir():
-        candidates = _scan_proc()
-    elif macos.IS_MAC:
-        scanned = _scan_psutil()
-        if scanned is None:
-            _say_once_a_day("psutil", "Warning: lost mpv players cannot be cleaned up on this Mac: "
-                            "the psutil library is missing. Install it in your .venv: "
-                            "pip install psutil  (see requirements.in)")
-            return
-        candidates = scanned
-    else:
-        return
+    candidates = _orphan_scan()
     if not candidates:
         return
-    live_socket = _read_last_socket()
-    live_ok = False
-    if live_socket is not None:
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.3)
-                s.connect(str(live_socket))
-            live_ok = True
-        except OSError:
-            live_ok = False
+    live_socket = _reachable_live_socket()
     for proc in candidates:
-        # Not the kept-alive tag, so it must be "fg-<owner pid>": leave it alone
-        # while that owner is still running.
-        if proc.tag != b"1":
-            owner = proc.tag[len(_MPV_TAG_FG_PREFIX):]
-            if not proc.tag.startswith(_MPV_TAG_FG_PREFIX.encode()) or not owner.isdigit():
-                continue
-            if _pid_alive(int(owner)):
-                continue
-        if proc.pid == os.getpid():
-            continue
-        # The program itself must be mpv: its name exactly, not a name that merely
-        # contains "mpv". The second word covers mpv started through a wrapper script.
-        if not any(os.path.basename(word) == "mpv" for word in proc.command[:2]):
+        if not _may_be_stray_mpv(proc):
             continue
         if proc.start is None or proc.age is None or proc.age < _ORPHAN_MIN_AGE:
             continue
@@ -365,7 +392,7 @@ def _reap_orphan_mpv() -> None:
         if sock_arg is None:
             continue
         sock = Path(sock_arg)
-        if live_ok and live_socket is not None and sock == live_socket:
+        if live_socket is not None and sock == live_socket:
             continue
         if not _socket_folder_is_ours(sock):
             _trace("_reap_orphan_mpv", "a tagged mpv whose folder is not one of ours; left alone")

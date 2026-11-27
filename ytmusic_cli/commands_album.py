@@ -294,6 +294,120 @@ def _prompt_album_fill(report: AlbumResolution,
     return "none" if picked is None else options[picked][0]
 
 
+def _say_album_notes(yt: YouTubeMusic, report: AlbumResolution) -> None:
+    """Tell the user why part of the album could not be read, before any fill.
+
+    Two notes: the album playlist's own note, and (for a signed-out lookup)
+    how many rows YouTube marks unavailable and how a login may help.
+    Called by: _complete_album().
+    """
+    if report.playlist_note:
+        get_ui().say(f"  album playlist: {report.playlist_note}", error=True)
+    if report.unavailable_rows and not getattr(yt, "_authed", False):
+        if _album_login()[2] is None:
+            get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to "
+                         "this signed-out request. Signing in often makes them available: sign "
+                         f"in once with `{PROG} cookies login` (or the window's Logins tab) and "
+                         "save the login, and you are offered a signed-in lookup next time; "
+                         "or pass --auth FILE. Otherwise `--album-fill playlist` is usually "
+                         "the only mode that can fill them.", error=True)
+
+
+def _show_loose_plan(report: AlbumResolution, plan: dict[int, tuple[str, str, str]]) -> None:
+    """Show the playlist rows that would fill the missing tracks, before the menu.
+
+    Called by: _complete_album().
+    """
+    if not plan:
+        return
+    get_ui().say("  Loose matches the playlist offers for the missing rows:", error=True)
+    for i, (_vid, how, pl_title) in sorted(plan.items()):
+        get_ui().say(f"    #{i + 1:<3} {report.slot_titles[i] or '(no title)'}  ->  "
+              f"{pl_title or '(no title)'}   [{how}]", error=True)
+
+
+def _fill_from_playlist(report: AlbumResolution) -> bool:
+    """--album-fill playlist: use the album playlist as the track list.
+
+    Returns False (and says why) when the playlist has no usable tracks.
+    Called by: _complete_album().
+    """
+    if not report.playlist_rows:
+        get_ui().say("  --album-fill playlist: the album playlist has no usable tracks; "
+              "keeping what resolved.", error=True)
+        return False
+    rows = report.playlist_rows
+    report.slot_titles = [_clamp_text(r.get("title") or "") for r in rows]
+    report.slot_numbers = list(range(1, len(rows) + 1))
+    report.slot_artists = [_first_artist_name(r) for r in rows]
+    report.slots = [str(r["videoId"]) for r in rows]
+    return True
+
+
+def _fill_loosely(report: AlbumResolution, plan: dict[int, tuple[str, str, str]]) -> bool:
+    """--album-fill loose: fill the gaps from the playlist rows in `plan`.
+
+    Returns False (and says why) when no playlist row matched a missing track.
+    Called by: _complete_album().
+    """
+    if not plan:
+        get_ui().say("  --album-fill loose: no playlist row could be matched to the "
+              "missing tracks; keeping what resolved.", error=True)
+        return False
+    for i, (vid, _how, _title) in plan.items():
+        report.slots[i] = vid
+    return True
+
+
+def _fill_from_versions(yt: YouTubeMusic, report: AlbumResolution) -> bool:
+    """--album-fill versions: fill the gaps from other releases of the album.
+
+    Returns False (and says why) when YouTube Music lists no other release.
+    Called by: _complete_album().
+    """
+    if not report.other_versions:
+        get_ui().say("  --album-fill versions: YouTube Music lists no other release of this "
+              "album; keeping what resolved.", error=True)
+        return False
+    yt.fill_from_other_versions(report)
+    return True
+
+
+def _fill_by_search(yt: YouTubeMusic, report: AlbumResolution) -> None:
+    """--album-fill search: look for each missing track by name.
+
+    Stops at the first search FAILURE (network, timeout, budget):
+    find_album_track() already retried 3 times, so the next search would very
+    likely fail the same way. "No match" is not a failure; that row is
+    skipped and the loop goes on. When nothing was found but the album's own
+    playlist has rows, it points at --album-fill playlist.
+    Called by: _complete_album().
+    """
+    used = {vid for vid in report.slots if vid is not None}
+    filled_by_search = 0
+    for i in report.missing_slots():
+        title = report.slot_titles[i]
+        found, how = yt.find_album_track(title, report.slot_artists[i] or report.album_artist,
+                                         report.title, used)
+        if found is None:
+            get_ui().say(f"    #{i + 1:<3} {title or '(no title)'}: not found - {how}", error=True)
+            if how.startswith("search failed"):
+                get_ui().say("    (stopping: the search is failing; the rest were "
+                      "not tried)", error=True)
+                break
+            continue
+        report.slots[i] = found.id
+        used.add(found.id)
+        filled_by_search += 1
+        where = f" from '{found.album}'" if found.album else ""
+        get_ui().say(f"    #{i + 1:<3} {title}: {found.id}{where} [{how}]", error=True)
+    if filled_by_search == 0 and report.playlist_rows:
+        get_ui().say(f"    (search filled nothing; `--album-fill playlist` can "
+              f"still fill {len(report.playlist_rows)} from the album's own "
+              f"playlist, which YouTube Music serves even when the "
+              f"individual tracks are missing from search)", error=True)
+
+
 def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Optional[str],
                     *, interactive: bool) -> AlbumResolution:
     """Fill an album's missing tracks in the way the user chose.
@@ -309,16 +423,7 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
     """
     if not report.needs_fill():
         return report
-    if report.playlist_note:
-        get_ui().say(f"  album playlist: {report.playlist_note}", error=True)
-    if report.unavailable_rows and not getattr(yt, "_authed", False):
-        if _album_login()[2] is None:
-            get_ui().say(f"  {report.unavailable_rows} album row(s) are marked unavailable to "
-                         "this signed-out request. Signing in often makes them available: sign "
-                         f"in once with `{PROG} cookies login` (or the window's Logins tab) and "
-                         "save the login, and you are offered a signed-in lookup next time; "
-                         "or pass --auth FILE. Otherwise `--album-fill playlist` is usually "
-                         "the only mode that can fill them.", error=True)
+    _say_album_notes(yt, report)
     mode = _album_fill_mode(requested)
     plan = _album_loose_plan(report) if report.playlist_rows else {}
     if mode == "ask" and not interactive:
@@ -329,68 +434,22 @@ def _complete_album(yt: YouTubeMusic, report: AlbumResolution, requested: Option
         _trace("_complete_album", "no menu possible: the album-fill banner is set for the next command")
         return report
     if mode == "ask":
-        if plan:
-            get_ui().say("  Loose matches the playlist offers for the missing rows:", error=True)
-            for i, (_vid, how, pl_title) in sorted(plan.items()):
-                get_ui().say(f"    #{i + 1:<3} {report.slot_titles[i] or '(no title)'}  ->  "
-                      f"{pl_title or '(no title)'}   [{how}]", error=True)
+        _show_loose_plan(report, plan)
         mode = _prompt_album_fill(report, plan)
     before = len(report.rows)
     _trace("_complete_album", f"fill mode: {mode}")
     if mode == "playlist":
-        if not report.playlist_rows:
-            get_ui().say("  --album-fill playlist: the album playlist has no usable tracks; "
-                  "keeping what resolved.", error=True)
-            return report
-        rows = report.playlist_rows
-        report.slot_titles = [_clamp_text(r.get("title") or "") for r in rows]
-        report.slot_numbers = list(range(1, len(rows) + 1))
-        report.slot_artists = [_first_artist_name(r) for r in rows]
-        report.slots = [str(r["videoId"]) for r in rows]
+        applied = _fill_from_playlist(report)
     elif mode == "loose":
-        if not plan:
-            get_ui().say("  --album-fill loose: no playlist row could be matched to the "
-                  "missing tracks; keeping what resolved.", error=True)
-            return report
-        for i, (vid, _how, _title) in plan.items():
-            report.slots[i] = vid
+        applied = _fill_loosely(report, plan)
     elif mode == "versions":
-        if not report.other_versions:
-            get_ui().say("  --album-fill versions: YouTube Music lists no other release of this "
-                  "album; keeping what resolved.", error=True)
-            return report
-        yt.fill_from_other_versions(report)
+        applied = _fill_from_versions(yt, report)
     elif mode == "search":
-        used = {vid for vid in report.slots if vid is not None}
-        filled_by_search = 0
-        for i in report.missing_slots():
-            title = report.slot_titles[i]
-            found, how = yt.find_album_track(title, report.slot_artists[i] or report.album_artist,
-                                             report.title, used)
-            if found is None:
-                get_ui().say(f"    #{i + 1:<3} {title or '(no title)'}: not found - {how}", error=True)
-                # Stop at the first search FAILURE (network, timeout, budget).
-                # find_album_track() already retried 3 times, so the next
-                # search would very likely fail the same way. "No match" is
-                # not a failure; that row is skipped and the loop goes on.
-                if how.startswith("search failed"):
-                    get_ui().say("    (stopping: the search is failing; the rest were "
-                          "not tried)", error=True)
-                    break
-                continue
-            report.slots[i] = found.id
-            used.add(found.id)
-            filled_by_search += 1
-            where = f" from '{found.album}'" if found.album else ""
-            get_ui().say(f"    #{i + 1:<3} {title}: {found.id}{where} [{how}]", error=True)
-        # Nothing found by searching, but the album's own playlist has rows:
-        # point at --album-fill playlist, which usually works in this case.
-        if filled_by_search == 0 and report.playlist_rows:
-            get_ui().say(f"    (search filled nothing; `--album-fill playlist` can "
-                  f"still fill {len(report.playlist_rows)} from the album's own "
-                  f"playlist, which YouTube Music serves even when the "
-                  f"individual tracks are missing from search)", error=True)
+        _fill_by_search(yt, report)
+        applied = True
     else:
+        return report
+    if not applied:
         return report
     yt._rebuild_album_rows(report)
     total = report.track_count or len(report.slots)
