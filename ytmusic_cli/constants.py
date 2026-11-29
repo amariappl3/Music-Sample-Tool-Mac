@@ -170,7 +170,7 @@ def _aes() -> Any:
         from Cryptodome.Cipher import AES
     except ImportError:
         raise YTMusicWrapperError("Saved cookie profiles need the pycryptodomex library, which is not "
-                                  "installed. Start the tool with ./ytmusic (its launcher installs it), "
+                                  "installed. Install the locked libraries (see QUICK START.md), "
                                   "or run: pip install pycryptodomex") from None
     return AES
 
@@ -294,8 +294,8 @@ def _tracker() -> Any:
 
 __version__ = "14.4.8_Mac"
 
-# PROG is how the help text spells the command for the current launcher.
-# The packaged tool's launcher sets YTMUSIC_PROG=./ytmusic, so hints show the
+# PROG is how the help text spells the command you run.
+# Setting YTMUSIC_PROG=./ytmusic makes hints show the
 # command you actually type there; any other value is ignored, because PROG is
 # printed in hints people copy and run.
 BASE_URL = "https://music.youtube.com"

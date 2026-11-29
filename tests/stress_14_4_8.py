@@ -662,7 +662,7 @@ try:
             runner = checker_command(tool)
             if runner is None:
                 result("SKIP", f"{tool} (code checker) is not installed in the tool's own Python",
-                       f"install it with:  ./ytmusic launcher dev-tools   (or, by hand: {sys.executable} -m pip install {tool})")
+                       f"install it with:  {sys.executable} -m pip install {tool}   (see QUICK START.md)")
                 continue
             start = time.monotonic()
             done = subprocess.run([*runner, *args], cwd=PROJECT, capture_output=True, text=True, timeout=900,
@@ -1354,7 +1354,7 @@ try:
             result("SKIP", audit_label, "--offline was given")
         elif auditor is None:
             result("SKIP", audit_label, "pip-audit is not installed in the tool's own Python; install it with:  "
-                   f"./ytmusic launcher dev-tools   (or, by hand: {sys.executable} -m pip install pip-audit)")
+                   f"{sys.executable} -m pip install pip-audit   (see QUICK START.md)")
         elif not internet_reachable():
             result("SKIP", audit_label, "no internet: pypi.org could not be reached. It runs on its own "
                    "the next time it can.")

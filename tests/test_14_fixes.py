@@ -786,7 +786,7 @@ finally:
     _clear_acoustid_cache()
 check("a library that cannot be loaded: one note with the reason and the fix, check skipped (before: silent)",
       _first is None and _second is None and len(_said) == 1
-      and "could not be loaded" in _said[0] and "launcher repair" in _said[0], _said)
+      and "could not be loaded" in _said[0] and "QUICK START.md" in _said[0], _said)
 
 # ============================================================== 11. broad handlers (broad-handler audit)
 print("11. a crash inside the downloader's bookkeeping or at start-up is reported, never lost")

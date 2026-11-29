@@ -3,9 +3,9 @@
 
 The tool's own libraries are locked in requirements.lock. The developer tools in
 requirements-dev.in are kept out of that lock on purpose, so a normal install carries
-only what the tool needs. This script makes the separate lock the launcher uses for
-`./ytmusic launcher dev-tools`: one file per platform, in the same format as the
-launcher's own lock (launcher/lock/req-<platform>.txt):
+only what the tool needs. This script makes the separate lock the install uses for
+`pip install --require-hashes -r`: one file per platform, in the same format as the
+runtime locks (requirements.lock and requirements-macos.lock):
 
     name==version --hash=sha256:<one per wheel> --hash=sha256:...
 

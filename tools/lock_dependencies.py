@@ -48,7 +48,7 @@ LOCK = PROJECT / ("requirements-macos.lock" if sys.platform == "darwin" else "re
 
 
 def check_target() -> Path:
-    """The file --check compares with: the packaged launcher's record if it names one, else requirements.lock.
+    """The file --check compares with: the file YTMUSIC_LOCK_FILE names if it names a regular file, else requirements.lock.
 
     The packaged tool (ytmusictool_linux / ytmusictool_mac) builds its own
     runtime and keeps yt-dlp up to date. It records exactly what it installed

@@ -69,6 +69,7 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "tests/test_14_4_8.py": "the Mac checks AES-GCM profiles with a Keychain key; Linux checks gpg profiles",
     "tests/test_14_core.py": "Mac stand-ins for the Keychain; .enc profile names instead of .gpg",
     "tests/test_14_fixes.py": "the stray-mpv checks are Linux-only (the Mac checks run in test_14_macos.py)",
+    "QUICK START.md": "each copy has its own setup steps (lock file, system programs, commands)",
     "CHANGELOG.md": "each copy records its own platform changes",
     "VERSIONING.md": "the release history names the Mac lock file on the Mac only",
     "pyproject.toml": "names its own launcher (the type-check file list)",

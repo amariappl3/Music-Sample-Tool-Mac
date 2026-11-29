@@ -5,9 +5,9 @@
 #   mypy       type checker                           (self-check A41)
 #   pip-audit  looks up known holes in your libraries (self-check H12)
 #
-# Install them into the tool's runtime with:   ./ytmusic launcher dev-tools
-# That uses launcher/lock/dev-<platform>.txt (exact versions and file hashes), made from
-# this file by:   python tools/lock_dev_tools.py OUTDIR
+# Install them into your venv with the locks that tools/lock_dev_tools.py writes:
+#   python tools/lock_dev_tools.py OUTDIR      (once, online, from this file)
+#   pip install --require-hashes -r OUTDIR/dev-linux-x86_64.txt   (macOS: dev-macos.txt)
 ruff
 mypy
 pip-audit
