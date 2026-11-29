@@ -1,0 +1,280 @@
+"""tests/test_14_install.py: the install script (install.py) and the launcher (ytmusic). No network.
+
+Each check names what it guards against. The checks use throw-away folders with
+fake programs, so they never install anything and never touch your own .venv.
+Covers:
+  1. the platform choice: Linux gets requirements.lock, macOS gets
+     requirements-macos.lock and the _Mac.py entry file;
+  2. the lock reader: reads name==version lines, skips hash lines and
+     comments, and matches names the way pip does (case and -, _, . alike);
+  3. the lock check: a missing library and a wrong version are both reported;
+  4. the entry-file finder: exactly one matching file, or none;
+  5. root is refused, and so are unknown options (exit 2);
+  6. --check changes nothing: no .venv is created;
+  7. the launcher routes commands to the environment's Python, sets
+     YTMUSIC_PROG=./ytmusic, and runs from any folder;
+  8. the launcher says how to set up when .venv is missing, and refuses a
+     package whose entry file is missing or duplicated;
+  9. `ytmusic selfcheck` runs the offline self-check from the package folder;
+ 10. the launcher and the installer agree on entry-file suffixes;
+ 11. the mpv check refuses an old mpv and a build without yt-dlp support;
+ 12. the minimum mpv version matches the tool's own constant.
+
+SAFE ON YOUR OWN MACHINE: everything runs in temporary folders with fake programs.
+
+Run: python tests/test_14_install.py   (as your normal account; prints PASS/FAIL; exit 1 on a failure)
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import redirect_stderr
+from pathlib import Path
+from types import ModuleType
+from typing import List
+
+PROJECT = Path(__file__).resolve().parent.parent
+FAILURES: List[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    """Print PASS or FAIL for one check and remember failures for the exit code."""
+    if ok:
+        print(f"PASS {name}")
+    else:
+        FAILURES.append(name)
+        print(f"FAIL {name}" + (f"  [{detail}]" if detail else ""))
+
+
+def load_install() -> ModuleType:
+    """Import install.py from the package folder as a module, without running main()."""
+    spec = importlib.util.spec_from_file_location("install_under_test", PROJECT / "install.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load install.py")
+    module = importlib.util.module_from_spec(spec)
+    # Register before running: dataclasses look the module up in sys.modules.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def make_folder(files: dict) -> Path:
+    """Create a throw-away folder holding `files` ({relative path: text}). Return its path."""
+    root = Path(tempfile.mkdtemp(prefix="ytm-install-test-"))
+    for rel, text in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return root
+
+
+def run(command: List[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
+    """Run a command with a timeout and no shell, capturing its output."""
+    merged = dict(os.environ)
+    merged.update(env or {})
+    return subprocess.run(command, cwd=str(cwd), capture_output=True, text=True, timeout=60,
+                          stdin=subprocess.DEVNULL, env=merged)
+
+
+def fake_python(path: Path) -> None:
+    """Write a fake .venv/bin/python: a shell script that prints its arguments and YTMUSIC_PROG."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/sh\necho "PY $*"\necho "PROG=${YTMUSIC_PROG-unset}"\n', encoding="utf-8")
+    path.chmod(0o755)
+
+
+def entry_suffix() -> str:
+    """The entry-file suffix for this system, matching the launcher's own choice."""
+    return "_Mac.py" if sys.platform == "darwin" else "_Linux.py"
+
+
+def main() -> int:
+    """Run every check and return the process exit code (0 when all pass)."""
+    install = load_install()
+    launcher_src = (PROJECT / "ytmusic").read_text(encoding="utf-8")
+
+    # 1. platform choice (patch sys.platform for both systems, then restore it)
+    real_platform = sys.platform
+    try:
+        sys.platform = "darwin"
+        check("1a macOS is recognised", install.current_system() == "macos")
+        check("1b macOS uses requirements-macos.lock and _Mac.py",
+              install.SYSTEMS["macos"]["lock"] == "requirements-macos.lock"
+              and install.SYSTEMS["macos"]["suffix"] == "_Mac.py")
+        sys.platform = "linux"
+        check("1c Linux is recognised", install.current_system() == "linux")
+        check("1d Linux uses requirements.lock and _Linux.py",
+              install.SYSTEMS["linux"]["lock"] == "requirements.lock"
+              and install.SYSTEMS["linux"]["suffix"] == "_Linux.py")
+        sys.platform = "win32"
+        check("1e other systems are refused", install.current_system() is None)
+    finally:
+        sys.platform = real_platform
+
+    # 2. the lock reader
+    lock_text = (
+        "# requirements.lock: made by a tool\n"
+        "PySide6_Essentials==6.12.0 \\\n"
+        "    --hash=sha256:aaaa \\\n"
+        "    --hash=sha256:bbbb\n"
+        "ytmusicapi==1.10.0 \\\n"
+        "    --hash=sha256:cccc\n"
+        "  # via the tool\n"
+    )
+    lock_dir = make_folder({"requirements.lock": lock_text})
+    locked = install.parse_lock(lock_dir / "requirements.lock")
+    check("2a lock reader keeps name and version",
+          locked.get("pyside6-essentials") == "6.12.0" and locked.get("ytmusicapi") == "1.10.0", str(locked))
+    check("2b lock reader skips hash and comment lines", len(locked) == 2, str(locked))
+    check("2c names compare the way pip does (case, - _ .)",
+          install.normalise("PySide6_Essentials") == install.normalise("pyside6-essentials") == "pyside6-essentials")
+
+    # 3. the lock check
+    problems = install.lock_mismatches({"a": "1.0", "b": "2.0", "c": "3.0"}, {"a": "1.0", "b": "2.1"})
+    check("3a a missing library is reported", any("c 3.0 is not installed" in p for p in problems), str(problems))
+    check("3b a wrong version is reported", any("b: locked 2.0, installed 2.1" in p for p in problems), str(problems))
+    check("3c a matching library is not reported", not any(p.startswith("a") for p in problems), str(problems))
+
+    # 4. the entry-file finder
+    one = make_folder({f"14.4.8{entry_suffix()}": "", "README.md": ""})
+    check("4a one entry file is found", install.find_entry(one, entry_suffix()) is not None)
+    two = make_folder({f"14.4.8{entry_suffix()}": "", f"14.4.7{entry_suffix()}": ""})
+    check("4b two entry files are refused (None)", install.find_entry(two, entry_suffix()) is None)
+    none = make_folder({"README.md": ""})
+    check("4c no entry file is refused (None)", install.find_entry(none, entry_suffix()) is None)
+
+    # 5. root and unknown options (in-process, with geteuid patched back afterwards)
+    real_geteuid = getattr(os, "geteuid", None)
+    if real_geteuid is not None:
+        os.geteuid = lambda: 0  # type: ignore[attr-defined]
+        try:
+            check("5a root is refused", install.refuse_root() is True)
+        finally:
+            os.geteuid = real_geteuid  # type: ignore[attr-defined]
+    buf = io.StringIO()
+    with redirect_stderr(buf):
+        check("5b an unknown option is a usage error (2)", install.main(["--bogus"]) == 2)
+
+    # 6. --check changes nothing: a folder with fake entry and lock, and no .venv afterwards
+    folder = make_folder({
+        "install.py": (PROJECT / "install.py").read_text(encoding="utf-8"),
+        f"14.4.8{entry_suffix()}": "print('entry')\n",
+        "requirements.lock": "ytmusicapi==1.0 \\\n    --hash=sha256:aa\n",
+        "requirements-macos.lock": "ytmusicapi==1.0 \\\n    --hash=sha256:aa\n",
+    })
+    done = run([sys.executable, str(folder / "install.py"), "--check"], folder)
+    if real_geteuid is not None and real_geteuid() == 0:
+        # Run as root, the installer must refuse before it touches anything.
+        check("6a as root, --check refuses with a clear message",
+              done.returncode == 1 and "do not run this as root" in done.stderr, done.stderr[-200:])
+        check("6b --check creates no .venv", not (folder / ".venv").exists())
+        check("6c --check exits 0 or 1 (never a crash)", done.returncode in (0, 1), done.stderr[-200:])
+    else:
+        check("6a --check prints the prerequisite table", "Prerequisites:" in done.stdout, done.stdout[-200:])
+        check("6b --check creates no .venv", not (folder / ".venv").exists())
+        check("6c --check exits 0 or 1 (never a crash)", done.returncode in (0, 1), done.stderr[-200:])
+    helped = run([sys.executable, str(folder / "install.py"), "--help"], folder)
+    check("6d --help exits 0 and explains the options", helped.returncode == 0 and "--selfcheck" in helped.stdout)
+
+    # 7. launcher routing
+    entry_name = f"14.4.8{entry_suffix()}"
+    pkg = make_folder({
+        "ytmusic": launcher_src,
+        entry_name: "print('entry')\n",
+        ".venv/bin/python": "",
+        "tests/stress_14_4_8.py": "print('self-check')\n",
+    })
+    (pkg / "ytmusic").chmod(0o755)
+    fake_python(pkg / ".venv" / "bin" / "python")
+    done = run(["sh", str(pkg / "ytmusic"), "search", "daft punk"], pkg)
+    check("7a commands reach the environment's Python with the entry file",
+          f"PY {pkg / entry_name} search daft punk" in done.stdout, done.stdout + done.stderr)
+    check("7b hints show ./ytmusic", "PROG=./ytmusic" in done.stdout, done.stdout)
+    outside = Path(tempfile.mkdtemp(prefix="ytm-elsewhere-"))
+    done = run(["sh", str(pkg / "ytmusic"), "queue", "list"], outside)
+    check("7c the launcher runs from any folder and keeps the caller's folder",
+          done.returncode == 0 and f"PY {pkg / entry_name} queue list" in done.stdout, done.stderr)
+    done = run(["sh", str(pkg / "ytmusic"), "--version"], pkg)
+    check("7d arguments with spaces and dashes pass through unchanged",
+          "PY " in done.stdout and done.stdout.count("--version") == 1, done.stdout)
+
+    # 8. missing setup and bad packages
+    bare = make_folder({"ytmusic": launcher_src, entry_name: "x\n"})
+    done = run(["sh", str(bare / "ytmusic"), "search", "x"], bare)
+    check("8a no .venv: exit 1 and the install command is shown",
+          done.returncode == 1 and "install.py" in done.stderr, done.stderr)
+    dup = make_folder({"ytmusic": launcher_src, f"14.4.8{entry_suffix()}": "", f"14.4.7{entry_suffix()}": "",
+                       ".venv/bin/python": ""})
+    fake_python(dup / ".venv" / "bin" / "python")
+    done = run(["sh", str(dup / "ytmusic"), "search", "x"], dup)
+    check("8b two entry files: exit 1 and a clear message",
+          done.returncode == 1 and "expected exactly one" in done.stderr, done.stderr)
+
+    # 9. ytmusic selfcheck runs the self-check from the package folder
+    done = run(["sh", str(pkg / "ytmusic"), "selfcheck", "--only", "A"], outside)
+    check("9a selfcheck runs tests/stress_14_4_8.py --quick --offline",
+          "PY " in done.stdout and "stress_14_4_8.py --quick --offline --only A" in done.stdout, done.stdout + done.stderr)
+    check("9b selfcheck is not sent to the program as a command", "selfcheck" not in done.stdout)
+    missing_tests = make_folder({"ytmusic": launcher_src, entry_name: "x\n", ".venv/bin/python": ""})
+    fake_python(missing_tests / ".venv" / "bin" / "python")
+    done = run(["sh", str(missing_tests / "ytmusic"), "selfcheck"], missing_tests)
+    check("9c selfcheck without tests/ says the package is incomplete",
+          done.returncode == 1 and "incomplete" in done.stderr, done.stderr)
+
+    # The launcher names the same entry suffixes the installer uses.
+    check("10 the launcher and the installer agree on entry-file suffixes",
+          "_Mac.py" in launcher_src and "_Linux.py" in launcher_src
+          and install.SYSTEMS["macos"]["suffix"] == "_Mac.py" and install.SYSTEMS["linux"]["suffix"] == "_Linux.py")
+
+    # 11. the mpv check: version, then yt-dlp support (fake mpv programs, nothing started)
+    def fake_mpv(version_line: str, options_text: str) -> Path:
+        """A fake mpv: prints version_line for --version and options_text for --list-options."""
+        root = make_folder({})
+        mpv = root / "mpv"
+        mpv.write_text(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            f"  --version) echo '{version_line}' ;;\n"
+            f"  --list-options) printf '%s\\n' '{options_text}' ;;\n"
+            "esac\n", encoding="utf-8")
+        mpv.chmod(0o755)
+        return mpv
+    good = fake_mpv("mpv v0.42.0 Copyright", " --ytdl                 Enable the hook (default: yes)")
+    check("11a a 0.42.0 build with --ytdl is accepted", install.check_mpv(str(good)) == "",
+          install.check_mpv(str(good)))
+    old = fake_mpv("mpv v0.41.2 Copyright", " --ytdl                 Enable the hook")
+    check("11b an older mpv is refused with the version", "older than 0.42.0" in install.check_mpv(str(old)),
+          install.check_mpv(str(old)))
+    nohook = fake_mpv("mpv v0.43.0 Copyright", " --ab-loop-a   Time")
+    check("11c a build without --ytdl is refused", "no yt-dlp support" in install.check_mpv(str(nohook)),
+          install.check_mpv(str(nohook)))
+    unreadable = fake_mpv("something else", "")
+    check("11d an unreadable version is refused", install.check_mpv(str(unreadable)) == "its version could not be read")
+
+    # 12. the minimum mpv version agrees with the tool's own constant
+    constants_text = (PROJECT / "ytmusic_cli" / "constants.py").read_text(encoding="utf-8")
+    found = re.search(r"^_MIN_MPV_VERSION = \((\d+), (\d+), (\d+)\)", constants_text, re.MULTILINE)
+    check("12 install.py and constants.py name the same minimum mpv version",
+          found is not None and tuple(int(x) for x in found.groups()) == install.MIN_MPV,
+          str(found and found.groups()))
+
+    for folder in (pkg, outside, bare, dup, folder, missing_tests, one, two, none, lock_dir):
+        if folder.name.startswith("ytm-") and folder.exists():
+            shutil.rmtree(folder, ignore_errors=True)
+
+    if FAILURES:
+        print(f"\n{len(FAILURES)} check(s) failed: " + ", ".join(FAILURES))
+        return 1
+    print("\nall passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

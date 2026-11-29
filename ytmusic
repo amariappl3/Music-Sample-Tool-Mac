@@ -1,0 +1,69 @@
+#!/bin/sh
+# ytmusic: the launcher for the YouTube Music CLI. Run it from the folder it is in:
+#
+#     ./ytmusic search "daft punk"       any command the tool has (help lists them)
+#     ./ytmusic gui                      the window
+#     ./ytmusic selfcheck                the offline self-check (tests/ must be here)
+#
+# It runs the program with the private environment that install.py built in
+# .venv, so you never need to activate anything. It does not install
+# anything itself: when .venv is missing it tells you how to set it up.
+#
+# Plain POSIX sh, so it runs on Linux and macOS without Python being on the
+# path. Nothing here is writable by other accounts unless you make it so.
+
+set -eu
+
+# The folder this script lives in, with links resolved (pwd -P), so the
+# program is found even when the launcher is started through a link.
+DIR=$(cd "$(dirname "$0")" && pwd -P)
+
+# The entry file is the one whose name ends in _Linux.py or _Mac.py. Looking
+# it up by suffix keeps this script identical in both packages.
+case "$(uname -s)" in
+    Darwin) SUFFIX=_Mac.py ;;
+    Linux) SUFFIX=_Linux.py ;;
+    *)
+        echo "ytmusic: this package supports Linux and macOS only." >&2
+        exit 1
+        ;;
+esac
+
+ENTRY=""
+COUNT=0
+for FILE in "$DIR"/[0-9]*"$SUFFIX"; do
+    # With no match the loop sees the pattern itself, so test that it exists.
+    [ -f "$FILE" ] || continue
+    ENTRY=$FILE
+    COUNT=$((COUNT + 1))
+done
+if [ "$COUNT" -ne 1 ]; then
+    echo "ytmusic: expected exactly one *$SUFFIX entry file here, found $COUNT." >&2
+    echo "         The package may be incomplete; see QUICK START.md." >&2
+    exit 1
+fi
+
+PY="$DIR/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+    echo "ytmusic: the private Python environment is not set up yet." >&2
+    echo "         Run:  python3 install.py     (see QUICK START.md, option 2)" >&2
+    exit 1
+fi
+
+# Hints the program prints show the command as you type it here.
+YTMUSIC_PROG=./ytmusic
+export YTMUSIC_PROG
+
+if [ "${1:-}" = "selfcheck" ]; then
+    shift
+    if [ ! -f "$DIR/tests/stress_14_4_8.py" ]; then
+        echo "ytmusic: tests/stress_14_4_8.py is missing; the package is incomplete." >&2
+        exit 1
+    fi
+    # cd so the self-check finds its own files whatever folder you started from.
+    cd "$DIR"
+    exec "$PY" "$DIR/tests/stress_14_4_8.py" --quick --offline "$@"
+fi
+
+# exec replaces this shell with the program, so its exit code is the result.
+exec "$PY" "$ENTRY" "$@"

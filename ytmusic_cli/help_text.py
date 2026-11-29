@@ -23,22 +23,22 @@ Search YouTube Music, stream or download tracks, and keep a persistent
 play queue that survives restarts. Playback runs in a background mpv
 process that later commands (skip, pause, queue ...) talk to.
 
-FIRST START (from the source folder)
-    Set up once, in the folder that holds 14.4.8_Mac.py, in Terminal:
+FIRST START (a new install)
+    In the folder that holds ytmusic and install.py, run once:
 
-        python3 -m venv .venv
-        . .venv/bin/activate
-        python -m pip install --upgrade pip
-        pip install --require-hashes -r requirements-macos.lock
+        python3 install.py
 
-    Then, with the environment active, run commands from that folder:
+    It checks the programs this tool needs, builds the private environment
+    in .venv, and installs the exact locked libraries. QUICK START.md has the
+    manual steps and the programs to install first. Then run the tool from
+    that folder:
 
         {prog} search "daft punk"
         {prog} gui
 
-    The window needs PySide6, which is in requirements-macos.lock.
-    QUICK START.md has the full setup, updates, and how to move or remove
-    the tool. No administrator password is needed.
+    The launcher, ytmusic, runs the same commands from the package folder
+    and adds `./ytmusic selfcheck` (the offline self-check; tests/ comes with
+    the package). No administrator password is needed to install the tool.
 
 THE WINDOW
     {prog} gui              opens the window (needs PySide6, which is in
@@ -1051,8 +1051,9 @@ WHAT NO TOOL CAN PROTECT
     - Saved cookie files are as sensitive as the auth file: anyone who
       has one can sign in as you. Keep them out of synced folders.
     - The Python packages in the tool's private environment (ytmusicapi,
-      yt-dlp ...) run with your full access. Keep them current with
-      `pip install -U yt-dlp` (QUICK START.md); do not edit their files.
+      yt-dlp ...) run with your full access. Update them through the lock file
+      (`python tools/lock_dependencies.py`, then step 3 of QUICK START.md), not by
+      editing their files.
     - Google sees every request. With --auth or browser cookies the
       activity is tied to your account, and using account cookies in
       an unofficial client can put that account at risk. A second
@@ -1124,7 +1125,7 @@ TROUBLESHOOTING
                                (3 tries) before failing, with a diagnostic
                                block printed to stderr.
 "Budget ... call not made"     see `help tracker`.
-"yt-dlp ... older than"        run `pip install -U yt-dlp` in your venv, then
+"yt-dlp ... older than"        update the locked libraries (QUICK START.md, Updating), then
                                quit the player with `{prog} skip --quit`
                                and try again.
 "retag failed"                 if ffmpeg is missing, install it with
