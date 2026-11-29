@@ -469,6 +469,7 @@ def main(argv: List[str]) -> int:
     say('  ./ytmusic search "daft punk"')
     say("  ./ytmusic gui")
     say("  ./ytmusic selfcheck     (runs the offline self-check)")
+    say("Guide: QUICK START.md (troubleshooting, updates, removal). Overview: README.md")
     if flags["selfcheck"]:
         self_test = HERE / "tests" / "stress_14_4_8.py"
         if not self_test.is_file():

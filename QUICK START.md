@@ -13,6 +13,16 @@ Note: this copy was built and checked on Linux by simulating macOS. Its
 macOS-only parts (Keychain, signatures, the private folder) have not yet been
 run on a real Mac. Run the self-check (step 4) and report any `FAIL` line.
 
+## The short version
+
+If you just want it running (macOS, with Homebrew):
+
+1. Install the programs in step 1: `brew install python@3.14 mpv ffmpeg chromaprint gnupg`
+2. In this folder: `python3 install.py`
+3. Run: `./ytmusic search "daft punk"` or `./ytmusic gui`
+
+The rest of this guide explains each step and what to do when something stops.
+
 The steps are numbered. Steps 1, 2, 4 and 5 are the same for both setup
 options. Step 3 is where the locked libraries are installed, and it has two
 options: a manual self setup (option 1) or the install script (option 2).
