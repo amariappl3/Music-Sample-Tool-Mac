@@ -411,6 +411,38 @@ check("with Replace: no song is lost (every song has a real mp3), no temporary f
 check("... and an original is deleted only when its mp3 exists",
       all(((folder / f"song{i}.wav").exists() or any(m.name.startswith(f"song{i}") for m in mp3s)) for i in range(6)))
 
+print("9. the lock: one run per file")
+import fcntl  # noqa: E402
+
+folder = fresh()
+src = tone(folder / "busy.wav", 1.0)
+holder = os.open(src, os.O_RDONLY)
+fcntl.flock(holder, fcntl.LOCK_EX)
+result = convert.convert_file(src, OPTS)
+check("a file another run holds is skipped with a sentence, nothing made", result.status == "skipped"
+      and "another conversion" in result.message and sorted(os.listdir(folder)) == ["busy.wav"], result.message)
+folder_run = convert.convert_files([src], OPTS)
+check("... also through convert_files (a summary can count it as skipped)", folder_run and folder_run[0].status == "skipped")
+done = cli("convert", str(src), "--format", "mp3", home=home)
+check("... and from another process, through the real command (exit 0, says why)", done.returncode == 0
+      and "another conversion" in done.stdout + done.stderr and sorted(os.listdir(folder)) == ["busy.wav"], done.stdout + done.stderr)
+os.close(holder)
+result = convert.convert_file(src, OPTS)
+check("released: it converts normally", result.status == "converted" and (folder / "busy.mp3").exists(), result.message)
+check("the lock leaves nothing behind (no lock file, no temporary file)", sorted(os.listdir(folder)) == ["busy.mp3", "busy.wav"])
+src2 = tone(folder / "crash.wav", 1.0)
+child = subprocess.Popen([sys.executable, "-c", "import fcntl,os,sys,time\nfd=os.open(sys.argv[1],os.O_RDONLY)\n"
+                          "fcntl.flock(fd,fcntl.LOCK_EX)\nprint('held',flush=True)\ntime.sleep(60)", str(src2)],
+                         stdout=subprocess.PIPE, text=True)
+child.stdout.readline()                                               # type: ignore[union-attr]
+check("a lock held by another process is respected", convert.convert_file(src2, OPTS).status == "skipped")
+child.kill()
+child.wait(10)
+check("a process killed while holding the lock frees it at once (no stale lock to clean)",
+      convert.convert_file(src2, OPTS).status == "converted")
+check("a link is never opened for locking", convert.convert_file(folder / "busy.mp3", OPTS).status in ("skipped", "converted")
+      and (lambda link: (link.symlink_to(src2), convert.convert_file(link, OPTS).status)[1])(folder / "lnk.wav") == "failed")
+
 shutil.rmtree(SCRATCH, ignore_errors=True)
 print("\nall passed" if not FAILURES else f"\n{FAILURES} failed")
 sys.exit(1 if FAILURES else 0)

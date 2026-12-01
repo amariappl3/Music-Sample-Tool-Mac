@@ -32,7 +32,6 @@ from .job_notes import note
 from .ui import get_ui
 from .storage import _normalize_category, _true_category, LibraryIndex
 from .cookie_files import _cookie_copy, _ydl_cookie_opts
-from .answers import ALIASES
 from .tagging import (
     _prompt_conflict_resolution, _prompt_redownload_action, _retag_existing, _sidecar_verify,
     tags_from_sidecar,
@@ -829,13 +828,13 @@ def _settle_existing_track(task: TrackTask, lib: "LibraryIndex", names: _TrackNa
     (re-tag with YouTube's tags), "custom" (typed tags), "acoustid" (AcoustID's tags,
     read from the file) and "replace" (None: the download goes on and replaces the file).
     A parked answer is one of the same words (answers.MENU); "custom" also
-    carries its typed tags in `answer_tags`. Older words ("skip", "retag") still work.
+    carries its typed tags in `answer_tags`.
     Returns the final result, or None for "replace".
     Called by: _download_track().
     """
     tags: Optional[dict[str, Any]] = None
     if answer is not None:
-        action = ALIASES.get(answer, answer)
+        action = answer
         if action not in ("nothing", "youtube", "custom", "replace", "acoustid"):
             raise RuntimeError(f"internal error: no such answer {answer!r}")
         if action == "custom":

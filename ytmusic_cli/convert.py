@@ -9,6 +9,8 @@ queue point at the new file. Every setting comes from the fixed tables the downl
 """
 
 import contextlib
+import errno
+import fcntl
 import json
 import math
 import os
@@ -68,6 +70,7 @@ _SAFE_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "HOME", "TMPDIR")
 _MAX_SCANNED = 200_000                       # the most folder entries looked at in one folder argument
 _TEMP_STALE_SECONDS = 3600                   # a temporary file not written to for this long is a leftover
 _OUTPUT_LENGTH_SLACK = 1.05                  # ffmpeg is told to stop at the file's length plus 5 % and 5 seconds
+_lock_warned = False                         # the "this drive cannot lock" note is given once per run
 _swept_folders: set[str] = set()             # the folders whose leftovers were already looked for in this run
 
 
@@ -319,7 +322,7 @@ def _probe(path: Path) -> _Probe:
 
     ffprobe may open local files only (no network), and the container it names must be one of _CONTAINERS.
     The file needs an audio stream; a picture stream marked as cover art is noted; a real video stream
-    is only noted (the video is left out). Called by: convert_file() (the file, then the new file).
+    is only noted (the video is left out). Called by: _convert_locked() (the file, then the new file).
     """
     ffprobe = _resolve_tool("ffprobe", _TRUSTED_FFPROBE)
     cmd = [ffprobe, "-v", "error", "-protocol_whitelist", "file", "-probesize", "10000000",
@@ -397,7 +400,7 @@ def _run_ffmpeg(source: Path, tmp: Path, options: ConvertOptions, probe: _Probe,
     """Encode `source` into `tmp`; raises YTMusicWrapperError (ffmpeg's message, shortened) or Cancelled.
 
     ffmpeg runs without a shell, from a trusted folder, with a short list of environment variables, may open
-    local files only, and is given at most as long as the file's length asks for. Called by: convert_file().
+    local files only, and is given at most as long as the file's length asks for. Called by: _convert_locked().
     """
     ffmpeg = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-y",
@@ -447,7 +450,7 @@ def _place(tmp: Path, wanted: Path) -> Path:
     """Move `tmp` to `wanted`, or to "name (2)", "name (3)" ... when that name is taken; returns the path used.
 
     A hard link is made first (it fails when the name exists, so a file is never overwritten, even if one
-    appears in the meantime); the temporary name is removed after. Called by: convert_file().
+    appears in the meantime); the temporary name is removed after. Called by: _convert_locked().
     """
     for number in range(1, 100):
         target = wanted if number == 1 else wanted.with_name(f"{wanted.stem} ({number}){wanted.suffix}")
@@ -481,7 +484,7 @@ def _unchanged(path: Path, before: os.stat_result) -> bool:
 def _follow_in_library(old: Path, new: Path, library_root: Optional[Path]) -> None:
     """Point the library index, the queue and the note copy at `new` (the file replacing `old`).
 
-    Called by: convert_file(), before the original is deleted, so a stop in between leaves nothing
+    Called by: _convert_locked(), before the original is deleted, so a stop in between leaves nothing
     pointing at a file that is gone.
     """
     if library_root is not None:
@@ -493,6 +496,47 @@ def _follow_in_library(old: Path, new: Path, library_root: Optional[Path]) -> No
     if old_note.is_file() and not old_note.is_symlink() and not os.path.lexists(new_note):
         with contextlib.suppress(OSError):
             os.rename(old_note, new_note)
+
+
+# ---- one run per file: a lock ------------------------------------------------------------------
+
+class _Busy(Exception):
+    """Another conversion (another command, or the window) is working on this file right now."""
+
+
+@contextlib.contextmanager
+def _locked(source: Path, before: os.stat_result):
+    """Hold an exclusive lock on `source` while it is converted; raises _Busy when someone else holds it.
+
+    The lock is flock() on the file itself, so there is no lock file to leave behind: the system drops it
+    when the process ends, however it ends (Stop, a crash, SIGKILL, power loss). The file is opened
+    without following links, and must still be the same ordinary file `before` described, so this also
+    closes the window in which a link could be swapped in after the first look. A drive that cannot lock
+    (some network shares) is reported once per run with note() and the conversion goes on without the
+    lock; two runs at once are then possible but harmless (a taken name becomes "name (2)").
+    Called by: convert_file().
+    """
+    try:
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError as exc:
+        raise YTMusicWrapperError(f"cannot open the file ({type(exc).__name__}: {exc.strerror})") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or (info.st_ino, info.st_dev) != (before.st_ino, before.st_dev):
+            raise YTMusicWrapperError("the file changed while it was being looked at; nothing was done")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                raise _Busy from None
+            global _lock_warned
+            if not _lock_warned:
+                _lock_warned = True
+                note(f"  [convert] this drive cannot lock files ({exc.strerror}); two runs on the same file "
+                     "would not be noticed")
+        yield
+    finally:
+        os.close(fd)                                   # closing drops the lock
 
 
 # ---- the reaper: leftovers of a run that was cut short ---------------------------------------------
@@ -534,7 +578,7 @@ def sweep_temp_files(folder: Path, *, now: Optional[float] = None, max_age: floa
 def _sweep_once(folder: Path) -> None:
     """Run sweep_temp_files() on `folder` once per run (a folder of 5000 files is not listed 5000 times).
 
-    Called by: convert_file().
+    Called by: _convert_locked().
     """
     key = str(folder)
     if key not in _swept_folders:
@@ -544,29 +588,15 @@ def _sweep_once(folder: Path) -> None:
 
 # ---- converting ----------------------------------------------------------------------------------
 
-def convert_file(source: Path, options: ConvertOptions, library_root: Optional[Path] = None,
-                 cancel: Optional[Callable[[], bool]] = None) -> ConvertResult:
-    """Convert one file; the answer says what happened. Never raises for a problem with the file.
+def _convert_locked(source: Path, options: ConvertOptions, library_root: Optional[Path],
+                    cancel: Optional[Callable[[], bool]], before: os.stat_result, name: str) -> ConvertResult:
+    """The work of convert_file() once the file is locked: look, encode, check, place, and (Replace) delete.
 
-    Steps: refuse links, other kinds of file, big or long files; look at it (_probe); skip it when it is
-    already in this format (Replace re-encodes it in place); check the free space; encode into a private
-    temporary file beside it; look at the result (audio of the right codec, about the same length);
-    put it in place without overwriting anything; in Replace mode, follow it in the library and delete the
-    original, but only if the result was checked, the original did not change meanwhile, and the length
-    could be compared. `cancel()` is asked while ffmpeg runs; True stops it and removes the temporary file.
-    Called by: convert_files(), the window's Convert page (one file per job).
+    May raise YTMusicWrapperError, Cancelled or OSError; convert_file() turns them into a result. The temporary
+    file is always removed here unless it was placed. Called by: convert_file().
     """
-    name = _shown(source.name)
     tmp: Optional[Path] = None
     try:
-        try:
-            before = os.lstat(source)
-        except OSError:
-            return ConvertResult(source, "failed", f"{name}: the file is not there")
-        if not stat.S_ISREG(before.st_mode):
-            return ConvertResult(source, "failed", f"{name}: not used, it is a link or not an ordinary file")
-        if before.st_size > MAX_BYTES:
-            return ConvertResult(source, "failed", f"{name}: bigger than {MAX_BYTES // 1024 ** 3} GiB, not converted")
         probe = _probe(source)
         if probe.duration is not None and probe.duration > MAX_SECONDS:
             return ConvertResult(source, "failed", f"{name}: longer than {MAX_SECONDS // 3600} hours, not converted")
@@ -622,16 +652,44 @@ def convert_file(source: Path, options: ConvertOptions, library_root: Optional[P
                                  f"deleted ({type(exc).__name__}: {exc.strerror})", output=final)
         return ConvertResult(source, "converted", f"{name} -> {_shown(final.name)}{notes}; the original was deleted",
                              output=final, replaced=True)
+    finally:
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+
+
+def convert_file(source: Path, options: ConvertOptions, library_root: Optional[Path] = None,
+                 cancel: Optional[Callable[[], bool]] = None) -> ConvertResult:
+    """Convert one file; the answer says what happened. Never raises for a problem with the file.
+
+    Steps: refuse links, other kinds of file, big or long files; look at it (_probe); skip it when it is
+    already in this format (Replace re-encodes it in place); check the free space; encode into a private
+    temporary file beside it; look at the result (audio of the right codec, about the same length);
+    put it in place without overwriting anything; in Replace mode, follow it in the library and delete the
+    original, but only if the result was checked, the original did not change meanwhile, and the length
+    could be compared. `cancel()` is asked while ffmpeg runs; True stops it and removes the temporary file.
+    Called by: convert_files(), the window's Convert page (one file per job).
+    """
+    name = _shown(source.name)
+    try:
+        try:
+            before = os.lstat(source)
+        except OSError:
+            return ConvertResult(source, "failed", f"{name}: the file is not there")
+        if not stat.S_ISREG(before.st_mode):
+            return ConvertResult(source, "failed", f"{name}: not used, it is a link or not an ordinary file")
+        if before.st_size > MAX_BYTES:
+            return ConvertResult(source, "failed", f"{name}: bigger than {MAX_BYTES // 1024 ** 3} GiB, not converted")
+        with _locked(source, before):
+            return _convert_locked(source, options, library_root, cancel, before, name)
+    except _Busy:
+        return ConvertResult(source, "skipped", f"{name}: another conversion is already working on this file")
     except Cancelled:
         return ConvertResult(source, "failed", f"{name}: stopped")
     except YTMusicWrapperError as exc:
         return ConvertResult(source, "failed", f"{name}: {_clamp_text(str(exc), 300)}")
     except OSError as exc:
         return ConvertResult(source, "failed", f"{name}: {type(exc).__name__}: {_clamp_text(str(exc.strerror or ''), 200)}")
-    finally:
-        if tmp is not None:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
 
 
 def convert_files(files: list[Path], options: ConvertOptions, library_root: Optional[Path] = None,

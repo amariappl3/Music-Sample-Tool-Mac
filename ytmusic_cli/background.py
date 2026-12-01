@@ -32,7 +32,7 @@ from .job_notes import job_scope, prune_old_logs
 from .keyring_logins import _is_unlocked_copy
 from .download import _download_track_safely, Question, TrackTask, sweep_leftovers
 from .tagging import _acoustid_ready, _retag_existing
-from .answers import ALIASES, MENU_KINDS, custom_tags, menu_keys
+from .answers import MENU_KINDS, custom_tags, menu_keys
 from .downloader_client import (
     _desktop_notice, _dl_connect, _dl_read_line, _load_reports, _QUESTION_CHOICES, _save_report,
 )
@@ -65,11 +65,10 @@ def _question_signature(question: "Question") -> Optional[str]:
 _TASK_FIELD_TYPES: dict[str, type] = {
     "video_id": str, "url": str, "title": str, "artist": str, "album": str,
     "number": int, "total": int, "audio_format": str, "keep_video": bool,
-    "library_root": str, "skip_existing": bool, "verify_sidecar": bool,
+    "library_root": str, "skip_existing": bool, "verify_sidecar": bool, "audio_quality": str,
 }
 _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
-    "audio_quality": str,
 }
 
 
@@ -105,11 +104,6 @@ def _task_from_dict(data: Any) -> TrackTask:
         raise YTMusicWrapperError("a track's link does not match its video ID")
     if values["audio_format"] not in AUDIO_FORMATS:
         raise YTMusicWrapperError("a track has an unknown audio format")
-    values["audio_quality"] = values["audio_quality"] or "auto"
-    for legacy in ("sample_rate", "channels"):       # sent by a 14.x client: no longer set while downloading
-        if data.get(legacy) not in (None, "auto"):
-            raise YTMusicWrapperError(f"a track asks for a {legacy.replace('_', ' ')}: downloads no longer set one "
-                                      "(change a finished file with the convert command)")
     problem = quality_problem(values["audio_format"], values["audio_quality"])
     if problem:
         raise YTMusicWrapperError("a track's encoding settings cannot be used: " + _clamp_text(problem, 160))
@@ -632,7 +626,6 @@ class DownloaderSession:
                 return {"ok": False, "error": "a login goes only with the answer 'login'"}
         if type(choice) is not str:
             return {"ok": False, "error": "that is not one of the choices"}
-        choice = ALIASES.get(choice, choice)           # words from older versions
         checked_tags: Optional[dict[str, Any]] = None
         if choice == "custom":
             checked_tags, problem = custom_tags(tags)
@@ -990,12 +983,10 @@ class DownloaderSession:
             if not isinstance(request, dict):
                 raise ValueError("request is not an object")
             op = request.get("op")
-            # "add2", "add3" and "add4": the same as "add"; tracks may carry
-            # audio_quality (add2). Clients send "add2", so a downloader started by
-            # a version older than that answers "unknown request" instead of
-            # quietly ignoring the quality. (add3/add4 came from clients that also sent a
-            # sample rate or channels; _task_from_dict() refuses those settings.)
-            if op in ("add", "add2", "add3", "add4"):
+            # "add2" (not "add"): its tracks carry audio_quality. A downloader still running from before
+            # an update only knows "add", so it answers "unknown request" instead of quietly ignoring the
+            # quality (see commands_download._send_download()).
+            if op == "add2":
                 reply = self.add_job(request)
             elif op == "status":
                 reply = self.status()

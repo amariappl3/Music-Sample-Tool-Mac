@@ -868,7 +868,7 @@ check("saving a format's built-in default removes its entry",
       cookie_files._load_cookie_config().get("download_quality") == {"mp3": "320k"})
 cfg = cookie_files._load_cookie_config()
 cfg["download_quality"] = {"mp3": "16bit", "wav": ["x"], "evil": "320k"}
-cfg["download_sample_rate"] = {"opus": "44.1k"}          # left by a 14.x version: ignored
+cfg["download_sample_rate"] = {"opus": "44.1k"}          # a setting no version reads any more: ignored
 cookie_files._save_cookie_config(cfg)
 recorder = Recorder()
 set_ui(recorder)
@@ -903,27 +903,20 @@ task = download.TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com
                           title="t", audio_format="flac", audio_quality="24bit")
 got = background._task_from_dict(asdict(task))
 check("the background downloader takes a quality that fits the format", got.audio_quality == "24bit")
-old = asdict(task)
-old.pop("audio_quality")
-got = background._task_from_dict(old)
-check("... a track sent without it (an older client) gets 'auto'", got.audio_quality == "auto")
-check("... a quality sent as null counts as 'auto' (an optional field left out)",
-      background._task_from_dict(dict(asdict(task), audio_quality=None)).audio_quality == "auto")
 for field, bad in (("audio_quality", "320k"), ("audio_quality", 24), ("audio_quality", ["24bit"]),
-                   ("audio_quality", "x" * 500)):
+                   ("audio_quality", "x" * 500), ("audio_quality", None)):
     try:
         background._task_from_dict(dict(asdict(task), **{field: bad}))
         check(f"... refused: {field}={str(bad)[:12]!r}", False)
     except services.YTMusicWrapperError:
         check(f"... refused: {field}={str(bad)[:12]!r}", True)
-for legacy in ("sample_rate", "channels"):          # a 14.x client's track: never quietly ignored
-    try:
-        background._task_from_dict(dict(asdict(task), **{legacy: "mono" if legacy == "channels" else "44.1k"}))
-        check(f"a track asking for {legacy} is refused with a pointer to convert", False)
-    except services.YTMusicWrapperError as exc:
-        check(f"a track asking for {legacy} is refused with a pointer to convert", "convert" in str(exc), str(exc))
-    check(f"... but {legacy}='auto' is accepted",
-          background._task_from_dict(dict(asdict(task), **{legacy: "auto"})).audio_quality == "24bit")
+missing = asdict(task)
+missing.pop("audio_quality")
+try:
+    background._task_from_dict(missing)
+    check("a track without a quality is refused (the field is required)", False)
+except services.YTMusicWrapperError:
+    check("a track without a quality is refused (the field is required)", True)
 parsed = parser.parse_args(["download", "x", "--format", "mp3", "--quality", "64k"])
 check("`download --quality 64k` is parsed (one download only)",
       parsed.quality == "64k" and parsed.default_quality is None)

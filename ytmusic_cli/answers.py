@@ -30,9 +30,6 @@ MENU: tuple[tuple[str, str, bool], ...] = (
 # Question kinds that use the numbered menu above.
 MENU_KINDS = ("exists", "tags")
 
-# Words that older versions sent. They still mean the same answer.
-ALIASES: dict[str, str] = {"skip": "nothing", "retag": "youtube", "keep": "nothing"}
-
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _TAG_FIELDS = ("artist", "album", "title")
 

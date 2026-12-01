@@ -930,7 +930,7 @@ url, ok, msg, question = download._download_track_safely(task, lib, staging, mod
 check("... answered 'replace': the new file is in place, and no backup is left behind",
       ok and Path(msg).is_file() and not list(moved.parent.glob(".*.old")), msg)
 if FFMPEG:
-    url, ok, msg, question = download._download_track_safely(task, lib, staging, mode="park", answer="retag")
+    url, ok, msg, question = download._download_track_safely(task, lib, staging, mode="park", answer="youtube")
     check("... answered 're-tag': re-tagged in place", ok and msg.startswith("retagged"), msg)
 SCENARIO.update(mode="signin")
 signin_task = download.TrackTask(video_id="AAAAAAAAAAE", url="https://music.youtube.com/watch?v=AAAAAAAAAAE",

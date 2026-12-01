@@ -78,14 +78,20 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 - CHG  Downloads: format and quality are described as preferences, not guarantees (YouTube decides what it
       offers). `download` no longer takes --sample-rate, --channels, --default-sample-rate or --default-channels,
       and the Downloads page has one quality box (not three): they live on Convert, which changes a file you
-      already have. The old options still parse and are refused with a sentence that names `convert`; a queued
-      track from an older client that asks for one is refused, never quietly downloaded without it. Saved 14.x
+      already have. The old options still parse and are refused with a sentence that names `convert`. Saved 14.x
       sample-rate/channel settings are ignored. `download --default-quality` and Make default are unchanged.
 - SEC  Convert hardening: ffmpeg is capped on output length (-t) and size (-fs), so a file that lies about its
       length cannot fill the disk; a source that changes while it is looked at is not converted; links to folders
       are reported; one folder argument stops after 200,000 entries. A reaper deletes unfinished `.<hex>.converting.<fmt>`
       files (exact name, ordinary file, yours, not written to for an hour) before converting in that folder, and the
       library cleanup does the same after 6 hours; every deletion is reported.
+- SEC  Convert takes a lock on the file it works on (flock on the file itself, so there is no lock file to
+      go stale): a second `convert`, or the window, meeting the same file skips it with a sentence instead of
+      racing it. The system drops the lock when a process ends, even if it is killed. A drive that cannot lock
+      is reported once and the conversion goes on.
+- CHG  Cleanup of older-version compatibility: the downloader takes one request, `add2`, and a track must carry
+      `audio_quality`; the old answer words "skip", "retag" and "keep" are gone (use "nothing" and "youtube").
+      A downloader still running from before the update says so and asks for `download --stop`.
 - FIX  A mistyped `~name` (a user that does not exist) in --outdir, a cookie folder, an auth/key file or a file
       given to `convert` crashed with a traceback (RuntimeError from Path.expanduser); it is now a sentence
       (hardening._expand_user). A file name ending in a newline could match the temporary-name pattern (`$`); it now
