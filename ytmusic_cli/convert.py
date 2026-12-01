@@ -5,7 +5,8 @@ Overview: Beginner Guide, chapter "ytmusic_cli/convert.py".
 One file at a time: look at it with ffprobe (is it audio, how long), encode it with ffmpeg into a
 temporary file beside it, check the result, then put it in place. The original is deleted only in
 Replace mode, only after the new file passed the checks, and only after the library index and the
-queue point at the new file. Every setting comes from the fixed tables the downloads use.
+queue point at the new file. A file is locked (flock on the file itself) while it is worked on, so
+two runs never convert the same file at once. Every setting comes from the fixed tables the downloads use.
 """
 
 import contextlib

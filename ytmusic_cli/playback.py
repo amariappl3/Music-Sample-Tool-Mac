@@ -553,7 +553,7 @@ class MpvSession:
     def playlist_entry_url(self, index: int) -> Optional[str]:
         """The link or file of playlist entry `index`, or None.
 
-        Called by: MpvSession._entry_index(), _prefetch_loop().
+        Called by: MpvSession._entry_index(), MpvSession.append_and_verify(), _prefetch_loop().
         """
         try:
             value = self._get(f"playlist/{index}/filename")
@@ -611,7 +611,7 @@ class MpvSession:
         """Move playlist entry `index_from` so it takes the place of entry `index_to` (0-based).
 
         mpv's playlist-move: the track playing keeps playing wherever it goes.
-        Called by: _reorder_mpv().
+        Called by: _reorder_mpv(), MpvSession._move_after().
         """
         self._send(["playlist-move", index_from, index_to])
 

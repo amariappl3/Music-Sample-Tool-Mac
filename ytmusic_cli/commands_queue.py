@@ -56,7 +56,7 @@ from .ui import get_ui
 def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]:
     """Which queue entry (0-based) is mpv playing now? None if unknown.
 
-    Called by: queue_state(), _render_queue().
+    Called by: queue_state(), _render_queue(), queue_insert_point().
     """
     session = MpvSession.reconnect()
     if session is None:

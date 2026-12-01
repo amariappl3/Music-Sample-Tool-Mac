@@ -211,7 +211,7 @@ def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False,
     line (play_target): none for a local file or a running player; your
     saved login only after a sign-in error, if you say yes in a dialog
     (with no saved login: "sign in now?" there instead).
-    Called by: the window's Play button.
+    Called by: the window's Play button and double-click (search_panel.play_result()).
     """
     target, local = playable_target(yt, result, f"'{result.title}'")
     chosen = _checked_login(login)

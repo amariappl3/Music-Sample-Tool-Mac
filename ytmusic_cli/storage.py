@@ -952,7 +952,7 @@ class PersistentQueue:
         Called by: queue_state(), queue_start(), _queue_cmd_play(), commands_queue._playing_queue_index(),
         commands_queue._refused_tracks(), commands_queue._print_queue_list(),
         commands_queue._render_queue(), commands_queue._resolve_queue_target(),
-        commands_queue._refresh_targets().
+        commands_queue._refresh_targets(), commands_queue.queue_insert_point().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
