@@ -91,6 +91,7 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       A repeat is added again. The track is added only once mpv accepted it; a queue that cannot be saved is
       reported (the track still plays). `play --no-queue` keeps the old play-only behavior; `--json` gains
       outcome, queued_at, queue_size, queue_problem (printed after the track started).
+      The window has the same choice under Play in "More options" (only play, do not add it to the queue).
       tests/test_14_play_queue.py (real mpv) covers it.
 - SEC  Convert takes a lock on the file it works on (flock on the file itself, so there is no lock file to
       go stale): a second `convert`, or the window, meeting the same file skips it with a sentence instead of

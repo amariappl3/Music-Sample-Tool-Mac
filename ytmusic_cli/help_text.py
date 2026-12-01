@@ -364,7 +364,18 @@ CONVERT (files you already have, any audio file; download first, then change the
         speech; music loses its highs. A bitrate the encoder cannot give at that
         rate (mp3 below 32k: up to 160k; m4a: 6 x the rate per channel) is refused,
         not quietly lowered.
-    The window has the same under Convert.
+        Limits: a file over 4 GiB or longer than 12 hours is refused, one command
+        takes at most 5000 files, and a folder is searched for at most 200,000
+        entries. A link, a folder or any file that is not an ordinary file is
+        never opened. Every file is locked while it is converted: a second
+        `convert` (or the window) that meets it says "another conversion is
+        already working on this file" and goes on with the next one. A stopped
+        or killed run can leave a hidden file named .<12 hex>.converting.<format>
+        beside the original; the next convert in that folder (or the library
+        cleanup) removes it once it is an hour old and says so. Exit code 0 when
+        every file was converted or skipped, 1 when any failed or was refused.
+    The window has the same under Convert (Stop ends the running file at once
+    and leaves no half-made file).
 
 NOTES (your own notes on songs, albums, playlists and artists)
     {prog} note TARGET                show the note on a link or ID
@@ -727,8 +738,8 @@ ALREADY DOWNLOADED
     with --wait it is asked right away. --yes never asks: existing
     tracks are skipped and AcoustID mismatches leave each file as downloaded.
     --no-skip-existing re-downloads without asking and replaces the old
-    file once the new one arrives. Piped (non-interactive) input answers
-    "skip" with --wait. Five invalid answers in a row cancel a prompt
+    file once the new one arrives. Piped (non-interactive) input with --wait
+    answers "Do nothing" (the file is kept as it is). Five invalid answers in a row cancel a prompt
     with a one-line note.
 
 SIDECAR
@@ -783,6 +794,10 @@ queue - persistent editable queue backed by mpv's playlist
                                     (tracks added since stay at the end)
     {prog} queue play [--start N]   refreshes the mpv session; syncs playlist
     {prog} queue sync               alias for queue play (same options)
+
+    `play` (and double-click or Play in the window) also puts the track into
+    this queue, right after the one playing now (first when none is); see
+    `help playback`. `play --no-queue` does not.
 
     Queue state lives in <library>/.yt-queue.json (default
     ~/Music/YTMusic). It persists across invocations and survives mpv
@@ -1086,6 +1101,22 @@ WHAT THE TOOL DOES TO PROTECT THEM
     - yt_tracker.py and the AcoustID key file are refused when another
       account owns them or could change them.
 
+WHAT CONVERT DOES (so a stranger's file or a mistake cannot hurt you)
+    - ffmpeg and ffprobe are started without a shell, from trusted folders,
+      with a cleaned environment; the file is given as a plain local path
+      (no network, no playlists, no other protocols), and every setting
+      comes from a fixed table, never from the file's name or tags.
+    - Hidden unfinished files are private (0600) and never placed over an
+      existing file; a name that is taken becomes "name (2)".
+    - The result must be the right kind of audio and about the same length
+      before anything is replaced; Replace deletes the original last, never
+      when the original changed meanwhile, and needs --yes in a script.
+    - Links, folders and other special files are never opened; one file is
+      worked on by one run at a time (a lock the system drops by itself, so
+      a crash cannot leave a stale lock); size, length, file count and the
+      output's size and length are capped, so a file that lies about its
+      length cannot fill the disk.
+
 WHAT NO TOOL CAN PROTECT
     - A program already running as you can read the auth file and can
       change this tool. Keep the auth file out of synced folders,
@@ -1184,7 +1215,32 @@ An old track plays first       plain `queue clear` keeps the playing track
 "invalid choice: 'skip'"       skip/pause are not queue commands: run
                                `{prog} skip` or `{prog} pause`.
 Queue and player disagree      `{prog} queue play` copies the stored queue
-                               into mpv again.
+                               into mpv again. After `play` on an idle player
+                               the saved queue holds more than mpv's one
+                               track, until `queue play`.
+"could not be added to the saved queue"
+                               the track is playing, but the queue file could
+                               not be written (the reason is in the message:
+                               disk full, permissions). Fix that, then
+                               `{prog} queue add` it.
+"another conversion is already working on this file"
+                               a second convert (or the window) met a file
+                               that is being converted. Wait for the other
+                               one, or run it again afterwards.
+"bigger than 4 GiB" / "longer than 12 hours" / "not used, it is a link or not an ordinary file"
+                               convert refuses these on purpose (see
+                               `help commands`, CONVERT).
+"the file changed while it was being looked at"
+                               something else wrote to the file during the
+                               convert; nothing was changed. Run it again
+                               when the file is finished.
+"this drive cannot lock files" the drive (some network shares) cannot lock; the
+                               convert goes on, and two runs on one file would
+                               not be noticed (a taken name becomes "name (2)").
+.<hex>.converting.<format>     a hidden unfinished file from a stopped or
+                               killed convert; removed by the next convert in
+                               that folder once an hour old (the library
+                               cleanup after six).
 --skip-current did nothing     nothing was playing when the command started.
                                Start playback, then run `play --skip-current`
                                again.

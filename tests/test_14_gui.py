@@ -325,8 +325,8 @@ play_gives(services.PlayOutcome(outcome="queued", session_state="reused", queued
 shown = double_click_song()
 check("double-click while another track plays: it plays next, with its number in the queue",
       "plays next" in shown and "number 3 in the queue" in shown, shown)
-check("... the Queue page is told to refresh, and the plain default (add to the queue) was used",
-      bool(QUEUE_EMITTED) and "add_to_queue" not in OPTS["play"], str(OPTS.get("play")))
+check("... the Queue page is told to refresh, and the song was asked to go into the queue",
+      bool(QUEUE_EMITTED) and OPTS["play"].get("add_to_queue") is True, str(OPTS.get("play")))
 QUEUE_EMITTED.clear()
 play_gives(services.PlayOutcome(outcome="playing", session_state="started", queued_at=1, queue_size=1))
 shown = double_click_song()
@@ -338,6 +338,14 @@ play_gives(services.PlayOutcome(outcome="playing", session_state="started",
 shown = double_click_song()
 check("a queue that could not be saved is said out loud, not hidden behind 'Playing'",
       "playing, but it could not be added to the saved queue" in shown and not QUEUE_EMITTED, shown)
+check("the Play options in 'More options' include 'only play' (--no-queue)", win.search.no_queue.isEnabled()
+      and not win.search.no_queue.isChecked())
+win.search.no_queue.setChecked(True)
+play_gives(services.PlayOutcome(outcome="playing", session_state="started"))
+shown = double_click_song()
+check("with it ticked, the play is asked not to add the song to the queue",
+      OPTS["play"].get("add_to_queue") is False and "in the queue" not in shown, f"{OPTS.get('play')} {shown}")
+win.search.no_queue.setChecked(False)
 services.play_result = REAL_PLAY
 print("")
 
@@ -610,9 +618,10 @@ win.search.pause_at_start.setChecked(True)
 win.sidebar.login.setCurrentIndex(win.sidebar.login.findData("keyring:yt"))
 win.search.results.setCurrentRow(0)
 win.search.play_button.click()
-check("play: --video, --skip-current, --pause-at-start and --cookies are passed",
+check("play: --video, --skip-current, --pause-at-start and --cookies are passed (and the queue is on)",
       wait_until(lambda: OPTS.get("play") == {"video": True, "skip_current": True,
-                                              "pause_at_start": True, "login": "keyring:yt"}),
+                                              "pause_at_start": True, "login": "keyring:yt",
+                                              "add_to_queue": True}),
       str(OPTS.get("play")))
 win.search.album_fill.setCurrentIndex(win.search.album_fill.findData("search"))
 win.search.playlist_limit.setValue(50)

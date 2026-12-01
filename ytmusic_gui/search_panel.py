@@ -66,12 +66,13 @@ class SearchPanel(QWidget):
         self.video = QCheckBox("Show video (--video)")
         self.skip_current = QCheckBox("Skip the track playing now (--skip-current)")
         self.pause_at_start = QCheckBox("Start paused (--pause-at-start)")
+        self.no_queue = QCheckBox("Only play it, do not add it to the queue (--no-queue)")
         self.album_fill = QComboBox()
         for mode in _ALBUM_FILL_MODES:
             self.album_fill.addItem("Ask (a menu)" if mode == "ask" else mode, mode)
         self.playlist_limit = number_box(1, _MAX_LIMIT, 100)
         for label, widget in (("Play:", self.video), ("", self.skip_current), ("", self.pause_at_start),
-                              ("Album gaps (--album-fill):", self.album_fill),
+                              ("", self.no_queue), ("Album gaps (--album-fill):", self.album_fill),
                               ("Playlist tracks to add (--limit):", self.playlist_limit)):
             self.options.add_row(label, widget)
 
@@ -253,8 +254,8 @@ class SearchPanel(QWidget):
             if outcome.queue_problem:
                 self._report(f"{chosen.title!r} is playing, but {outcome.queue_problem}.", True)
 
-        video, skip, paused = (self.video.isChecked(), self.skip_current.isChecked(),
-                               self.pause_at_start.isChecked())
+        video, skip, paused, queue = (self.video.isChecked(), self.skip_current.isChecked(),
+                                      self.pause_at_start.isChecked(), not self.no_queue.isChecked())
         login = self._login()
 
         def done_with_notes(outcome: services.PlayOutcome) -> None:
@@ -266,7 +267,8 @@ class SearchPanel(QWidget):
 
         self._report(f"Starting {chosen.title!r} ...", False)
         self._work.submit(lambda: services.play_result(client, chosen, video=video, skip_current=skip,
-                                                       pause_at_start=paused, login=login),
+                                                       pause_at_start=paused, login=login,
+                                                       add_to_queue=queue),
                           done_with_notes, lambda message, bug: self._report(message, True), "Play")
 
     def add_selected(self) -> None:
