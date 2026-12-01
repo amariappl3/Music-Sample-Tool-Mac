@@ -1,7 +1,7 @@
 # YTMusic Tool
 
 A command-line and window tool for searching, playing, queuing and downloading
-from YouTube Music. Version 14.4.9. Runs on Linux and macOS.
+from YouTube Music. Version 15.0.0. Runs on Linux and macOS.
 
 ## Quick install
 

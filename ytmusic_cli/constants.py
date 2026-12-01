@@ -196,7 +196,7 @@ def _acoustid() -> Any:
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _HERE = _PACKAGE_DIR.parent
-_ENTRY_NAME = "14.4.9_Mac.py"
+_ENTRY_NAME = "15.0.0_Mac.py"
 
 
 def _entry_script() -> Path:
@@ -292,7 +292,7 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "14.4.9_Mac"
+__version__ = "15.0.0_Mac"
 
 # PROG is how the help text spells the command you run.
 # Setting YTMUSIC_PROG=./ytmusic makes hints show the

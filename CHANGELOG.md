@@ -57,6 +57,13 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 15.0.0 (over 14.4.9) — right-click Copy ID / Copy link, the version helper
+
+- NEW  tools/bump_version.py NEW_VERSION changes the version name wherever it is the current version (the
+      launcher and test file names, the code, the README and docstrings), adds an empty CHANGELOG section, and leaves
+      history alone. --dry-run shows the plan first; if its own checks fail it puts everything back.
+      tests/test_14_bump.py checks it on throwaway git copies.
+
 ## CHANGES IN 14.4.9 (over 14.4.8) — first-time install and updates from git, the window quick start, drift checks
 
 - NEW  install.py sets up the private .venv (Linux and macOS): checks the system programs,
@@ -83,10 +90,6 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       shared theme-change handler for the sidebar and player bar (ThemedWidget in ytmusic_gui/common.py).
 - CHG  Internal, no change in behaviour: the window's icons are drawn from one table of names and
       drawing functions (ytmusic_gui/icons.py). Every icon was checked pixel for pixel against the old drawing.
-- NEW  tools/bump_version.py NEW_VERSION changes the version name wherever it is the current version (the
-      launcher and test file names, the code, the README and docstrings), adds an empty CHANGELOG section, and leaves
-      history alone. --dry-run shows the plan first; if its own checks fail it puts everything back.
-      tests/test_14_bump.py checks it on throwaway git copies.
 
 ## CHANGES IN 14.4.8 (over 14.4.7) — a refused stream link is explained for the track it hit; "Called by" lines checked; help shows the real version
 
