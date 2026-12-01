@@ -839,11 +839,25 @@ class MpvSession:
         state = self._entry_state(index)
         return "failed" if state == "waiting" else state
 
-    def append_and_verify(self, target: str, *,
+    def _move_after(self, index: int, playing: int) -> int:
+        """Move the entry at `index` to just after entry `playing`; returns where it is now.
+
+        Nothing moves when `playing` is -1 (nothing is playing) or the entry is already there.
+        Called by: MpvSession.append_and_verify().
+        """
+        if playing < 0 or index <= playing + 1:
+            return index
+        self.move(index, playing + 1)
+        return playing + 1
+
+    def append_and_verify(self, target: str, *, insert_next: bool = False,
                           attempt_timeout: float = _PLAYBACK_VERIFY_SECONDS,
                           delay: float = _PLAYBACK_RETRY_DELAY,
                           max_tries: int = _PLAYBACK_RETRY_MAX) -> str:
         """Append `target` and report what happened to THAT entry.
+
+        With `insert_next` the new entry is moved to just after the track playing now (so it plays
+        next, ahead of the rest of the playlist); with nothing playing it is simply added and started.
 
         Returns "playing" (the new entry is playing), "queued" (another
         track is playing and the new entry waits behind it) or "failed".
@@ -853,10 +867,12 @@ class MpvSession:
         Called by: play_kept_alive().
         """
         safe = _mpv_safe_url(target)
+        playing = self.current_position() if insert_next else -1
         self.append(target)
         index = self._entry_index(safe)
         if index is None:
             return "failed"
+        index = self._move_after(index, playing)
         if self.current_position() < 0:
             self._set("playlist-pos", index)
         tries = 1
@@ -871,10 +887,13 @@ class MpvSession:
                   f"playing; retrying in {delay:.0f} s...", error=True)
             time.sleep(delay)
             try:
-                found = self._entry_index(safe)
+                found = index if self.playlist_entry_url(index) == safe else self._entry_index(safe)
                 if found is None:
+                    playing = self.current_position() if insert_next else -1
                     self.append(target)
                     found = self._entry_index(safe)
+                    if found is not None:
+                        found = self._move_after(found, playing)
                 if found is None:
                     continue
                 index = found

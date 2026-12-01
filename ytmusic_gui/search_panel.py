@@ -242,10 +242,16 @@ class SearchPanel(QWidget):
                 self._report(f"mpv could not play {chosen.title!r}. "
                              + services.playback_reason(outcome.stderr_tail, outcome.probe_msg), True)
             elif outcome.outcome == "queued":
-                self._report(f"Another track is playing, so {chosen.title!r} is queued "
-                             "after it. Press Next to jump ahead.", False)
+                place = f" (number {outcome.queued_at} in the queue)" if outcome.queued_at else ""
+                self._report(f"Another track is playing, so {chosen.title!r} plays next{place}. "
+                             "Press Next to jump ahead.", False)
             else:
-                self._report(f"Playing {chosen.title!r}.", False)
+                place = f" (number {outcome.queued_at} in the queue)" if outcome.queued_at else ""
+                self._report(f"Playing {chosen.title!r}{place}.", False)
+            if outcome.queued_at:
+                self.queue_changed.emit()
+            if outcome.queue_problem:
+                self._report(f"{chosen.title!r} is playing, but {outcome.queue_problem}.", True)
 
         video, skip, paused = (self.video.isChecked(), self.skip_current.isChecked(),
                                self.pause_at_start.isChecked())

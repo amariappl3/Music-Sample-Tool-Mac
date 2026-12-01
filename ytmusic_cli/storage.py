@@ -978,6 +978,19 @@ class PersistentQueue:
             self._save_locked()
             return len(self._entries)
 
+    def insert(self, position: int, new_entries: list[QueueEntry]) -> tuple[int, int]:
+        """Put entries at `position` (0-based; past the end means the end) and save.
+
+        Returns (the 1-based place of the first new entry, the new queue length).
+        Called by: commands_player._record_in_queue() (a played track goes in right after the one playing).
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            at = max(0, min(position, len(self._entries)))
+            self._entries[at:at] = new_entries
+            self._save_locked()
+            return at + 1, len(self._entries)
+
     def remove(self, index_1based: int) -> QueueEntry:
         """Remove entry N (1-based) and return it. Raises if N is out of range.
 

@@ -17,8 +17,8 @@ from typing import Any, Iterator, Optional
 
 from .constants import _JSON_UNSAFE_RE, PROG, YTMusicWrapperError
 from .hardening import _clamp_text, _is_valid_id, _trace, song_url
-from .models import SearchResult
-from .storage import _clear_last_socket
+from .models import QueueEntry, SearchResult
+from .storage import PersistentQueue, _clear_last_socket
 from .mpv_cleanup import _remove_socket_dir
 from .ytmusic_api import YouTubeMusic
 from .ui import get_ui
@@ -201,6 +201,10 @@ class PlayOutcome:
         stderr_tail, mpv_state, probe_msg   why it failed (outcome "failed" only)
         login_retry    True when the player was restarted with your saved
                        login after a sign-in error (play_target)
+        queued_at      the 1-based place of the track in the saved queue (it goes in right
+                       after the one playing, or first when none is); None = not added
+        queue_size     how many tracks the saved queue holds after that
+        queue_problem  why it was NOT added to the saved queue, when it should have been ("" = fine)
     """
     outcome: str
     session_state: str
@@ -210,6 +214,9 @@ class PlayOutcome:
     mpv_state: str = ""
     probe_msg: str = ""
     login_retry: bool = False
+    queued_at: Optional[int] = None
+    queue_size: int = 0
+    queue_problem: str = ""
 
     @property
     def playing(self) -> bool:
@@ -383,9 +390,55 @@ def _login_after_sign_in_error(probe: str, stderr_tail: str, *, explicit: Option
     return text
 
 
+def queue_entry_for(chosen: SearchResult, target: str, local: Optional[Path]) -> Optional[QueueEntry]:
+    """The saved-queue entry for a played result (what `queue add` would have made), or None.
+
+    None when the result has no usable video ID: the queue file would refuse such an entry.
+    Called by: cli._cmd_play(), services.play_result().
+    """
+    if not _is_valid_id(chosen.id):
+        return None
+    return QueueEntry(video_id=chosen.id, title=_clamp_text(chosen.title or "") or chosen.id,
+                      artist=_clamp_text(", ".join(a for a in chosen.artists if a)),
+                      album=_clamp_text(chosen.album or ""), target=target,
+                      source="remote" if local is None else "local")
+
+
+def _queue_place(root: Path) -> tuple[Optional[int], str]:
+    """(where in the saved queue the played track goes, "") or (None, why that cannot be known).
+
+    Called by: play_target().
+    """
+    from .commands_queue import queue_insert_point
+    try:
+        return queue_insert_point(root), ""
+    except (YTMusicWrapperError, OSError) as exc:
+        return None, f"the saved queue could not be read ({_clamp_text(str(exc), 200)})"
+
+
+def _record_in_queue(outcome: PlayOutcome, root: Path, entry: Optional[QueueEntry],
+                     at: Optional[int], problem: str) -> None:
+    """Put the track that is playing into the saved queue at `at`; any failure goes in outcome.queue_problem.
+
+    Called by: play_target().
+    """
+    if entry is None:
+        outcome.queue_problem = "this result has no usable video ID, so it is not in the saved queue"
+        return
+    if at is None:
+        outcome.queue_problem = problem
+        return
+    try:
+        outcome.queued_at, outcome.queue_size = PersistentQueue(root).insert(at, [entry])
+    except (YTMusicWrapperError, OSError) as exc:
+        outcome.queue_problem = f"it could not be added to the saved queue ({_clamp_text(str(exc), 200)})"
+
+
 def play_target(target: str, *, video: bool = False, skip_current: bool = False,
                 pause_at_start: bool = False, explicit: Optional[str] = None,
-                may_offer: bool = False, cookies_given: bool = False) -> PlayOutcome:
+                may_offer: bool = False, cookies_given: bool = False,
+                queue_root: Optional[Path] = None,
+                queue_entry: Optional[QueueEntry] = None) -> PlayOutcome:
     """Play `target` in the kept-alive mpv with the right login: anonymous first.
 
         explicit       --cookies, or MPV_YTDL_COOKIES you set yourself
@@ -393,6 +446,10 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
                        sign-in error
         cookies_given  --cookies was given (as in play_kept_alive: a note
                        says a running mpv keeps its own login)
+        queue_root     the library folder whose saved queue the track joins: right after the track
+                       playing now (first when none is), in mpv's playlist and in the saved queue alike,
+                       but only once it plays. None = play only, add nothing (`play --no-queue`)
+        queue_entry    what to put in the saved queue (queue_entry_for)
         (the rest as in play_kept_alive)
 
     1. A login is given only to a NEW mpv that will stream (_stream_login),
@@ -404,10 +461,15 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
     """
     new_mpv = not player_status(details=False).running
     text = _stream_login([target], explicit=explicit, new_mpv=new_mpv)
+    queueing = queue_root is not None
+    at, problem = _queue_place(queue_root) if queue_root is not None else (None, "")
     with _mpv_login_env(text):
         outcome = play_kept_alive(target, video=video, skip_current=skip_current,
-                                  pause_at_start=pause_at_start, cookies_given=cookies_given)
+                                  pause_at_start=pause_at_start, cookies_given=cookies_given,
+                                  insert_next=queueing)
     if outcome.playing:
+        if queue_root is not None:
+            _record_in_queue(outcome, queue_root, queue_entry, at, problem)
         return outcome
     retry = _login_after_sign_in_error(outcome.probe_msg, outcome.stderr_tail,
                                        explicit=explicit or text, may_offer=may_offer)
@@ -415,8 +477,10 @@ def play_target(target: str, *, video: bool = False, skip_current: bool = False,
         return outcome
     player_quit()
     with _mpv_login_env(retry):
-        outcome = play_kept_alive(target, video=video, pause_at_start=pause_at_start)
+        outcome = play_kept_alive(target, video=video, pause_at_start=pause_at_start, insert_next=queueing)
     outcome.login_retry = True
+    if outcome.playing and queue_root is not None:
+        _record_in_queue(outcome, queue_root, queue_entry, 0, "")      # a new player: nothing was playing
     return outcome
 
 
@@ -447,7 +511,8 @@ def play_private(target: str, *, video: bool = False, explicit: Optional[str] = 
 
 
 def play_kept_alive(target: str, *, video: bool = False, skip_current: bool = False,
-                    pause_at_start: bool = False, cookies_given: bool = False) -> PlayOutcome:
+                    pause_at_start: bool = False, cookies_given: bool = False,
+                    insert_next: bool = False) -> PlayOutcome:
     """Add `target` to the kept-alive mpv (starting it if needed) and check that it plays.
 
         video           show video (only when mpv has to be started)
@@ -455,6 +520,8 @@ def play_kept_alive(target: str, *, video: bool = False, skip_current: bool = Fa
         pause_at_start  then pause it
         cookies_given   a login was chosen for this command (mpv keeps the
                         login it started with; a note says so)
+        insert_next     put it right after the track playing now instead of at the end of
+                        mpv's playlist
 
     Notes about mpv itself go to the user interface (get_ui().say); the
     rest is in the returned PlayOutcome.
@@ -480,7 +547,7 @@ def play_kept_alive(target: str, *, video: bool = False, skip_current: bool = Fa
                      "keeps the login it started with; to change it, run "
                      f"`{PROG} skip --quit` first.", error=True)
     try:
-        result = PlayOutcome(outcome=session.append_and_verify(target),
+        result = PlayOutcome(outcome=session.append_and_verify(target, insert_next=insert_next),
                              session_state=session_state)
         if not result.playing:
             result.stderr_tail = session.stderr_tail()

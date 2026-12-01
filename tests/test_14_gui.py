@@ -299,6 +299,48 @@ win.search.results.setCurrentRow(2)
 check("an artist can be neither played nor added", not win.search.play_button.isEnabled()
       and not win.search.add_button.isEnabled())
 
+print("3b. playing a song also queues it (15.0.0)")
+QUEUE_EMITTED: list[int] = []
+win.search.queue_changed.connect(lambda: QUEUE_EMITTED.append(1))
+REAL_PLAY = services.play_result
+
+
+def play_gives(outcome) -> None:
+    """Make the next play return `outcome`."""
+    services.play_result = lambda client, result, **kw: (CALLS.append(("play", result.id)), OPTS.update(play=kw),
+                                                         outcome)[2]
+
+
+def double_click_song() -> str:
+    """Double-click the first row (the song) and return the status line once the play has finished."""
+    win.statusBar().clearMessage()
+    win.search.results.setCurrentRow(0)
+    win.search.results.itemDoubleClicked.emit(win.search.results.item(0))
+    wait_until(lambda: "Another track" in win.statusBar().currentMessage()
+               or "Playing" in win.statusBar().currentMessage() or "playing, but" in win.statusBar().currentMessage())
+    return win.statusBar().currentMessage()
+
+
+play_gives(services.PlayOutcome(outcome="queued", session_state="reused", queued_at=3, queue_size=5))
+shown = double_click_song()
+check("double-click while another track plays: it plays next, with its number in the queue",
+      "plays next" in shown and "number 3 in the queue" in shown, shown)
+check("... the Queue page is told to refresh, and the plain default (add to the queue) was used",
+      bool(QUEUE_EMITTED) and "add_to_queue" not in OPTS["play"], str(OPTS.get("play")))
+QUEUE_EMITTED.clear()
+play_gives(services.PlayOutcome(outcome="playing", session_state="started", queued_at=1, queue_size=1))
+shown = double_click_song()
+check("double-click with nothing playing: playing, number 1 in the queue",
+      shown.startswith("Playing") and "number 1 in the queue" in shown and bool(QUEUE_EMITTED), shown)
+QUEUE_EMITTED.clear()
+play_gives(services.PlayOutcome(outcome="playing", session_state="started",
+                                queue_problem="it could not be added to the saved queue (OSError: disk full)"))
+shown = double_click_song()
+check("a queue that could not be saved is said out loud, not hidden behind 'Playing'",
+      "playing, but it could not be added to the saved queue" in shown and not QUEUE_EMITTED, shown)
+services.play_result = REAL_PLAY
+print("")
+
 print("4. the player bar")
 check("buttons are off while no player runs", not win.player_bar.pause_button.isEnabled())
 STATE["status"] = services.PlayerStatus(running=True, playing=True, title="<i>Now</i>", position=0,

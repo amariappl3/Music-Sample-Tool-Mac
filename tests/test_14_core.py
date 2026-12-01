@@ -50,6 +50,7 @@ os.environ.pop("MPV_YTDL_COOKIES", None)
 
 from ytmusic_cli import commands_album, commands_player, commands_queue, hardening, services  # noqa: E402
 from ytmusic_cli.models import QueueEntry, SearchResult  # noqa: E402
+from ytmusic_cli.storage import PersistentQueue  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, get_ui, set_ui  # noqa: E402
 
 FAILURES = 0
@@ -101,7 +102,7 @@ class FakeSession:
     def back(self): return False
     def pause_on(self): self.state["paused"] = True
     def pause_off(self): self.state["paused"] = False
-    def append_and_verify(self, target):
+    def append_and_verify(self, target, insert_next=False):
         self.state["list"].append(target)
         self.state["cookies_seen"] = os.environ.get("MPV_YTDL_COOKIES")
         return "playing"
@@ -211,6 +212,7 @@ os.environ.pop("MPV_YTDL_COOKIES")
 print("5. play_result()")
 class FakeYT:
     """Only what play_result and did_you_mean need."""
+    library_root = _home / "Music"
     def library_lookup(self, vid): return None
     def partial_matches(self, *a, **k): raise services.YTMusicWrapperError("network down")
 album = SearchResult(type="album", id="MPREb_abcdefg", title="An Album")
@@ -223,6 +225,15 @@ simulate_mpv(False)
 song = SearchResult(type="song", id="AAAAAAAAAAA", title="Song", url="https://music.youtube.com/watch?v=AAAAAAAAAAA")
 out = services.play_result(FakeYT(), song)  # type: ignore[arg-type]
 check("a song reaches mpv and plays", out.playing and FakeSession.state["list"] == [song.url])
+check("... and goes into the saved queue as number 1 (nothing was playing)",
+      (out.queued_at, out.queue_size, out.queue_problem) == (1, 1, "")
+      and [e.video_id for e in PersistentQueue(_home / "Music").entries()] == ["AAAAAAAAAAA"])
+FakeSession.state["list"].clear()
+PersistentQueue(_home / "Music").clear()
+out = services.play_result(FakeYT(), song, add_to_queue=False)  # type: ignore[arg-type]
+check("add_to_queue=False only plays (the old behavior)", out.playing and out.queued_at is None
+      and PersistentQueue(_home / "Music").entries() == [])
+FakeSession.state["list"].clear()
 
 print("6. start_queue()")
 root = services.library_root(str(_home / "Music"))
@@ -343,16 +354,19 @@ seen: dict = {}
 services.play_target = lambda target, **kw: (seen.update(play=kw), services.PlayOutcome(
     outcome="playing", session_state="started"))[1]
 services.playable_target = lambda yt, result, label: ("https://music.youtube.com/watch?v=AAAAAAAAAAA", None)
-services.play_result(None, SearchResult(type="song", id="AAAAAAAAAAA", title="T"),  # type: ignore[arg-type]
-                     video=True, skip_current=True, pause_at_start=True, login="keyring:yt")
-check("play: --video, --skip-current, --pause-at-start, --cookies reach play_target",
+services.play_result(FakeYT(), SearchResult(type="song", id="AAAAAAAAAAA", title="T"),  # type: ignore[arg-type]
+                     video=True, skip_current=True, pause_at_start=True, login="keyring:yt", add_to_queue=False)
+check("play: --video, --skip-current, --pause-at-start, --cookies, --no-queue reach play_target",
       seen["play"] == {"video": True, "skip_current": True, "pause_at_start": True,
-                       "explicit": "keyring:yt", "may_offer": True, "cookies_given": True}, str(seen))
-services.play_result(None, SearchResult(type="song", id="AAAAAAAAAAA", title="T"), login="none")  # type: ignore[arg-type]
+                       "explicit": "keyring:yt", "may_offer": True, "cookies_given": True,
+                       "queue_root": None, "queue_entry": None}, str(seen))
+services.play_result(FakeYT(), SearchResult(type="song", id="AAAAAAAAAAA", title="T"), login="none")  # type: ignore[arg-type]
+check("play with the queue on: the root and the entry reach play_target",
+      seen["play"]["queue_root"] == _home / "Music" and seen["play"]["queue_entry"].video_id == "AAAAAAAAAAA", str(seen))
 check("play --cookies none: no login and no 'sign in now?'",
       seen["play"]["explicit"] == "none" and seen["play"]["may_offer"] is False)
 try:
-    services.play_result(None, SearchResult(type="song", id="AAAAAAAAAAA", title="T"),  # type: ignore[arg-type]
+    services.play_result(FakeYT(), SearchResult(type="song", id="AAAAAAAAAAA", title="T"),  # type: ignore[arg-type]
                          login="keyring:no spaces allowed!")
     check("a login text --cookies would refuse is refused", False)
 except services.YTMusicWrapperError:

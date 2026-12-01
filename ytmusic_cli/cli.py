@@ -435,6 +435,9 @@ def _build_parser() -> argparse.ArgumentParser:
                          "started. Does nothing if nothing was playing.")
     pl.add_argument("--pause-at-start", action="store_true",
                     help="Start paused; resume with `pause --off` (keep-alive only)")
+    pl.add_argument("--no-queue", action="store_true",
+                    help="Only play it: do not add the track to the saved queue. Without this the track "
+                         "goes into the queue right after the one playing (first when none is)")
     _add_search_reuse_opts(pl, allow_from_cache=True)
     _add_keepalive_opts(pl)
     _add_mpv_cookie_opt(pl)
@@ -1014,16 +1017,17 @@ def _cmd_play(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> i
       a. find the track (search, or reuse the saved search)
       b. choose the local file if downloaded, else the stream link
          (playable_target); an album or artist result cannot be streamed
-      c. keep-alive: add it to the shared mpv and check it (play_target,
-         then _report_kept_alive_play); --no-keep-alive: play it in a
-         private mpv and wait (play_private)
+      c. keep-alive: add it to the shared mpv, right after the track playing now, and to the saved
+         queue at the same place, and check it (play_target, then _report_kept_alive_play);
+         --no-queue plays without touching the saved queue; --no-keep-alive: play it in a
+         private mpv and wait (play_private), which never uses the saved queue
     The login (if any) is chosen inside play_target / play_private: only a
     NEW mpv that will stream gets one, your saved login only after a
     sign-in error. Exit code 1 when there is nothing to play.
     Called by: _run_youtube_command().
     """
     from .commands_player import (_print_json, _print_partial_matches, play_private, play_target,
-                                  playable_target)
+                                  playable_target, queue_entry_for)
     query_str = " ".join(args.query)
     use_last = bool(getattr(args, "use_last", False))
     refresh = bool(getattr(args, "refresh", False))
@@ -1059,14 +1063,18 @@ def _cmd_play(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> i
         )
     target, local = playable_target(yt, chosen, f"Result #{args.index}")
     where = f"local file: {local}" if local is not None else "stream"
+    queueing = bool(args.keep_alive) and not args.no_queue
+    payload: dict[str, Any] = {
+        "playing": chosen.to_dict(),
+        "source": "local" if local else "remote",
+        "target": target,
+        "keep_alive": bool(args.keep_alive),
+        "paused": bool(args.pause_at_start),
+        "queue": queueing,
+    }
     if use_json:
-        _print_json({
-            "playing": chosen.to_dict(),
-            "source": "local" if local else "remote",
-            "target": target,
-            "keep_alive": bool(args.keep_alive),
-            "paused": bool(args.pause_at_start),
-        })
+        if not args.keep_alive:
+            _print_json(payload)
     else:
         try:
             print(f"▶  {chosen}  [{where}]")
@@ -1080,8 +1088,14 @@ def _cmd_play(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> i
             pause_at_start=args.pause_at_start,
             explicit=explicit, may_offer=may_offer,
             cookies_given=bool(getattr(args, "mpv_cookies", None)),
+            queue_root=yt.library_root if queueing else None,
+            queue_entry=queue_entry_for(chosen, target, local) if queueing else None,
         )
-        if not use_json:
+        if use_json:
+            payload.update(outcome=outcome.outcome, queued_at=outcome.queued_at,
+                           queue_size=outcome.queue_size, queue_problem=outcome.queue_problem)
+            _print_json(payload)
+        else:
             _report_kept_alive_play(outcome, args)
     else:
         if args.skip_current or args.pause_at_start:
@@ -1104,8 +1118,13 @@ def _report_kept_alive_play(outcome: "PlayOutcome", args: argparse.Namespace) ->
               f"that login until it closes (`{PROG} skip --quit`).",
               file=sys.stderr)
     if outcome.outcome == "queued" and not args.skip_current:
-        print("Another track is playing, so this one is queued "
-              f"after it. Run `{PROG} skip` to jump ahead.")
+        print("Another track is playing, so this one "
+              + ("plays next" if outcome.queued_at else "is queued after it")
+              + f". Run `{PROG} skip` to jump ahead.")
+    if outcome.queued_at:
+        print(f"Saved queue: number {outcome.queued_at} of {outcome.queue_size}.")
+    if outcome.queue_problem:
+        print(f"Warning: the track is playing, but {outcome.queue_problem}.", file=sys.stderr)
     if outcome.paused:
         print(f"Started paused. Resume with `{PROG} pause --off`.")
     if args.skip_current:

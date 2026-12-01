@@ -32,7 +32,7 @@ from .convert import (
     replace_setting, store_replace,
 )
 from .commands_player import (
-    _json_text, PlayerStatus, PlayOutcome, play_target, playable_target, player_back, player_pause,
+    _json_text, PlayerStatus, PlayOutcome, play_target, playable_target, queue_entry_for, player_back, player_pause,
     player_quit, player_seek, player_skip, player_status,
 )
 from .commands_queue import (
@@ -195,26 +195,31 @@ def _checked_login(login: Optional[str]) -> Optional[str]:
 
 def play_result(yt: YouTubeMusic, result: SearchResult, *, video: bool = False,
                 skip_current: bool = False, pause_at_start: bool = False,
-                login: Optional[str] = None) -> PlayOutcome:
+                login: Optional[str] = None, add_to_queue: bool = True) -> PlayOutcome:
     """Play one search result in the kept-alive mpv (a downloaded copy wins over the stream).
 
         video           show video (only when mpv has to be started)   --video
         skip_current    then skip the track that was playing           --skip-current
         pause_at_start  start it paused                                --pause-at-start
         login           a login for this playback, or None             --cookies
+        add_to_queue    also put it in the saved queue (default)       --no-queue turns it off
+    The track goes right after the one playing (first when none is), in mpv and in the saved
+    queue alike, once it plays; the outcome says where (queued_at) or why not (queue_problem).
     Albums and artists cannot be played this way (YTMusicWrapperError):
     add them to the queue instead. Another track already playing means the
-    new one is queued after it (outcome "queued"). Logins as on the command
+    new one plays next (outcome "queued"). Logins as on the command
     line (play_target): none for a local file or a running player; your
     saved login only after a sign-in error, if you say yes in a dialog
     (with no saved login: "sign in now?" there instead).
     Called by: the window's Play button.
     """
-    target, _local = playable_target(yt, result, f"'{result.title}'")
+    target, local = playable_target(yt, result, f"'{result.title}'")
     chosen = _checked_login(login)
     return play_target(target, video=video, skip_current=skip_current,
                        pause_at_start=pause_at_start, explicit=chosen or _your_mpv_login(),
-                       may_offer=chosen != "none", cookies_given=chosen is not None)
+                       may_offer=chosen != "none", cookies_given=chosen is not None,
+                       queue_root=yt.library_root if add_to_queue else None,
+                       queue_entry=queue_entry_for(result, target, local) if add_to_queue else None)
 
 
 def start_queue(root: Path, start: int = 1, *, video: bool = False, no_clear: bool = False,

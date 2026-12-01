@@ -143,7 +143,7 @@ class FakeSession:
         logged_in = self.state["started_with"] not in (None, "", "none")    # "none" = no login
         return not (streams and self.state["needs_login"] and not logged_in)
 
-    def append_and_verify(self, target):
+    def append_and_verify(self, target, insert_next=False):
         self.state["list"].append(target)
         return "playing" if self._plays([target]) else "failed"
 

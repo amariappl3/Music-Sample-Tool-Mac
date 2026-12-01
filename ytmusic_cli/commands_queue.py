@@ -84,6 +84,18 @@ def _playing_queue_index(entries: list[QueueEntry], root: Path) -> Optional[int]
     return None
 
 
+def queue_insert_point(root: Path) -> int:
+    """Where (0-based) in the saved queue a track that should play right after the current one goes.
+
+    Right after the entry mpv plays now; the front when nothing is playing or the track playing is not in
+    the saved queue.
+    Called by: commands_player._queue_place().
+    """
+    entries = PersistentQueue(root).entries()
+    playing = _playing_queue_index(entries, root)
+    return 0 if playing is None else playing + 1
+
+
 _refusal_warned = False     # the "could not save the refusal log" warning is printed once per run
 
 

@@ -85,6 +85,13 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       are reported; one folder argument stops after 200,000 entries. A reaper deletes unfinished `.<hex>.converting.<fmt>`
       files (exact name, ordinary file, yours, not written to for an hour) before converting in that folder, and the
       library cleanup does the same after 6 hours; every deletion is reported.
+- CHG  Playing a song now puts it in the saved queue too (window double-click and Play button, and
+      `play`): right after the track playing now in mpv's playlist and in the queue alike, so it plays next
+      and shows on the Queue page; first when nothing is playing or the track playing is not in the queue.
+      A repeat is added again. The track is added only once mpv accepted it; a queue that cannot be saved is
+      reported (the track still plays). `play --no-queue` keeps the old play-only behavior; `--json` gains
+      outcome, queued_at, queue_size, queue_problem (printed after the track started).
+      tests/test_14_play_queue.py (real mpv) covers it.
 - SEC  Convert takes a lock on the file it works on (flock on the file itself, so there is no lock file to
       go stale): a second `convert`, or the window, meeting the same file skips it with a sentence instead of
       racing it. The system drops the lock when a process ends, even if it is killed. A drive that cannot lock

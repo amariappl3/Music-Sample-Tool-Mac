@@ -74,7 +74,8 @@ THE WINDOW
     The player bar is at the bottom of every page: click or drag its bar to
     jump in the track. Search results show their kind, the title in bold,
     then artists, album, length and year, and the marks "In library" and
-    "Unavailable". Double-click a song to play it, or an album, playlist or
+    "Unavailable". Double-click a song to play it (it also goes into the
+    queue, right after the track playing now), or an album, playlist or
     artist to open it (list what it holds; Back returns). For a whole album
     or playlist on show: Add all, Download all.
     Right-click a result, a queue track, or the heading of an album or
@@ -303,8 +304,8 @@ READ-ONLY
 PLAY
     {prog} play QUERY [--kind K] [--index N] [--video]
                [--use-last | --refresh | --from-cache]
-               [--skip-current] [--pause-at-start] [--no-keep-alive]
-               [--cookies SOURCE]
+               [--skip-current] [--pause-at-start] [--no-queue]
+               [--no-keep-alive] [--cookies SOURCE]
     {prog} skip [--status | --quit]
     {prog} pause [--on | --off | --status]
 
@@ -451,12 +452,22 @@ START
     {prog} play QUERY [--index N]
     {prog} queue play [--start N]
 
-    `play` APPENDS the track to the kept-alive session's playlist. If
-    something is already playing, the new track plays after it and the
-    tool prints "Another track is playing, so this one is queued after
-    it"; use `skip` to jump ahead, or `queue play` to replace the
-    playlist with the stored queue. `play` does not touch the stored
-    queue.
+    `play` puts the track into the kept-alive session's playlist AND the
+    stored queue, in the same place: right after the track playing now
+    (first when nothing is playing, or when the track playing is not in
+    the stored queue). If something is already playing, the new track
+    plays after it and the tool prints "Another track is playing, so
+    this one plays next" and "Saved queue: number N of M."; use `skip`
+    to jump ahead. The track is added to the stored queue only once mpv
+    has accepted it, so a track that fails to start never lands there. A
+    track that is already in the queue is added again. If the queue
+    cannot be saved the track still plays, and a warning says why.
+    `play --no-queue` only plays: the track goes to the END of mpv's
+    playlist and the stored queue is untouched (what `play` did before
+    15.0.0). `play --no-keep-alive` uses a private mpv and never touches
+    the queue. With `--json` the result is printed once the track has
+    started, with "outcome", "queued_at", "queue_size" and "queue_problem".
+    `queue play` replaces mpv's playlist with the stored queue.
 
     `play` checks the track it added, not just "is mpv making sound".
     If that track fails, only that track is retried; the rest of mpv's
@@ -464,7 +475,7 @@ START
 
     If the current mpv is frozen (a ping times out), `play` replaces
     it with a fresh one and then appends, so it never hangs for 25 s
-    against a wedged player. The stored queue is NOT modified.
+    against a wedged player.
 
     --skip-current means "advance past the track that was playing
     when I ran the command." If nothing was playing, it does nothing
