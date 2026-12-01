@@ -1147,7 +1147,7 @@ check("a changed queue is redrawn, at the same scroll position",
 q.show_state(services.QueueState(many[:5], 0))
 check("a shorter queue still shows (scroll position clamped)", q.entries.count() == 5)
 q.show_state(services.QueueState(many[:5], 0, False, {many[2].video_id: "skipped: a test reason."}))
-check("a refused track shows why in its row; the others do not (14.4.8)",
+check("a refused track shows why in its row; the others do not (14.4.9)",
       "(skipped: a test reason.)" in q.entries.item(2).text() and "skipped" not in q.entries.item(1).text())
 q.show_state(services.QueueState(many[:5], 0))
 check("... and the note goes away when the refusal is gone", "skipped" not in q.entries.item(2).text())

@@ -65,9 +65,27 @@ def load_install() -> ModuleType:
     return module
 
 
+# Every temporary folder this file makes, removed again by main() so no test leaves files in /tmp.
+CREATED_FOLDERS: List[Path] = []
+
+
+def make_temp_folder(prefix: str) -> Path:
+    """Make a temporary folder that cleanup() will remove."""
+    folder = Path(tempfile.mkdtemp(prefix=prefix))
+    CREATED_FOLDERS.append(folder)
+    return folder
+
+
+def cleanup() -> None:
+    """Remove every temporary folder this run made."""
+    for folder in CREATED_FOLDERS:
+        shutil.rmtree(folder, ignore_errors=True)
+    CREATED_FOLDERS.clear()
+
+
 def make_folder(files: dict) -> Path:
     """Create a throw-away folder holding `files` ({relative path: text}). Return its path."""
-    root = Path(tempfile.mkdtemp(prefix="ytm-install-test-"))
+    root = make_temp_folder("ytm-install-test-")
     for rel, text in files.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -143,9 +161,9 @@ def main() -> int:
     check("3c a matching library is not reported", not any(p.startswith("a") for p in problems), str(problems))
 
     # 4. the entry-file finder
-    one = make_folder({f"14.4.8{entry_suffix()}": "", "README.md": ""})
+    one = make_folder({f"14.4.9{entry_suffix()}": "", "README.md": ""})
     check("4a one entry file is found", install.find_entry(one, entry_suffix()) is not None)
-    two = make_folder({f"14.4.8{entry_suffix()}": "", f"14.4.7{entry_suffix()}": ""})
+    two = make_folder({f"14.4.9{entry_suffix()}": "", f"14.4.7{entry_suffix()}": ""})
     check("4b two entry files are refused (None)", install.find_entry(two, entry_suffix()) is None)
     none = make_folder({"README.md": ""})
     check("4c no entry file is refused (None)", install.find_entry(none, entry_suffix()) is None)
@@ -165,7 +183,7 @@ def main() -> int:
     # 6. --check changes nothing: a folder with fake entry and lock, and no .venv afterwards
     folder = make_folder({
         "install.py": (PROJECT / "install.py").read_text(encoding="utf-8"),
-        f"14.4.8{entry_suffix()}": "print('entry')\n",
+        f"14.4.9{entry_suffix()}": "print('entry')\n",
         "requirements.lock": "ytmusicapi==1.0 \\\n    --hash=sha256:aa\n",
         "requirements-macos.lock": "ytmusicapi==1.0 \\\n    --hash=sha256:aa\n",
     })
@@ -184,12 +202,12 @@ def main() -> int:
     check("6d --help exits 0 and explains the options", helped.returncode == 0 and "--selfcheck" in helped.stdout)
 
     # 7. launcher routing
-    entry_name = f"14.4.8{entry_suffix()}"
+    entry_name = f"14.4.9{entry_suffix()}"
     pkg = make_folder({
         "ytmusic": launcher_src,
         entry_name: "print('entry')\n",
         ".venv/bin/python": "",
-        "tests/stress_14_4_8.py": "print('self-check')\n",
+        "tests/stress_14_4_9.py": "print('self-check')\n",
     })
     (pkg / "ytmusic").chmod(0o755)
     fake_python(pkg / ".venv" / "bin" / "python")
@@ -197,7 +215,7 @@ def main() -> int:
     check("7a commands reach the environment's Python with the entry file",
           f"PY {pkg / entry_name} search daft punk" in done.stdout, done.stdout + done.stderr)
     check("7b hints show ./ytmusic", "PROG=./ytmusic" in done.stdout, done.stdout)
-    outside = Path(tempfile.mkdtemp(prefix="ytm-elsewhere-"))
+    outside = make_temp_folder("ytm-elsewhere-")
     done = run(["sh", str(pkg / "ytmusic"), "queue", "list"], outside)
     check("7c the launcher runs from any folder and keeps the caller's folder",
           done.returncode == 0 and f"PY {pkg / entry_name} queue list" in done.stdout, done.stderr)
@@ -205,12 +223,31 @@ def main() -> int:
     check("7d arguments with spaces and dashes pass through unchanged",
           "PY " in done.stdout and done.stdout.count("--version") == 1, done.stdout)
 
+    # 7e. the launcher refuses to run code that others could change (folder, .venv or entry writable by others)
+    def permission_case(label: str, target: str, mode: int) -> None:
+        """Make a package, set one path's mode, and check the launcher refuses it with a clear message."""
+        case = make_folder({
+            "ytmusic": launcher_src,
+            entry_name: "print('entry')\n",
+            ".venv/bin/python": "",
+        })
+        (case / "ytmusic").chmod(0o755)
+        fake_python(case / ".venv" / "bin" / "python")
+        (case / target).chmod(mode) if target else case.chmod(mode)
+        done = run(["sh", str(case / "ytmusic"), "gui"], case)
+        check(label, done.returncode == 1 and "not running it" in done.stderr
+              and "PY " not in done.stdout, f"exit {done.returncode}: {done.stderr.strip()[:160]}")
+
+    permission_case("7e a folder writable by others is refused", "", 0o777)
+    permission_case("7f a world-writable entry file is refused", entry_name, 0o666)
+    permission_case("7g a world-writable .venv is refused", ".venv", 0o777)
+
     # 8. missing setup and bad packages
     bare = make_folder({"ytmusic": launcher_src, entry_name: "x\n"})
     done = run(["sh", str(bare / "ytmusic"), "search", "x"], bare)
     check("8a no .venv: exit 1 and the install command is shown",
           done.returncode == 1 and "install.py" in done.stderr, done.stderr)
-    dup = make_folder({"ytmusic": launcher_src, f"14.4.8{entry_suffix()}": "", f"14.4.7{entry_suffix()}": "",
+    dup = make_folder({"ytmusic": launcher_src, f"14.4.9{entry_suffix()}": "", f"14.4.7{entry_suffix()}": "",
                        ".venv/bin/python": ""})
     fake_python(dup / ".venv" / "bin" / "python")
     done = run(["sh", str(dup / "ytmusic"), "search", "x"], dup)
@@ -219,8 +256,8 @@ def main() -> int:
 
     # 9. ytmusic selfcheck runs the self-check from the package folder
     done = run(["sh", str(pkg / "ytmusic"), "selfcheck", "--only", "A"], outside)
-    check("9a selfcheck runs tests/stress_14_4_8.py --quick --offline",
-          "PY " in done.stdout and "stress_14_4_8.py --quick --offline --only A" in done.stdout, done.stdout + done.stderr)
+    check("9a selfcheck runs tests/stress_14_4_9.py --quick --offline",
+          "PY " in done.stdout and "stress_14_4_9.py --quick --offline --only A" in done.stdout, done.stdout + done.stderr)
     check("9b selfcheck is not sent to the program as a command", "selfcheck" not in done.stdout)
     missing_tests = make_folder({"ytmusic": launcher_src, entry_name: "x\n", ".venv/bin/python": ""})
     fake_python(missing_tests / ".venv" / "bin" / "python")
@@ -277,4 +314,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    finally:
+        cleanup()

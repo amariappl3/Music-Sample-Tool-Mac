@@ -58,7 +58,7 @@ Two things to check:
   newer. The tool refuses older versions (CVE-2026-123095 is fixed from 0.42.0),
   and it needs a build with yt-dlp support. The install script checks this and
   tells you.
-- **Python 3.14.** Check with `python3 --version`. A different version is
+- **Python 3.14 or newer.** Check with `python3 --version`. An older version is
   refused, because the locked libraries were built with Python 3.14. If you have
   no Python 3.14, install it with `brew install python@3.14` or from python.org.
 
@@ -100,7 +100,7 @@ Run these in Terminal, in the package folder:
 
 `.venv` is the tool's private environment: a folder of Python libraries used
 only by this tool. Activate it (`. .venv/bin/activate`) in every new Terminal
-window before you run `python 14.4.8_Mac.py ...` directly. The launcher does
+window before you run `python 14.4.9_Mac.py ...` directly. The launcher does
 not need activation.
 
 `pip check` should print `No broken requirements found.`
@@ -115,7 +115,7 @@ Run it in the package folder, as your normal user. It does this, in order:
 2. checks the system programs from step 1, and prints the install command for
    anything missing (it never runs Homebrew itself);
 3. finds Python 3.14 (re-running itself with it if your `python3` is older);
-4. creates `.venv`, or reuses it if it was built with Python 3.14;
+4. creates `.venv`, or reuses it if it was built with Python 3.14 or newer;
 5. upgrades pip inside `.venv`;
 6. installs `requirements-macos.lock` with `--require-hashes`;
 7. checks that every installed library is at its locked version, and runs `pip check`;
@@ -138,7 +138,7 @@ From the package folder:
 
     ./ytmusic selfcheck
 
-This runs the offline self-check (`tests/stress_14_4_8.py --quick --offline`).
+This runs the offline self-check (`tests/stress_14_4_9.py --quick --offline`).
 It replays saved YouTube answers, so it needs no network. Add `--only C,D` to
 run some sections, or `--log out.txt` to save the report.
 
@@ -165,7 +165,22 @@ From the package folder:
 
 ---
 
-## Updating
+## Updating the tool
+
+If the package came from git, update it like this:
+
+    cd <package folder>
+    git status           # should show nothing you changed by hand
+    git pull
+    python3 install.py   # rechecks the libraries; safe to run again
+    ./ytmusic selfcheck
+
+- Your music library and saved logins are outside the repository (see `.gitignore`), so `git pull` does not touch them.
+- If `git status` lists files you changed, save or commit them first, or `git pull` may refuse.
+- The `updates/` folder has the notes for each version.
+
+## Updating the libraries
+
 
 - **Libraries are pinned** in `requirements-macos.lock`, and yt-dlp is one of
   them. To update one, edit `requirements.in` if you want a specific change, then
@@ -173,6 +188,17 @@ From the package folder:
   versions and their hashes. Then run step 3 again and the self-check.
   Do not upgrade a library by hand inside `.venv`: the self-check then reports the
   mismatch (H13), by design.
+
+## Step 6: Open the window (GUI)
+
+The window uses the same tool and library folder as the commands. Start it from the package folder, in Terminal:
+
+    ./ytmusic gui
+
+- The window opens on your desktop. Run it from Terminal, not from a root shell.
+- Only one window can be open at a time.
+- Options: `--outdir FOLDER` (the library folder), `--auth FILE` (a YouTube Music auth file), `--no-tracker` (turns off the play tracker). `./ytmusic help overview` lists them all.
+- If it will not open, the message names the missing part. A missing PySide6 means step 3 is not finished: run `python3 install.py` again.
 
 ## Developer tools (optional)
 
@@ -186,12 +212,40 @@ files into OUTDIR. Install the Mac one with:
 
     .venv/bin/python -m pip install --require-hashes -r OUTDIR/dev-macos.txt
 
+To check that the guides and the help text still match the code (version numbers,
+launcher and file names, commands, minimum versions, stale wording):
+
+    python3 tools/check_docs.py
+
 ## Where things are stored
 
 - Your music library defaults to `~/Music/YTMusic`.
 - Caches of recent answers (`resolved-*.json`) and refusal logs are kept in the
   tool's own folder, next to the code.
 - Saved cookie profiles are encrypted. Treat them like a password.
+
+## An app icon in Applications (optional, no developer account)
+
+After step 3, run this from the package folder:
+
+    python3 install.py --app
+
+It writes `YouTube Music CLI.app` into `~/Applications`. Open it from Finder,
+Spotlight or the Dock. It starts the window with the copy of the tool in this
+folder, so an update with `git pull` and `python3 install.py` applies to the
+app too.
+
+- The app is made on your own Mac, so macOS normally opens it without asking.
+  It is not signed with an Apple developer certificate. A copy sent to another
+  Mac is treated as downloaded, and macOS then says it cannot verify the
+  developer. There, open it with Control-click, then Open, or allow it in
+  System Settings → Privacy & Security. Only do this for a copy you trust.
+- If the app does not open, or you see the message about the package folder,
+  read `~/Library/Logs/ytmusic-cli-app.log`.
+- The app needs this folder to stay where it is. If you move it, run
+  `python3 install.py --app` again from the new place.
+- Remove it with `python3 install.py --remove-app`. Only a bundle this tool
+  wrote is deleted; a bundle you made yourself with the same name is left alone.
 
 ## Moving or removing the tool
 
@@ -203,6 +257,9 @@ library folder (`~/Music/YTMusic`) is separate: the tool does not delete it.
 
 - `./ytmusic help troubleshooting` lists common messages and what each means.
 - A `MISSING` or `PROBLEM` line from the install script: fix that item in step 1.
+- `ytmusic ... belongs to another account or can be changed by others; not running it.` The launcher
+  refuses to run code another account could change. Make the folder yours (`chown -R $USER`) and
+  remove write access for others (`chmod -R o-w`), then run it again.
 - `.venv` missing when you run `./ytmusic`: run step 3.
 - A message about a folder or library that another account could change: fix the
   folder's permissions, then start again. The tool refuses to run code another

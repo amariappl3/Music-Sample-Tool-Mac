@@ -57,6 +57,29 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 14.4.9 (over 14.4.8) — first-time install and updates from git, the window quick start, drift checks
+
+- NEW  install.py sets up the private .venv (Linux and macOS): checks the system programs,
+      Python 3.14 or newer, the hash-locked libraries, their versions and `pip check`.
+      Options: --check, --force, --selfcheck. Safe to run again.
+- NEW  The ytmusic launcher runs the entry file for your system and routes `selfcheck`.
+- NEW  (Mac) install.py --app writes "YouTube Music CLI.app" into ~/Applications, with no
+      developer account: a shell program that starts the window through this folder's launcher,
+      errors go to ~/Library/Logs/ytmusic-cli-app.log, and a missing setup shows a dialog.
+      --remove-app deletes only a bundle this tool wrote (identified by its bundle identifier).
+      Not yet tested on a real Mac: see the note in QUICK START.md.
+- NEW  README.md and QUICK START.md: install, first commands, the window (GUI), updating from
+      git, removal and troubleshooting.
+- NEW  tools/check_docs.py checks the guides and help text against the code: version numbers,
+      launcher and file names, commands, install options, minimum mpv and Python, and stale
+      wording. tests/test_14_docs.py checks the checker itself.
+- FIX  The window's missing-PySide6 message points to install.py instead of a pip command.
+- FIX  The guides said a Python other than 3.14 is refused; 3.14 or newer is accepted.
+- CHG  Version 14.4.9: the launcher is 14.4.9_Mac.py, the self-check is tests/stress_14_4_9.py,
+      and the tests are named test_14_4_9.py. Nothing else in the program changed behaviour.
+- FIX  tools/check_docs.py: type annotations that mypy rejected (the minimum-version tuples).
+- HELP help shows the install, updates from git and (Linux) the application menu entry.
+
 ## CHANGES IN 14.4.8 (over 14.4.7) — a refused stream link is explained for the track it hit; "Called by" lines checked; help shows the real version
 
 Version 14.4.8 is the next release after 14.4.7 (see VERSIONING.md).

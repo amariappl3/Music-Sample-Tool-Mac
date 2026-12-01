@@ -40,6 +40,11 @@ FIRST START (a new install)
     and adds `./ytmusic selfcheck` (the offline self-check; tests/ comes with
     the package). No administrator password is needed to install the tool.
 
+    Updating from git: `git pull` in that folder, then run install.py again
+    if the lock file changed, then `./ytmusic selfcheck`.
+    On Linux, `python3 install.py --desktop` adds the tool to your application
+    menu (`--remove-desktop` removes it). QUICK START.md has every step.
+
 THE WINDOW
     {prog} gui              opens the window (needs PySide6, which is in
                             requirements.lock).
@@ -1068,10 +1073,10 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (14.4.8_Mac; program version 14.4.8)
+ON A MAC (14.4.9_Mac; program version 14.4.9)
 
 This Mac package was built and checked on Linux by simulating macOS. It
-has not been run on a real Mac yet. On your Mac, `python3 tests/stress_14_4_8.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
+has not been run on a real Mac yet. On your Mac, `python3 tests/stress_14_4_9.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
 there it checks macOS itself (Keychain, signatures, the private folder)
 instead of a simulation. Report anything it says failed.
 
@@ -1235,7 +1240,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{version}" becomes the program version, "{prog}" in the text becomes the command name (constants.PROG): the
-    file name run with python, for example "python 14.4.8_Mac.py".
+    file name run with python, for example "python 14.4.9_Mac.py".
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

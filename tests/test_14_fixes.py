@@ -968,7 +968,7 @@ _bug2 = _announce_with(TypeError("a bug in the stream code"))
 check("a bug of another kind while switching to UTF-8 is no longer swallowed",
       isinstance(_bug2, TypeError), repr(_bug2))
 
-# ============================================================== 13. refused answers in the queue (14.4.8)
+# ============================================================== 13. refused answers in the queue (14.4.9)
 from ytmusic_cli import commands_queue as cq, refusal_log as rl  # noqa: E402
 from ytmusic_cli.models import QueueEntry  # noqa: E402
 

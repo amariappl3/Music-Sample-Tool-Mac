@@ -43,6 +43,19 @@ if [ "$COUNT" -ne 1 ]; then
     exit 1
 fi
 
+# Refuse to run code that another account could have changed. The launcher
+# starts .venv's Python and the entry file, so the folders and files on the way
+# must belong to you and must not be writable by others (the program checks
+# its own files too, but only after this launcher has started Python).
+ME=$(id -u)
+for P in "$DIR" "$DIR/.venv" "$ENTRY"; do
+    if [ -e "$P" ] && [ -n "$(find "$P" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) 2>/dev/null)" ]; then
+        echo "ytmusic: $P belongs to another account or can be changed by others; not running it." >&2
+        echo "         Fix its owner or permissions (chown / chmod o-w), then try again." >&2
+        exit 1
+    fi
+done
+
 PY="$DIR/.venv/bin/python"
 if [ ! -x "$PY" ]; then
     echo "ytmusic: the private Python environment is not set up yet." >&2
@@ -56,13 +69,13 @@ export YTMUSIC_PROG
 
 if [ "${1:-}" = "selfcheck" ]; then
     shift
-    if [ ! -f "$DIR/tests/stress_14_4_8.py" ]; then
-        echo "ytmusic: tests/stress_14_4_8.py is missing; the package is incomplete." >&2
+    if [ ! -f "$DIR/tests/stress_14_4_9.py" ]; then
+        echo "ytmusic: tests/stress_14_4_9.py is missing; the package is incomplete." >&2
         exit 1
     fi
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
-    exec "$PY" "$DIR/tests/stress_14_4_8.py" --quick --offline "$@"
+    exec "$PY" "$DIR/tests/stress_14_4_9.py" --quick --offline "$@"
 fi
 
 # exec replaces this shell with the program, so its exit code is the result.

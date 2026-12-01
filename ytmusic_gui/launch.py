@@ -88,8 +88,8 @@ def run(*, outdir: str, auth: Optional[str], use_tracker: bool) -> int:
         import PySide6  # noqa: F401 - only to find out whether it is installed
     except ImportError:
         print("Error: the window needs PySide6, which is not installed in this Python.\n"
-              "Install it in your .venv:  pip install --require-hashes -r " + LOCK_NAME + "\n"
-              "(after locking it with: python tools/lock_dependencies.py)", file=sys.stderr)
+              "Run  python3 install.py  in the package folder (QUICK START.md, step 3).",
+              file=sys.stderr)
         return 1
     if not _take_window_lock():
         print("Error: the window is already open. Use that one (only one window at a time).",

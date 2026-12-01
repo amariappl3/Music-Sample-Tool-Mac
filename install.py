@@ -17,13 +17,25 @@ What it does, in order:
      and that the installed libraries have no broken requirements (pip check).
   9. Makes the ytmusic launcher executable and, with --selfcheck, runs the
      offline self-check.
+ 10. Linux only, with --desktop: adds an entry to your application menu
+     (a .desktop file in ~/.local/share/applications). --remove-desktop
+     deletes that entry. Only a file this script wrote is ever changed.
+ 11. macOS only, with --app: writes "YouTube Music CLI.app" into ~/Applications.
+     The app starts the window from this folder. It is an ordinary local
+     bundle, not a signed or notarised app, so no Apple developer account is
+     needed. --remove-app deletes that bundle. Only a bundle this script wrote
+     is ever changed.
 
 Usage (from the folder that holds this file):
 
-    python3 install.py              install (safe to run again)
-    python3 install.py --check      report only; change nothing
-    python3 install.py --force      delete .venv and build it again
-    python3 install.py --selfcheck  also run the offline self-check
+    python3 install.py                  install (safe to run again)
+    python3 install.py --check          report only; change nothing
+    python3 install.py --force          delete .venv and build it again
+    python3 install.py --selfcheck      also run the offline self-check
+    python3 install.py --desktop        also add the application menu entry (Linux)
+    python3 install.py --remove-desktop remove the application menu entry (Linux)
+    python3 install.py --app            write the app into ~/Applications (macOS)
+    python3 install.py --remove-app     remove that app (macOS)
 
 Exit codes: 0 done, 1 something is missing or failed, 2 bad arguments.
 
@@ -35,12 +47,16 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import re
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
+from xml.parsers.expat import ExpatError
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -401,12 +417,358 @@ def make_launcher_executable() -> None:
         launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+# ---- Application menu entry (Linux only) -----------------------------------
+#
+# A desktop entry is a small text file in ~/.local/share/applications. The
+# desktop reads it to show the app in its menu. It is written for your own
+# account only (no sudo). The file carries a marker line, so this script can
+# tell its own file from one you made, and it never overwrites or deletes the
+# other kind.
+
+DESKTOP_FILE_NAME = "ytmusic-cli.desktop"
+DESKTOP_MARKER = "Written by install.py (YouTube Music CLI)"
+ICON_FILE_NAME = "ytmusic-cli.svg"
+# Characters a .desktop Exec or Path line cannot carry safely. They are refused
+# rather than escaped, so a folder with one of them in its name gets a clear message.
+UNSAFE_DESKTOP_CHARACTERS = "\n\r\x00\"\\`$%"
+
+
+def desktop_entry_path(home: Path) -> Path:
+    """Where the application menu entry lives for this user."""
+    return home / ".local" / "share" / "applications" / DESKTOP_FILE_NAME
+
+
+def home_folder() -> Optional[Path]:
+    """The user's home folder, or None when the system does not name one."""
+    try:
+        home = Path.home()
+    except RuntimeError:
+        return None
+    return home if home.is_dir() else None
+
+
+# The largest entry file this script will open to read its marker. A real entry is about 400 bytes.
+MAX_ENTRY_BYTES = 64 * 1024
+
+
+def _is_ours(path: Path) -> bool:
+    """True when the file exists, is a plain file of sane size, and carries this script's marker.
+
+    The size is checked before reading, so a huge file planted at the entry's place
+    is never loaded into memory.
+    """
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        if path.stat().st_size > MAX_ENTRY_BYTES:
+            return False
+        return DESKTOP_MARKER in path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _folder_chain_is_safe(home: Path, folder: Path) -> Optional[str]:
+    """Return why the folder chain from home to folder cannot be used, or None when it is safe.
+
+    Every folder that exists on the way must be a real folder (not a link) that
+    belongs to your account, so nothing outside your home is written to.
+    """
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    current = home
+    for part in folder.relative_to(home).parts:
+        current = current / part
+        if current.is_symlink():
+            return f"{current} is a link"
+        if current.exists():
+            if not current.is_dir():
+                return f"{current} is not a folder"
+            if uid is not None and current.stat().st_uid != uid:
+                return f"{current} belongs to another account"
+    return None
+
+
+def _refresh_menu(folder: Path) -> None:
+    """Ask the desktop to re-read the applications folder, if the tool for it is installed."""
+    tool = shutil.which("update-desktop-database")
+    if tool is None:
+        say("  (update-desktop-database is not installed, so the menu may take a while to show the entry)")
+        return
+    done = subprocess.run([tool, str(folder)], capture_output=True, text=True, timeout=60)
+    if done.returncode != 0:
+        say(f"  [warning] update-desktop-database failed: {done.stderr.strip() or 'no message'}")
+
+
+def desktop_entry_text(folder: Path, launcher: Path, icon: Path) -> str:
+    """The text of the .desktop file. Every value is checked first by write_desktop_entry."""
+    # Exec takes the launcher in double quotes; the unsafe characters were refused already.
+    return "\n".join([
+        "[Desktop Entry]",
+        f"# {DESKTOP_MARKER}. Remove it with: python3 install.py --remove-desktop",
+        "Type=Application",
+        "Name=YouTube Music CLI",
+        "Comment=Search, play and download from YouTube Music",
+        f'Exec="{launcher}" gui',
+        f"Path={folder}",
+        f"Icon={icon}",
+        "Terminal=false",
+        "StartupNotify=false",
+        "Categories=Audio;Music;",
+        "",
+    ])
+
+
+def write_desktop_entry(home: Path, system: str) -> int:
+    """Write the application menu entry for this package. Return 0 on success."""
+    if system != "linux":
+        return fail("the application menu entry is for Linux desktops only")
+    launcher = HERE / "ytmusic"
+    icon = HERE / "assets" / ICON_FILE_NAME
+    if not launcher.is_file():
+        return fail("the ytmusic launcher is missing; the package is incomplete")
+    if not os.access(launcher, os.X_OK):
+        return fail("ytmusic is not executable; run: chmod +x ytmusic (or python3 install.py)")
+    if not icon.is_file():
+        return fail(f"assets/{ICON_FILE_NAME} is missing; the package is incomplete")
+    for value in (str(HERE), str(launcher), str(icon)):
+        bad = sorted(set(value) & set(UNSAFE_DESKTOP_CHARACTERS))
+        if bad:
+            return fail(f"the folder path {value!r} has characters an application menu entry cannot "
+                        f"hold ({' '.join(repr(c) for c in bad)}); move the package to a plainer path")
+    dest = desktop_entry_path(home)
+    unsafe = _folder_chain_is_safe(home, dest.parent)
+    if unsafe:
+        return fail(f"{unsafe}; the menu entry was not written. Fix that folder, then run this again")
+    if dest.is_symlink():
+        return fail(f"{dest} is a link; it was left alone. Remove it yourself, then run this again")
+    if dest.exists() and not _is_ours(dest):
+        return fail(f"{dest} exists and was not written by this tool; it was left alone")
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        handle, temp_name = tempfile.mkstemp(dir=str(dest.parent), prefix=".ytmusic-cli-", suffix=".tmp")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                out.write(desktop_entry_text(HERE, launcher, icon))
+            os.chmod(temp_name, 0o644)
+            os.replace(temp_name, dest)
+        except BaseException:
+            # Never leave a half-written temporary file behind.
+            if os.path.exists(temp_name):
+                os.unlink(temp_name)
+            raise
+    except OSError as exc:
+        return fail(f"could not write {dest}: {exc}")
+    say(f"  [ok]      Application menu entry written: {dest}")
+    _refresh_menu(dest.parent)
+    return 0
+
+
+def remove_desktop_entry(home: Path, system: str) -> int:
+    """Delete the application menu entry this script wrote. Return 0 when it is gone or was never there."""
+    if system != "linux":
+        return fail("the application menu entry is for Linux desktops only")
+    dest = desktop_entry_path(home)
+    unsafe = _folder_chain_is_safe(home, dest.parent)
+    if unsafe:
+        return fail(f"{unsafe}; nothing was removed")
+    if dest.is_symlink():
+        return fail(f"{dest} is a link; it was left alone. Remove it yourself")
+    if not dest.exists():
+        say("  No application menu entry to remove.")
+        return 0
+    if not _is_ours(dest):
+        return fail(f"{dest} was not written by this tool; it was left alone")
+    try:
+        dest.unlink()
+    except OSError as exc:
+        return fail(f"could not remove {dest}: {exc}")
+    say(f"  [ok]      Removed the application menu entry: {dest}")
+    _refresh_menu(dest.parent)
+    return 0
+
+
+# ---- macOS application bundle (--app, --remove-app) ------------------------
+#
+# A macOS app is a folder whose name ends in .app, with a fixed layout. This
+# writes a small one into ~/Applications. Its program is a short shell script
+# that starts the window through this package's launcher, so the app always
+# runs the code you updated with git.
+#
+# No developer account, signature or notarisation is used. A bundle made on
+# your own Mac is not marked as downloaded, so macOS opens it directly. A copy
+# sent to another Mac is marked as downloaded, and macOS will ask for approval
+# there (QUICK START.md explains it).
+#
+# Info.plist carries this script's bundle identifier. That is how the script
+# tells its bundle from one you made, so it never changes or deletes the other kind.
+
+APP_NAME = "YouTube Music CLI.app"
+APP_BUNDLE_ID = "local.ytmusic-cli.launcher"
+APP_EXECUTABLE = "ytmusic-gui"
+APP_LOG_NAME = "ytmusic-cli-app.log"
+APP_MESSAGE = ("Could not start. The package folder may have moved, or its setup may be "
+               "incomplete. Run python3 install.py in the package folder, then install.py --app again.")
+# The largest Info.plist this script will open to read its identifier.
+MAX_PLIST_BYTES = 64 * 1024
+
+
+def app_bundle_path(home: Path) -> Path:
+    """Where the application bundle lives for this user."""
+    return home / "Applications" / APP_NAME
+
+
+def package_version() -> Optional[str]:
+    """The version in the macOS entry file name (14.4.9_Mac.py gives 14.4.9), or None."""
+    entry = find_entry(HERE, SYSTEMS["macos"]["suffix"])
+    if entry is None:
+        return None
+    stem = entry.name[: -len(SYSTEMS["macos"]["suffix"])]
+    return stem if re.fullmatch(r"\d+(\.\d+)+", stem) else None
+
+
+def app_info_plist(version: str) -> Dict[str, object]:
+    """The contents of Info.plist. The identifier is what this script checks for."""
+    return {
+        "CFBundleName": "YouTube Music CLI",
+        "CFBundleDisplayName": "YouTube Music CLI",
+        "CFBundleIdentifier": APP_BUNDLE_ID,
+        "CFBundleExecutable": APP_EXECUTABLE,
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": version,
+        "CFBundleVersion": version,
+        "LSApplicationCategoryType": "public.app-category.music",
+        "NSHighResolutionCapable": True,
+    }
+
+
+def app_script_text(launcher: Path, python: Path) -> str:
+    """The app's program. Every path is shell-quoted; a missing setup shows a dialog, never silence."""
+    log = '"$HOME/Library/Logs/' + APP_LOG_NAME + '"'
+    return "\n".join([
+        "#!/bin/sh",
+        "# Written by install.py (YouTube Music CLI). Starts the window from the package folder.",
+        "# Remove it with: python3 install.py --remove-app",
+        f"LAUNCHER={shlex.quote(str(launcher))}",
+        f"PYTHON={shlex.quote(str(python))}",
+        'if [ ! -x "$LAUNCHER" ] || [ ! -x "$PYTHON" ]; then',
+        f'    echo "YouTube Music CLI: {APP_MESSAGE}" >&2',
+        f"    osascript -e 'display alert \"YouTube Music CLI\" message \"{APP_MESSAGE}\"' "
+        ">/dev/null 2>&1 || true",
+        "    exit 1",
+        "fi",
+        "# Errors from the window go to a log, because Finder hides a program's output.",
+        f"exec \"$LAUNCHER\" gui 2>>{log}",
+        "",
+    ])
+
+
+def _is_our_bundle(path: Path) -> bool:
+    """True when path is a real folder whose Info.plist carries this script's bundle identifier.
+
+    The size is checked before reading, so a huge file is never loaded.
+    """
+    if path.is_symlink() or not path.is_dir():
+        return False
+    plist = path / "Contents" / "Info.plist"
+    if plist.is_symlink() or not plist.is_file():
+        return False
+    try:
+        if plist.stat().st_size > MAX_PLIST_BYTES:
+            return False
+        with plist.open("rb") as handle:
+            data = plistlib.load(handle)
+    except (OSError, ValueError, ExpatError):
+        return False
+    return isinstance(data, dict) and data.get("CFBundleIdentifier") == APP_BUNDLE_ID
+
+
+def write_app_bundle(home: Path, system: str) -> int:
+    """Write the macOS application bundle into ~/Applications. Return 0 on success."""
+    if system != "macos":
+        return fail("the application bundle is for macOS only")
+    launcher = HERE / "ytmusic"
+    # Read from HERE at call time (not the module-level VENV), so the package folder is always the one in use.
+    python = HERE / ".venv" / "bin" / "python"
+    if not launcher.is_file():
+        return fail("the ytmusic launcher is missing; the package is incomplete")
+    if not os.access(launcher, os.X_OK):
+        return fail("ytmusic is not executable; run: chmod +x ytmusic (or python3 install.py)")
+    if not python.is_file():
+        return fail("the private environment is not set up; run python3 install.py first, then run --app again")
+    version = package_version()
+    if version is None:
+        return fail("the entry file name does not give a version (NNN_Mac.py); the package is incomplete")
+    if any(char in str(HERE) for char in "\n\r\x00"):
+        return fail("the package path has a line break in it; move the package to a plainer path")
+    dest = app_bundle_path(home)
+    unsafe = _folder_chain_is_safe(home, dest.parent)
+    if unsafe:
+        return fail(f"{unsafe}; the app was not written. Fix that folder, then run this again")
+    if dest.is_symlink():
+        return fail(f"{dest} is a link; it was left alone. Remove it yourself, then run this again")
+    if os.path.lexists(dest) and not _is_our_bundle(dest):
+        return fail(f"{dest} exists and was not written by this tool; it was left alone")
+    temp: Optional[Path] = None
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Build the whole bundle in a new folder first, then swap it in, so a
+        # failure part-way never leaves a broken app behind.
+        temp = Path(tempfile.mkdtemp(dir=str(dest.parent), prefix=".ytmusic-app-"))
+        contents = temp / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        with (contents / "Info.plist").open("wb") as handle:
+            plistlib.dump(app_info_plist(version), handle)
+        script = contents / "MacOS" / APP_EXECUTABLE
+        script.write_text(app_script_text(launcher, python), encoding="utf-8")
+        os.chmod(script, 0o755)
+        os.chmod(temp, 0o755)
+        if os.path.lexists(dest):
+            shutil.rmtree(dest)
+        os.replace(temp, dest)
+        temp = None
+    except OSError as exc:
+        return fail(f"could not write {dest}: {exc}")
+    finally:
+        if temp is not None:
+            shutil.rmtree(temp, ignore_errors=True)
+    say(f"  [ok]      App written: {dest}")
+    say(f"  Open it from Finder or Spotlight. If it does not open, read ~/Library/Logs/{APP_LOG_NAME}")
+    return 0
+
+
+def remove_app_bundle(home: Path, system: str) -> int:
+    """Delete the application bundle this script wrote. Return 0 when it is gone or was never there."""
+    if system != "macos":
+        return fail("the application bundle is for macOS only")
+    dest = app_bundle_path(home)
+    unsafe = _folder_chain_is_safe(home, dest.parent)
+    if unsafe:
+        return fail(f"{unsafe}; nothing was removed")
+    if dest.is_symlink():
+        return fail(f"{dest} is a link; it was left alone. Remove it yourself")
+    if not os.path.lexists(dest):
+        say("  No application to remove.")
+        return 0
+    if not _is_our_bundle(dest):
+        return fail(f"{dest} was not written by this tool; it was left alone")
+    try:
+        shutil.rmtree(dest)
+    except OSError as exc:
+        return fail(f"could not remove {dest}: {exc}")
+    say(f"  [ok]      Removed the application: {dest}")
+    return 0
+
+
 def parse_args(argv: List[str]) -> Optional[Dict[str, bool]]:
     """Read the options. Returns a dict of flags, or None after printing a usage error."""
-    flags = {"check": False, "force": False, "selfcheck": False}
+    flags = {"check": False, "force": False, "selfcheck": False,
+             "desktop": False, "remove_desktop": False, "app": False, "remove_app": False}
     for arg in argv:
-        if arg in ("--check", "--force", "--selfcheck"):
+        if arg in ("--check", "--force", "--selfcheck", "--desktop", "--app"):
             flags[arg[2:]] = True
+        elif arg == "--remove-desktop":
+            flags["remove_desktop"] = True
+        elif arg == "--remove-app":
+            flags["remove_app"] = True
         elif arg in ("-h", "--help"):
             say(__doc__ or "")
             raise SystemExit(0)
@@ -427,6 +789,23 @@ def main(argv: List[str]) -> int:
     system = current_system()
     if system is None:
         return fail(f"this package supports Linux and macOS, not {sys.platform}")
+    if flags["app"] or flags["remove_app"]:
+        if system != "macos":
+            return fail("--app and --remove-app are for macOS only")
+        home = home_folder()
+        if home is None:
+            return fail("could not find your home folder (HOME is not set to a folder)")
+        if flags["remove_app"]:
+            return remove_app_bundle(home, system)
+        return write_app_bundle(home, system)
+    if flags["desktop"] or flags["remove_desktop"]:
+        if system != "linux":
+            return fail("--desktop and --remove-desktop are for Linux desktops only")
+        home = home_folder()
+        if home is None:
+            return fail("could not find your home folder (HOME is not set to a folder)")
+        if flags["remove_desktop"]:
+            return remove_desktop_entry(home, system)
     entry = find_entry(HERE, SYSTEMS[system]["suffix"])
     if entry is None:
         return fail(f"no single {SYSTEMS[system]['suffix']} entry file found next to install.py")
@@ -464,6 +843,10 @@ def main(argv: List[str]) -> int:
     if code != 0:
         return code
     make_launcher_executable()
+    if flags["desktop"]:
+        code = write_desktop_entry(home, system)
+        if code != 0:
+            return code
     say("")
     say("Setup complete. Try:")
     say('  ./ytmusic search "daft punk"')
@@ -471,9 +854,9 @@ def main(argv: List[str]) -> int:
     say("  ./ytmusic selfcheck     (runs the offline self-check)")
     say("Guide: QUICK START.md (troubleshooting, updates, removal). Overview: README.md")
     if flags["selfcheck"]:
-        self_test = HERE / "tests" / "stress_14_4_8.py"
+        self_test = HERE / "tests" / "stress_14_4_9.py"
         if not self_test.is_file():
-            return fail("tests/stress_14_4_8.py is missing; the package is incomplete")
+            return fail("tests/stress_14_4_9.py is missing; the package is incomplete")
         say("")
         say("Running the offline self-check ...")
         return run_streamed([str(VENV / "bin" / "python"), str(self_test), "--quick", "--offline"], HERE)
