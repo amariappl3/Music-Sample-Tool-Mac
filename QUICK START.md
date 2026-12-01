@@ -217,6 +217,15 @@ launcher and file names, commands, minimum versions, stale wording):
 
     python3 tools/check_docs.py
 
+To change the version name (the launcher and test file names, the code, the README) for a new
+release, commit your work first, then look at the plan before applying it:
+
+    python3 tools/bump_version.py NEW_VERSION --dry-run
+    python3 tools/bump_version.py NEW_VERSION
+
+NEW_VERSION has three numbers, like 1.2.3. It never commits or pushes, and it puts everything
+back if its own checks fail. Do the same in the Linux and the Mac copy.
+
 ## Where things are stored
 
 - Your music library defaults to `~/Music/YTMusic`.

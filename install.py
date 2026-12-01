@@ -617,7 +617,7 @@ def app_bundle_path(home: Path) -> Path:
 
 
 def package_version() -> Optional[str]:
-    """The version in the macOS entry file name (14.4.9_Mac.py gives 14.4.9), or None."""
+    """The three-number version at the start of the macOS entry file's name, or None."""
     entry = find_entry(HERE, SYSTEMS["macos"]["suffix"])
     if entry is None:
         return None

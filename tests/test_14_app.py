@@ -38,6 +38,7 @@ from typing import List
 
 PROJECT = Path(__file__).resolve().parent.parent
 FAILURES: List[str] = []
+FAKE_VERSION = "1.2.3"      # the stand-in package's version; it never has to match the real one
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
@@ -72,7 +73,7 @@ def make_package(root: Path, launcher_mode: int = 0o755, folder_name: str = "pac
     python.parent.mkdir(parents=True, exist_ok=True)
     python.write_text("#!/bin/sh\n", encoding="utf-8")
     os.chmod(python, 0o755)
-    (package / "14.4.9_Mac.py").write_text("# stand-in entry file\n", encoding="utf-8")
+    (package / f"{FAKE_VERSION}_Mac.py").write_text("# stand-in entry file\n", encoding="utf-8")
     return package
 
 
@@ -100,7 +101,7 @@ def main() -> int:
         info = read_plist(bundle) if bundle.is_dir() else {}
         check("1c the identifier is this tool's", info.get("CFBundleIdentifier") == install.APP_BUNDLE_ID, str(info))
         check("1d the version comes from the entry file",
-              info.get("CFBundleShortVersionString") == "14.4.9" and info.get("CFBundleVersion") == "14.4.9", str(info))
+              info.get("CFBundleShortVersionString") == FAKE_VERSION and info.get("CFBundleVersion") == FAKE_VERSION, str(info))
         check("1e the executable named in Info.plist exists", script.is_file() and info.get("CFBundleExecutable") == "ytmusic-gui")
 
         # 2. The program is a valid shell script that starts the launcher, with every path quoted.
