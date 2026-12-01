@@ -1092,6 +1092,25 @@ except ValueError:
     unknown_refused = True
 check("the player's and pages' icons are drawn; an unknown one is a bug, not a blank",
       icons_ok and unknown_refused)
+if not SIMULATED:
+    # The drawing itself, not just "an icon exists" (icons.py keeps its shapes in the _SHAPES table).
+    from ytmusic_gui.icons import _SHAPES, _draw  # noqa: E402
+    pictures = {kind: _draw(kind, QColor("#000000"), 48).toImage() for kind in KINDS}
+    blank = [kind for kind, image in pictures.items()
+             if not any(image.pixelColor(x, y).alpha() for x in range(48) for y in range(48))]
+    check("every icon paints something: none is a blank square", not blank, str(blank))
+    check("no two icons are the same picture",
+          len({bytes(image.constBits()) for image in pictures.values()}) == len(KINDS))
+    # Mirroring moves antialiased edge pixels by a rounding step (at most 2 of 255 was measured);
+    # a wrong icon would differ by far more, so allow 4.
+    mirrored = pictures["next"].flipped(Qt.Orientation.Horizontal)
+    worst = max(abs(pictures["previous"].pixelColor(x, y).alpha() - mirrored.pixelColor(x, y).alpha())
+                for x in range(48) for y in range(48))
+    check("'previous' is 'next' mirrored left to right (edges may differ by rounding)", worst <= 4, f"worst {worst}")
+    check("... and a different icon is not close to it (the check can tell)",
+          max(abs(pictures["stop"].pixelColor(x, y).alpha() - mirrored.pixelColor(x, y).alpha())
+              for x in range(48) for y in range(48)) > 100)
+    check("the list of icon names is the table's keys, in the same order", KINDS == tuple(_SHAPES))
 bad_times = []
 for bad in (float("nan"), float("inf"), -1, True, "10"):
     try:

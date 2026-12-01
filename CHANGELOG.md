@@ -81,6 +81,8 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 - HELP help shows the install, updates from git and (Linux) the application menu entry.
 - CHG  Internal, no change in behaviour: one shared _ui() (constants.py; hardening.py imports it) and one
       shared theme-change handler for the sidebar and player bar (ThemedWidget in ytmusic_gui/common.py).
+- CHG  Internal, no change in behaviour: the window's icons are drawn from one table of names and
+      drawing functions (ytmusic_gui/icons.py). Every icon was checked pixel for pixel against the old drawing.
 
 ## CHANGES IN 14.4.8 (over 14.4.7) — a refused stream link is explained for the track it hit; "Called by" lines checked; help shows the real version
 

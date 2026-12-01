@@ -3,15 +3,15 @@
 Overview: Beginner Guide, chapter "ytmusic_gui/icons.py".
 """
 
+from typing import Callable
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
-
-KINDS = ("play", "pause", "next", "previous", "stop", "listen", "downloads", "logins", "browse", "help")
 
 
 def make_icon(kind: str, color: QColor, disabled: QColor, size: int = 48,
               selected: QColor | None = None) -> QIcon:
-    """An icon of `kind` (see KINDS): `color`; `disabled` when off; `selected` on a selected row.
+    """An icon of `kind` (see KINDS, the names in _SHAPES): `color`; `disabled` when off; `selected` on a selected row.
 
     The greyed version Qt would make on its own is nearly invisible for a
     white icon, hence `disabled`. Raises ValueError for an unknown kind (a bug).
@@ -27,7 +27,7 @@ def make_icon(kind: str, color: QColor, disabled: QColor, size: int = 48,
 
 def _draw(kind: str, color: QColor, size: int) -> QPixmap:
     """One pixmap of make_icon()."""
-    if kind not in KINDS:
+    if kind not in _SHAPES:
         raise ValueError(f"unknown icon: {kind!r}")
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -36,71 +36,137 @@ def _draw(kind: str, color: QColor, size: int) -> QPixmap:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
-        _shape(painter, kind, float(size), color)
+        _SHAPES[kind](_Canvas(painter, float(size), color))
     finally:
         painter.end()
     return pixmap
 
 
-def _shape(painter: QPainter, kind: str, s: float, color: QColor) -> None:
-    """Paint one shape on an s-by-s square (fill = `color`; outlines set their own pen)."""
-    def triangle(left: float, right: float) -> None:
-        """A right-pointing triangle between x=left and x=right, centred vertically."""
-        path = QPainterPath(QPointF(left, s * 0.22))
-        path.lineTo(right, s * 0.5)
-        path.lineTo(left, s * 0.78)
+class _Canvas:
+    """A painter plus the size and colour of one icon, with the few helpers every shape uses.
+
+    Every position and length below is a fraction of the icon's side (0.5 is the middle),
+    so one drawing serves every size. The painter starts with no outline and a fill of the
+    icon's colour; outline() switches to lines.
+    """
+
+    def __init__(self, painter: QPainter, side: float, color: QColor) -> None:
+        self.painter = painter
+        self.side = side
+        self.color = color
+
+    def point(self, x: float, y: float) -> QPointF:
+        """The point at fractions (x, y) of the side."""
+        return QPointF(self.side * x, self.side * y)
+
+    def rect(self, x: float, y: float, width: float, height: float) -> QRectF:
+        """The rectangle at fractions (x, y), width by height."""
+        return QRectF(self.side * x, self.side * y, self.side * width, self.side * height)
+
+    def round_rect(self, x: float, y: float, width: float, height: float, radius: float) -> None:
+        """A filled rectangle with corners rounded by `radius` pixels."""
+        self.painter.drawRoundedRect(self.rect(x, y, width, height), radius, radius)
+
+    def triangle(self, left: float, right: float) -> None:
+        """A filled right-pointing triangle between x=left and x=right, centred vertically."""
+        path = QPainterPath(self.point(left, 0.22))
+        path.lineTo(self.point(right, 0.5))
+        path.lineTo(self.point(left, 0.78))
         path.closeSubpath()
-        painter.drawPath(path)
+        self.painter.drawPath(path)
 
-    def outline(width: float) -> None:
-        """Draw lines, not filled shapes, from here on."""
-        painter.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                            Qt.PenJoinStyle.RoundJoin))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
+    def outline(self, width: float) -> None:
+        """Draw lines of this width (a fraction of the side), not filled shapes, from here on."""
+        self.painter.setPen(QPen(self.color, self.side * width, Qt.PenStyle.SolidLine,
+                                 Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        self.painter.setBrush(Qt.BrushStyle.NoBrush)
 
-    if kind == "play":
-        triangle(s * 0.32, s * 0.78)
-    elif kind == "pause":
-        painter.drawRoundedRect(QRectF(s * 0.28, s * 0.22, s * 0.15, s * 0.56), 2, 2)
-        painter.drawRoundedRect(QRectF(s * 0.57, s * 0.22, s * 0.15, s * 0.56), 2, 2)
-    elif kind == "stop":
-        painter.drawRoundedRect(QRectF(s * 0.27, s * 0.27, s * 0.46, s * 0.46), 3, 3)
-    elif kind in ("next", "previous"):
-        if kind == "previous":
-            painter.translate(s, 0)
-            painter.scale(-1, 1)
-        triangle(s * 0.22, s * 0.64)
-        painter.drawRoundedRect(QRectF(s * 0.66, s * 0.22, s * 0.11, s * 0.56), 2, 2)
-    elif kind == "listen":
-        painter.drawEllipse(QRectF(s * 0.18, s * 0.60, s * 0.30, s * 0.24))
-        painter.drawRect(QRectF(s * 0.40, s * 0.16, s * 0.08, s * 0.58))
-        flag = QPainterPath(QPointF(s * 0.44, s * 0.16))
-        flag.cubicTo(s * 0.60, s * 0.20, s * 0.80, s * 0.30, s * 0.72, s * 0.50)
-        flag.cubicTo(s * 0.70, s * 0.38, s * 0.58, s * 0.32, s * 0.44, s * 0.32)
-        flag.closeSubpath()
-        painter.drawPath(flag)
-    elif kind == "downloads":
-        outline(s * 0.09)
-        painter.drawLine(QPointF(s * 0.5, s * 0.16), QPointF(s * 0.5, s * 0.60))
-        painter.drawPolyline([QPointF(s * 0.30, s * 0.42), QPointF(s * 0.5, s * 0.62),
-                              QPointF(s * 0.70, s * 0.42)])
-        painter.drawPolyline([QPointF(s * 0.18, s * 0.66), QPointF(s * 0.18, s * 0.82),
-                              QPointF(s * 0.82, s * 0.82), QPointF(s * 0.82, s * 0.66)])
-    elif kind == "logins":
-        outline(s * 0.09)
-        painter.drawEllipse(QRectF(s * 0.14, s * 0.30, s * 0.32, s * 0.32))
-        painter.drawLine(QPointF(s * 0.46, s * 0.46), QPointF(s * 0.86, s * 0.46))
-        painter.drawLine(QPointF(s * 0.74, s * 0.46), QPointF(s * 0.74, s * 0.62))
-        painter.drawLine(QPointF(s * 0.86, s * 0.46), QPointF(s * 0.86, s * 0.60))
-    elif kind == "browse":
-        outline(s * 0.09)
-        painter.drawEllipse(QRectF(s * 0.16, s * 0.16, s * 0.44, s * 0.44))
-        painter.drawLine(QPointF(s * 0.54, s * 0.54), QPointF(s * 0.82, s * 0.82))
-    else:
-        outline(s * 0.08)
-        painter.drawEllipse(QRectF(s * 0.12, s * 0.12, s * 0.76, s * 0.76))
-        font = QFont()
-        font.setBold(True)
-        font.setPixelSize(int(s * 0.5))
-        painter.setFont(font)
-        painter.drawText(QRectF(0, 0, s, s), int(Qt.AlignmentFlag.AlignCenter), "?")
+
+def _play(c: _Canvas) -> None:
+    c.triangle(0.32, 0.78)
+
+
+def _pause(c: _Canvas) -> None:
+    c.round_rect(0.28, 0.22, 0.15, 0.56, 2)
+    c.round_rect(0.57, 0.22, 0.15, 0.56, 2)
+
+
+def _stop(c: _Canvas) -> None:
+    c.round_rect(0.27, 0.27, 0.46, 0.46, 3)
+
+
+def _next(c: _Canvas) -> None:
+    c.triangle(0.22, 0.64)
+    c.round_rect(0.66, 0.22, 0.11, 0.56, 2)
+
+
+def _previous(c: _Canvas) -> None:
+    """The next icon, mirrored left to right."""
+    c.painter.translate(c.side, 0)
+    c.painter.scale(-1, 1)
+    _next(c)
+
+
+def _listen(c: _Canvas) -> None:
+    """A music note: head, stem and flag."""
+    c.painter.drawEllipse(c.rect(0.18, 0.60, 0.30, 0.24))
+    c.painter.drawRect(c.rect(0.40, 0.16, 0.08, 0.58))
+    flag = QPainterPath(c.point(0.44, 0.16))
+    flag.cubicTo(c.point(0.60, 0.20), c.point(0.80, 0.30), c.point(0.72, 0.50))
+    flag.cubicTo(c.point(0.70, 0.38), c.point(0.58, 0.32), c.point(0.44, 0.32))
+    flag.closeSubpath()
+    c.painter.drawPath(flag)
+
+
+def _downloads(c: _Canvas) -> None:
+    """An arrow pointing down into a tray."""
+    c.outline(0.09)
+    c.painter.drawLine(c.point(0.5, 0.16), c.point(0.5, 0.60))
+    c.painter.drawPolyline([c.point(0.30, 0.42), c.point(0.5, 0.62), c.point(0.70, 0.42)])
+    c.painter.drawPolyline([c.point(0.18, 0.66), c.point(0.18, 0.82),
+                            c.point(0.82, 0.82), c.point(0.82, 0.66)])
+
+
+def _logins(c: _Canvas) -> None:
+    """A key."""
+    c.outline(0.09)
+    c.painter.drawEllipse(c.rect(0.14, 0.30, 0.32, 0.32))
+    c.painter.drawLine(c.point(0.46, 0.46), c.point(0.86, 0.46))
+    c.painter.drawLine(c.point(0.74, 0.46), c.point(0.74, 0.62))
+    c.painter.drawLine(c.point(0.86, 0.46), c.point(0.86, 0.60))
+
+
+def _browse(c: _Canvas) -> None:
+    """A magnifying glass."""
+    c.outline(0.09)
+    c.painter.drawEllipse(c.rect(0.16, 0.16, 0.44, 0.44))
+    c.painter.drawLine(c.point(0.54, 0.54), c.point(0.82, 0.82))
+
+
+def _help(c: _Canvas) -> None:
+    """A question mark in a circle."""
+    c.outline(0.08)
+    c.painter.drawEllipse(c.rect(0.12, 0.12, 0.76, 0.76))
+    font = QFont()
+    font.setBold(True)
+    font.setPixelSize(int(c.side * 0.5))
+    c.painter.setFont(font)
+    c.painter.drawText(QRectF(0, 0, c.side, c.side), int(Qt.AlignmentFlag.AlignCenter), "?")
+
+
+# Icon name -> the function that draws it. This table is the whole list of icons: KINDS is
+# taken from it, and make_icon() refuses any name that is not a key. To add an icon, write
+# one function above and add one line here (the order below is the order of KINDS).
+_SHAPES: dict[str, Callable[[_Canvas], None]] = {
+    "play": _play,
+    "pause": _pause,
+    "next": _next,
+    "previous": _previous,
+    "stop": _stop,
+    "listen": _listen,
+    "downloads": _downloads,
+    "logins": _logins,
+    "browse": _browse,
+    "help": _help,
+}
+KINDS = tuple(_SHAPES)
