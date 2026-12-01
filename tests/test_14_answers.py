@@ -8,8 +8,8 @@ What it checks, without mpv, yt-dlp, a keyring or the internet:
   2. option 5 (AcoustID) is offered only when AcoustID can run; the others keep their numbers
   3. the window's choices for a question are only the ones the question offers
   4. custom metadata is checked (text, control characters, the track number)
-  5. the background downloader accepts the offered answers, the older words, and
-     refuses the rest (custom without tags, tags with another answer, custom for all)
+  5. the background downloader accepts the offered answers and refuses the rest, including
+     the words older versions used ("skip", "retag", "keep": removed in 15.0.0) (custom without tags, tags with another answer, custom for all)
   6. a custom answer carries its tags to the track; "replace" on a metadata-conflict
      question downloads the track again instead of re-tagging it
 Each check prints PASS or FAIL; the exit code is the number of failures.
@@ -86,8 +86,9 @@ check("the question lists the offered words", session.status()["questions"][0]["
       == ["nothing", "youtube", "custom", "replace"])
 check("an option that is not offered is refused",
       not session.answer_question(item.id, "acoustid")["ok"])
-check("an older word is accepted and means its new answer",
-      session.answer_question(item.id, "skip")["ok"] and item.answer == "nothing", repr(item.answer))
+check("the words older versions used are refused, and nothing is recorded",
+      not any(session.answer_question(item.id, word)["ok"] for word in ("skip", "retag", "keep"))
+      and item.answer is None, repr(item.answer))
 session.questions[0].answer = None
 check("custom without tags is refused", not session.answer_question(item.id, "custom")["ok"])
 check("tags with another answer are refused",

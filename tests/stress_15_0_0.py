@@ -36,9 +36,12 @@ SECTIONS (each result line starts with its letter and number)
     A  Code integrity: entry check, every module on its own and in random
        orders, every function documented, no risky calls
     B  Command line: every 12.2.1 command exists, every help topic prints,
-       hundreds of hostile arguments never crash or echo escape codes
+       hundreds of hostile arguments never crash or echo escape codes;
+       `convert` refusals (no files, missing file, mistyped ~name, bad
+       options) are sentences with the right exit code, never a traceback
     C  Input cleaning under fuzz: thousands of hostile strings through the
-       functions that clean titles, file names, links and IDs
+       functions that clean titles, file names, links and IDs, and the
+       converter's file finder and option checker (C13-C15)
     D  Files under load: many processes writing the queue and the library
        index at once; damaged or hostile files on disk
     E  Logins: `cookies keep` (gpg-agent), repeated and parallel unlocks,
@@ -71,6 +74,22 @@ SECTIONS (each result line starts with its letter and number)
        (tests/test_14_trace.py), both 12.1.10's checks brought up to date;
        the review fixes (tests/test_14_fixes.py: silent errors, stray mpv
        cleanup, untrusted input, the mpv CVE guard);
+       the converter with real ffmpeg: every format pair, Keep/Replace
+       (tests/test_14_convert.py), its window page (test_14_convert_gui.py)
+       and its hardening (test_14_convert_harden.py: the reaper for
+       unfinished files, output caps, a swapped source, hostile names,
+       fuzz, a real Stop, a SIGKILLed run, several processes at once, the
+       per-file lock);
+       playing a track also queues it, with a real mpv
+       (tests/test_14_play_queue.py: the saved queue and mpv's playlist
+       stay one list; `play --no-queue`; a queue that cannot be saved);
+       right-click Copy ID / Copy link (tests/test_14_copy.py); the
+       installer, help docs, desktop entry and version bump
+       (test_14_install.py, test_14_docs.py, test_14_desktop.py,
+       test_14_bump.py); the answer words of download questions
+       (test_14_answers.py), Ctrl-C and interrupts (test_14_interrupts.py),
+       job logs (test_14_job_logs.py), notes (test_14_notes.py) and the
+       15.0.0 checks that need a real gpg (tests/test_15_0_0.py);
        `gui` without a desktop; the window's code checked at start; the
        command line never loads the window
 
@@ -1731,7 +1750,10 @@ try:
                             ("test_14_copy.py", 120),
                             ("test_14_convert.py", 300), ("test_14_convert_gui.py", 300),
                             ("test_14_convert_harden.py", 900),
-                            ("test_14_play_queue.py", 300)):
+                            ("test_14_play_queue.py", 300),
+                            ("test_14_answers.py", 120), ("test_14_interrupts.py", 300),
+                            ("test_14_job_logs.py", 120), ("test_14_notes.py", 300),
+                            ("test_15_0_0.py", 600)):
             run_test_file(name, limit)
 
         # U5: `gui` without a desktop session: one clear line, no Qt crash.
