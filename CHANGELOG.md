@@ -57,7 +57,7 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
-## CHANGES IN 15.0.0 (over 14.4.9) — right-click Copy ID / Copy link, the version helper
+## CHANGES IN 15.0.0 (over 14.4.9) — right-click Copy ID / Copy link, the format converter, the version helper
 
 - NEW  Right-click Copy ID / Copy link on every search or browse result, queue track, and the heading of an
       album or playlist (ytmusic_gui/copy_menu.py). Ctrl+Shift+C / Ctrl+Shift+L do the same for the selected row.
@@ -65,6 +65,16 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       line break, hidden character or look-alike letter is refused); the link is built from the ID, never taken from
       the row; the clipboard is read back, and every failure is reported, never silent. A playlist's VL prefix is
       dropped. tests/test_14_copy.py (81 checks) covers this with real Qt.
+- NEW  Convert: `convert FILE_OR_FOLDER ... --format F [--quality Q] [--sample-rate R] [--channels C] [--recursive]
+      [--keep | --replace] [--default-mode keep|replace] [--yes]` and a Convert page in the window (ytmusic_cli/convert.py,
+      commands_convert.py, ytmusic_gui/convert_panel.py). The new file goes beside the original; Replace deletes the
+      original only after the new file is checked (right codec, about the same length) and moves the library, queue and
+      note along with it. Keep / Replace is a saved choice (default Keep); the window and a script both ask before
+      Replace (a script needs --yes). Runs on its own background runner, so the queue and player are never held up.
+- SEC  Converting never uses a shell; ffmpeg and ffprobe come from trusted folders with a safe environment, files are
+      opened as file: paths only (no network, no playlists), every option comes from a fixed table, work happens in a
+      private temp file that is renamed into place (never over an existing file), limits apply to size, length and
+      file count, and links are never followed. tests/test_14_convert.py and test_14_convert_gui.py cover it.
 - NEW  tools/bump_version.py NEW_VERSION changes the version name wherever it is the current version (the
       launcher and test file names, the code, the README and docstrings), adds an empty CHANGELOG section, and leaves
       history alone. --dry-run shows the plan first; if its own checks fail it puts everything back.

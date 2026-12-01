@@ -27,6 +27,10 @@ from .storage import LastSearch, library_root_from_arg, PersistentQueue
 from .mpv_cleanup import _reap_orphan_mpv
 from .ui import TerminalUI, get_ui, set_ui
 from .ytmusic_api import YouTubeMusic
+from .convert import (
+    CONVERT_FORMATS, ConvertOptions, ConvertResult, FoundFiles, convert_file, convert_options, find_audio_files,
+    replace_setting, store_replace,
+)
 from .commands_player import (
     _json_text, PlayerStatus, PlayOutcome, play_target, playable_target, player_back, player_pause,
     player_quit, player_seek, player_skip, player_status,
@@ -84,6 +88,9 @@ __all__ = [
     "login_import", "login_folder", "login_remove_profile",
     "LoginSettings", "login_settings", "login_overview", "login_choices", "login_use", "login_signin", "login_logout",
     "login_keep", "login_keep_test", "login_user_browsers", "login_set_auth_file",
+    "CopyForms", "copy_forms", "listing_item",
+    "CONVERT_FORMATS", "ConvertOptions", "ConvertResult", "FoundFiles", "convert_file", "convert_options",
+    "find_audio_files", "replace_setting", "store_replace",
 ]
 
 

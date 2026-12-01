@@ -686,6 +686,22 @@ class LibraryIndex:
             }
             self._save_locked()
 
+    def repoint(self, old: Path, new: Path) -> list[str]:
+        """Make every entry whose file is `old` point at `new`; returns the video IDs changed.
+
+        The entry's other details and its download time are kept. Called by: convert._follow_in_library().
+        """
+        changed: list[str] = []
+        with self._lock, _file_lock(self._flock_path):
+            self._reload_locked()
+            for video_id, entry in self._data.items():
+                if entry["path"] == str(old):
+                    entry["path"] = str(new)
+                    changed.append(video_id)
+            if changed:
+                self._save_locked()
+        return changed
+
     def entry_copy(self, video_id: str) -> Optional[dict[str, Any]]:
         """A copy of this video ID's entry (None if there is none), so it can be put back later.
 
@@ -989,6 +1005,23 @@ class PersistentQueue:
             if session_id is not None:
                 self._session_id = session_id
             self._save_locked()
+
+    def retarget(self, old: Path, new: Path) -> int:
+        """Make every queue entry (and the order saved before a shuffle) that plays the file `old` play `new`.
+
+        Returns how many entries were changed. Called by: convert._follow_in_library().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            changed = 0
+            for group in (self._entries, self._before_shuffle or []):
+                for entry in group:
+                    if entry.target == str(old):
+                        entry.target = str(new)
+                        changed += 1
+            if changed:
+                self._save_locked()
+            return changed
 
     def clear(self) -> int:
         """Empty the queue. Returns how many entries were removed.

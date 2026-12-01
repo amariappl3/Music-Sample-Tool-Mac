@@ -154,6 +154,15 @@ def _help(c: _Canvas) -> None:
     c.painter.drawText(QRectF(0, 0, c.side, c.side), int(Qt.AlignmentFlag.AlignCenter), "?")
 
 
+def _convert(c: _Canvas) -> None:
+    """Two arrows, one to the right above one to the left: a change from one thing to another."""
+    c.outline(0.09)
+    c.painter.drawLine(c.point(0.18, 0.34), c.point(0.82, 0.34))
+    c.painter.drawPolyline([c.point(0.64, 0.18), c.point(0.82, 0.34), c.point(0.64, 0.50)])
+    c.painter.drawLine(c.point(0.82, 0.68), c.point(0.18, 0.68))
+    c.painter.drawPolyline([c.point(0.36, 0.52), c.point(0.18, 0.68), c.point(0.36, 0.84)])
+
+
 # Icon name -> the function that draws it. This table is the whole list of icons: KINDS is
 # taken from it, and make_icon() refuses any name that is not a key. To add an icon, write
 # one function above and add one line here (the order below is the order of KINDS).
@@ -167,6 +176,7 @@ _SHAPES: dict[str, Callable[[_Canvas], None]] = {
     "downloads": _downloads,
     "logins": _logins,
     "browse": _browse,
+    "convert": _convert,
     "help": _help,
 }
 KINDS = tuple(_SHAPES)

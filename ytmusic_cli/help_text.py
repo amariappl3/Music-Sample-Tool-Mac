@@ -48,7 +48,7 @@ FIRST START (a new install)
 THE WINDOW
     {prog} gui              opens the window (needs PySide6, which is in
                             requirements.lock).
-    Pages, in the sidebar on the left (Ctrl+1 ... Ctrl+5):
+    Pages, in the sidebar on the left (Ctrl+1 ... Ctrl+6):
       Listen                search (or paste a YouTube link: its tracks are
                             listed); play, add to the queue, download or open
                             a result; the queue (the track playing now in bold)
@@ -64,6 +64,9 @@ THE WINDOW
       Browse                song, album, artist, playlist, related and charts
                             as rows you can play, queue, download or open;
                             lyrics; suggestions (double-click one to search)
+      Convert               change audio files (or a folder) to another format,
+                            beside the originals or replacing them (the
+                            `convert` command)
       Help                  every help topic, and what is terminal-only
     Login for this window   (sidebar) the login Play, Play queue and Download
                             use, like --cookies; anonymous first by default
@@ -335,6 +338,24 @@ DOWNLOAD
                [--default-sample-rate R] [--default-channels CH]
                                  the format (and its settings) every later
                                  download uses
+
+CONVERT (files you already have, any audio file; see `help download` for the settings)
+    {prog} convert FILE_OR_FOLDER ... --format mp3|m4a|opus|flac|wav
+                                      [--quality Q] [--sample-rate R] [--channels CH]
+                                      [--recursive] [--keep | --replace] [--yes]
+    {prog} convert --default-mode keep|replace
+                                      save the choice for every later run
+        The file is decoded and encoded again (real re-encoding); the new file
+        goes beside the original with the new ending, never over another file
+        (a taken name becomes "name (2)"). Tags and cover art are kept. --keep
+        (the default) leaves the original. --replace deletes it, but only
+        after the new file is checked (right kind of audio, about the same
+        length) and the library and queue point at the new file; in a script it
+        needs --yes. A file already in that format is skipped (--replace
+        re-encodes it in place). Folders: their audio files; --recursive adds
+        subfolders. Links are never followed. Lossy to lossy loses a little
+        quality each time, and nothing adds detail that was not there.
+    The window has the same under Convert.
 
 NOTES (your own notes on songs, albums, playlists and artists)
     {prog} note TARGET                show the note on a link or ID

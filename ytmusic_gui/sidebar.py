@@ -16,9 +16,9 @@ from .icons import make_icon
 
 PAGES: tuple[tuple[str, str], ...] = (
     ("Listen", "listen"), ("Downloads", "downloads"), ("Logins", "logins"), ("Browse", "browse"),
-    ("Help", "help"),
+    ("Convert", "convert"), ("Help", "help"),
 )
-LISTEN, DOWNLOADS, LOGINS, BROWSE, HELP = range(len(PAGES))
+LISTEN, DOWNLOADS, LOGINS, BROWSE, CONVERT, HELP = range(len(PAGES))
 _WIDTH = 210              # pixels: wide enough for "Downloads (99)" and the login box
 
 

@@ -22,6 +22,7 @@ from . import settings as window_settings
 from . import theme
 from .bridge import QtUI
 from .browse_panel import BrowsePanel
+from .convert_panel import ConvertPanel
 from .downloads_panel import DownloadsPanel
 from .help_panel import HelpPanel
 from .log_panel import LogPanel
@@ -39,7 +40,7 @@ _STATUS_MS = 8000
 _COPIES_AFTER_MS = 4000
 
 SHORTCUTS = """\
-Ctrl+1 ... Ctrl+5     Listen, Downloads, Logins, Browse, Help
+Ctrl+1 ... Ctrl+6     Listen, Downloads, Logins, Browse, Convert, Help
 Ctrl+F                the search box
 Enter                 search / download / look up (in its box)
 Space                 play or pause, while the result list or the queue has focus
@@ -88,7 +89,8 @@ class MainWindow(QMainWindow):
         self.player = JobRunner("player", self)
         self.poll = JobRunner("poll", self)
         self.logins_runner = JobRunner("logins", self)
-        self._runners = (self.work, self.player, self.poll, self.logins_runner)
+        self.convert_runner = JobRunner("convert", self)      # its own: a long conversion must not hold up the queue
+        self._runners = (self.work, self.player, self.poll, self.logins_runner, self.convert_runner)
 
         self.sidebar = Sidebar()
         login = self.sidebar.login.value
@@ -99,6 +101,7 @@ class MainWindow(QMainWindow):
         self.downloads = DownloadsPanel(self.work, self.poll, self.report, login)
         self.logins = LoginsPanel(self.logins_runner, self.report)
         self.browse = BrowsePanel(self.work, self.report)
+        self.convert = ConvertPanel(self.convert_runner, self.report)
         self.help = HelpPanel()
         self.notes = NotesBox(self.report, lambda: self._settings.notes_editor, self._save_notes_editor)
         # Archival copies are refreshed a few seconds after a note's last save, not at every
@@ -120,7 +123,7 @@ class MainWindow(QMainWindow):
         split.setSizes([600, 420])
         split.setChildrenCollapsible(False)
         self.pages = QStackedWidget()
-        for index, widget in enumerate((split, self.downloads, self.logins, self.browse, self.help)):
+        for index, widget in enumerate((split, self.downloads, self.logins, self.browse, self.convert, self.help)):
             self.pages.addWidget(self._page(PAGES[index][0], widget))
         self.content_split = QSplitter(Qt.Orientation.Vertical)
         self.content_split.addWidget(self.pages)
@@ -583,6 +586,7 @@ class MainWindow(QMainWindow):
             self.queue.set_ready(root)
             self.downloads.set_ready(client)
             self.browse.set_ready(client)
+            self.convert.set_ready(root)
             self.logins.refresh()
             self.report(f"Ready. Library: {root}")
             self.search.words.setFocus()
@@ -609,6 +613,7 @@ class MainWindow(QMainWindow):
         self.player_bar.stop_polling()
         self.queue.stop_polling()
         self.downloads.stop_polling()
+        self.convert.stop_all()
         self._ui.shutdown()
         for runner in self._runners:
             runner.stop()

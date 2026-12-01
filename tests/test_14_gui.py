@@ -704,9 +704,9 @@ s.words.clear()
 
 print("10. the Browse and Help tabs (14.1.0)")
 b = win.browse
-check("the pages: Listen, Downloads, Logins, Browse, Help",
+check("the pages: Listen, Downloads, Logins, Browse, Convert, Help",
       [win.sidebar.text(i).split(" (")[0] for i in range(win.sidebar.pages.count())]
-      == ["Listen", "Downloads", "Logins", "Browse", "Help"] and win.pages.count() == 5)
+      == ["Listen", "Downloads", "Logins", "Browse", "Convert", "Help"] and win.pages.count() == 6)
 b.what.setCurrentIndex(b.what.findData("playlist"))
 check("playlist offers --limit (default 100)", b.limit.isEnabled() and b.limit.value() == 100)
 b.limit.setValue(7)
@@ -980,7 +980,7 @@ win.focus_search()
 check("Ctrl+F goes back to Listen", win.pages.currentIndex() == 0)
 shortcut_keys = {a.shortcut().toString() for a in win.findChildren(type(win.settings_action))}
 check("the shortcuts are set: Ctrl+1..5, Ctrl+L, Ctrl+, Esc, Ctrl+Left/Right",
-      {"Ctrl+1", "Ctrl+5", "Ctrl+L", "Ctrl+,", "Esc", "Ctrl+Left", "Ctrl+Right"} <= shortcut_keys,
+      {"Ctrl+1", "Ctrl+6", "Ctrl+L", "Ctrl+,", "Esc", "Ctrl+Left", "Ctrl+Right"} <= shortcut_keys,
       ", ".join(sorted(shortcut_keys)))
 
 win.set_log_visible(False)

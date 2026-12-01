@@ -666,6 +666,34 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_library_opts(nt)
     _add_output_opts(nt)
 
+    cv = sub.add_parser("convert", help="Change audio files to another format (mp3, m4a, opus, flac, wav)",
+                        description="Convert audio files, or the audio files in folders, to another format by "
+                                    "re-encoding them with ffmpeg. The new file goes beside the original with the "
+                                    "new ending. With --replace the original is deleted, but only after the new "
+                                    "file has been checked. Tags and cover art are kept. Converting between lossy "
+                                    "formats loses a little quality each time; nothing adds detail that was not there.")
+    cv.add_argument("paths", nargs="*", metavar="FILE_OR_FOLDER",
+                    help="Files, or folders (their audio files; --recursive for subfolders too)")
+    cv.add_argument("--format", type=_audio_format_arg, default=None,
+                    help="Convert to: " + ", ".join(f for f in AUDIO_FORMATS if f != "best"))
+    cv.add_argument("--quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
+                    help="A bitrate for m4a/mp3/opus or a bit depth for flac/wav; auto: the encoder's choice "
+                         "(default: m4a 128k, mp3 192k, opus 96k, flac/wav 16bit)")
+    cv.add_argument("--sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
+                    help="48k, 44.1k, or lower for smaller files; auto keeps the file's (default: auto)")
+    cv.add_argument("--channels", type=_channels_arg, default=None, metavar="CH",
+                    help="stereo or mono; auto keeps the file's (default: auto)")
+    cv.add_argument("--recursive", action="store_true", help="Also take the audio files in subfolders")
+    mode = cv.add_mutually_exclusive_group()
+    mode.add_argument("--keep", action="store_true", help="Keep the originals (this run only)")
+    mode.add_argument("--replace", action="store_true",
+                      help="Delete each original once its new file has been checked (this run only)")
+    cv.add_argument("--default-mode", choices=("keep", "replace"), default=None,
+                    help="Save keep or replace as the choice for every later run (alone, it only saves)")
+    cv.add_argument("--yes", action="store_true", help="Do not ask before Replace deletes originals (for scripts)")
+    _add_library_opts(cv)
+    _add_output_opts(cv)
+
     gw = sub.add_parser("gui", help="Open the window (needs PySide6; see `help overview`)",
                         description="Open the YouTube Music window: search, play, the player "
                                     "and the queue. Uses --outdir, --auth and --no-tracker "
@@ -860,6 +888,10 @@ def _run_command(args: argparse.Namespace, use_json: bool, auth_path: Optional[s
     use_tracker = not getattr(args, "no_tracker", False)
     if args.command == "gui":
         return _open_window(outdir_arg, auth_path, use_tracker)
+    if args.command == "convert":
+        # Local files only (ffmpeg): no login is prepared and nothing is asked of YouTube.
+        from .commands_convert import _cmd_convert
+        return _cmd_convert(args, use_json)
     if args.command == "note":
         # Local (notes.json): no login is prepared. auth_path is the checked --auth.
         from .commands_notes import _cmd_note
