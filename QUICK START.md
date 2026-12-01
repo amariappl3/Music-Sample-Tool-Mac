@@ -43,7 +43,7 @@ What each one does:
 |---|---|---|
 | mpv, version 0.42.0 or newer, with yt-dlp support | playing music (the tool stops without it) | **yes** |
 | Python 3.14 | the private environment (the locked libraries were built with it) | **yes** |
-| ffmpeg | writing tags into downloaded files | optional, recommended |
+| ffmpeg (with ffprobe) | writing tags into downloaded files, and the **Convert** tool (it stops with a clear message without them) | optional, recommended |
 | chromaprint (fpcalc) | AcoustID checks of downloads (only when a key is set) | optional |
 | gnupg (gpg) | protecting saved cookie profiles and logins (see `./ytmusic help cookies`) | optional, recommended |
 
@@ -141,6 +141,8 @@ From the package folder:
 This runs the offline self-check (`tests/stress_15_0_0.py --quick --offline`).
 It replays saved YouTube answers, so it needs no network. Add `--only C,D` to
 run some sections, or `--log out.txt` to save the report.
+The Convert tests also need ffmpeg and ffprobe, and the one that plays tracks needs mpv; without them those
+parts are skipped, not failed.
 
 What to expect: every line `PASS`. Some lines are `SKIP`, which is normal:
 `H14` (pip-audit is a developer tool, see the developer tools section) and
@@ -161,6 +163,7 @@ From the package folder:
     ./ytmusic skip
     ./ytmusic pause
     ./ytmusic download "daft punk one more time" --format m4a
+    ./ytmusic convert ~/Music/YTMusic/some-song.m4a --format mp3 --quality 192k
     ./ytmusic gui
 
 ---
@@ -197,6 +200,7 @@ The window uses the same tool and library folder as the commands. Start it from 
 
 - The window opens on your desktop. Run it from Terminal, not from a root shell.
 - Only one window can be open at a time.
+- **Play and the queue:** double-clicking a song, the **Play** button and `./ytmusic play` put the song into the queue as well, right after the track playing now (first when nothing is playing), so it plays next and shows on the **Queue** list. To only play it, tick **Only play it, do not add it to the queue** under **More options** (`play --no-queue`).
 - **Convert audio files:** the **Convert** page (or `convert FILE --format mp3 --quality 192k`) re-encodes files or a folder (`--recursive`) into another format, beside the originals. **Keep** leaves each original; **Replace** deletes it only after the new file is checked, and asks first. Converting lossy to lossy loses a little quality each time, and nothing restores detail a file never had.
 - **Copy an ID or a link:** right-click a search result, a queue track, or the heading of an album or playlist, then choose **Copy ID** or **Copy link**. With a row selected, `Ctrl+Shift+C` copies its ID and `Ctrl+Shift+L` its link (`Cmd` instead of `Ctrl` on a Mac). The ID is the plain YouTube ID (a playlist's own ID, without the `VL` that some pages add), and the link is rebuilt from it. A row whose ID is not usable shows a greyed line and copies nothing.
 - Options: `--outdir FOLDER` (the library folder), `--auth FILE` (a YouTube Music auth file), `--no-tracker` (turns off the play tracker). `./ytmusic help overview` lists them all.

@@ -1,7 +1,8 @@
 # YTMusic Tool
 
 A command-line and window tool for searching, playing, queuing and downloading
-from YouTube Music. Version 15.0.0. Runs on Linux and macOS.
+from YouTube Music, and converting audio files you already have to another
+format. Version 15.0.0. Runs on Linux and macOS.
 
 ## Quick install
 
@@ -29,6 +30,16 @@ For an app icon in ~/Applications, run `python3 install.py --app` (QUICK START.m
 To update a git copy: `git pull`, then `python3 install.py`.
 
 Prefer to do it by hand? QUICK START.md has the manual setup as option 1.
+
+## What it does
+
+- Search, browse, play and queue songs, albums and playlists. Playing a song
+  also puts it in the saved queue, right after the track playing now.
+- Download them in the format and quality you would like (YouTube decides what
+  it offers, so these are preferences).
+- **Convert** audio files or whole folders to mp3, m4a, opus, flac or wav, with
+  the bitrate, sample rate and channels you choose. It needs ffmpeg.
+- Everything works from the command line and from the window (`./ytmusic gui`).
 
 ## Where to read next
 
