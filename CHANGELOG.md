@@ -79,6 +79,8 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       and the tests are named test_14_4_9.py. Nothing else in the program changed behaviour.
 - FIX  tools/check_docs.py: type annotations that mypy rejected (the minimum-version tuples).
 - HELP help shows the install, updates from git and (Linux) the application menu entry.
+- CHG  Internal, no change in behaviour: one shared _ui() (constants.py; hardening.py imports it) and one
+      shared theme-change handler for the sidebar and player bar (ThemedWidget in ytmusic_gui/common.py).
 
 ## CHANGES IN 14.4.8 (over 14.4.7) — a refused stream link is explained for the track it hit; "Called by" lines checked; help shows the real version
 

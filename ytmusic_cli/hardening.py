@@ -17,7 +17,7 @@ import struct
 import sys
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 from .macos import IS_MAC, peer_uid, user_temp_dir
@@ -25,7 +25,7 @@ from .constants import (
     _ALLOWED_HOSTS, _CONTROL_RE, _ID_PREFIXES,
     _INVISIBLE_RE, _KNOWN_CLIENTS, _MAX_INPUT, _MAX_JSON_BYTES, _MAX_METADATA, _MAX_PROMPT,
     _MAX_STREAM_WAIT, _others_can_write, _RAW_ID_RE, _STATE_DIR_NAME,
-    _TRUSTED_YTDLP, BASE_URL,
+    _TRUSTED_YTDLP, _ui, BASE_URL,
     SEARCH_KINDS, YTMusicWrapperError,
 )
 
@@ -870,18 +870,3 @@ def normalize_kind(kind: Optional[str]) -> Optional[str]:
         )
     return key
 
-
-if TYPE_CHECKING:                       # for the type hint only: no import at run time
-    from .ui import TerminalUI
-
-
-def _ui() -> "TerminalUI":
-    """The user interface in use (ui.get_ui()), imported when first needed.
-
-    ui.py imports this module, so this module cannot import ui.py at the
-    top; the import here happens only when a warning is shown, by then
-    both are loaded. Messages then reach the window too, not only a terminal.
-    Called by: the warnings in this module.
-    """
-    from .ui import get_ui
-    return get_ui()

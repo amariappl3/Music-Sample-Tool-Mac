@@ -5,13 +5,13 @@ Overview: Beginner Guide, chapter "ytmusic_gui/sidebar.py".
 
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QListWidget, QVBoxLayout, QWidget
 
 from ytmusic_cli import services
 
-from .common import LoginBox, plain_label
+from .common import LoginBox, ThemedWidget, plain_label
 from .icons import make_icon
 
 PAGES: tuple[tuple[str, str], ...] = (
@@ -22,7 +22,7 @@ LISTEN, DOWNLOADS, LOGINS, BROWSE, HELP = range(len(PAGES))
 _WIDTH = 210              # pixels: wide enough for "Downloads (99)" and the login box
 
 
-class Sidebar(QWidget):
+class Sidebar(ThemedWidget):
     """The page list and the login box.
 
     Signal:
@@ -83,12 +83,6 @@ class Sidebar(QWidget):
             item = self.pages.item(index)
             if item is not None:
                 item.setIcon(make_icon(kind, text, off, selected=on_accent))
-
-    def changeEvent(self, event: QEvent) -> None:
-        """The theme (palette) changed: redraw the icons in the new colours."""
-        if event.type() == QEvent.Type.PaletteChange:
-            self._paint_icons()
-        super().changeEvent(event)
 
     def select(self, index: int) -> None:
         """Show page `index` (as if it was clicked). Called by: MainWindow's menu and shortcuts."""

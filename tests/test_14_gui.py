@@ -950,6 +950,23 @@ check("a 14.1.x window.json (no theme, no log setting) loads with the defaults",
       window_settings.WindowSettings().theme_mode == "system" and window_settings.WindowSettings().show_log)
 next(a for a in win.mode_actions.actions() if a.data() == "system").trigger()
 next(a for a in win.accent_actions.actions() if a.data() == "lavender").trigger()
+
+# The sidebar and the player bar draw icons in the theme's colours. They share one changeEvent
+# (ThemedWidget in ytmusic_gui/common.py): a palette change repaints them, other events do not.
+if not SIMULATED:
+    from PySide6.QtCore import QEvent  # noqa: E402
+    from ytmusic_gui.common import ThemedWidget  # noqa: E402
+    repainted: list[str] = []
+    for name, widget in (("sidebar", win.sidebar), ("player bar", win.player_bar)):
+        widget._paint_icons = lambda n=name: repainted.append(n)  # type: ignore[method-assign]
+        widget.changeEvent(QEvent(QEvent.Type.PaletteChange))
+        widget.changeEvent(QEvent(QEvent.Type.EnabledChange))
+        del widget._paint_icons                    # back to the real method for the rest of the run
+    check("a palette change repaints the sidebar and the player bar icons; other events do not",
+          repainted == ["sidebar", "player bar"], str(repainted))
+    check("one shared changeEvent serves both (neither class has its own copy)",
+          all(isinstance(w, ThemedWidget) and "changeEvent" not in type(w).__dict__
+              for w in (win.sidebar, win.player_bar)))
 colors = theme.colors(win)
 check("the custom-drawn rows use the theme's colours", colors.accent.name() in ("#6e56cf", "#b9a8f5"))
 

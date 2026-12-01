@@ -870,7 +870,8 @@ def _ui() -> "TerminalUI":
     ui.py imports this module, so this module cannot import ui.py at the
     top; the import here happens only when a warning is shown, by then
     both are loaded. Messages then reach the window too, not only a terminal.
-    Called by: the warnings in this module.
+    Defined once, here; hardening.py imports it (it already imports this module).
+    Called by: the warnings in this module and in hardening.py.
     """
     from .ui import get_ui
     return get_ui()

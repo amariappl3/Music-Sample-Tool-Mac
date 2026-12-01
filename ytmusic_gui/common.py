@@ -5,7 +5,7 @@ Overview: Beginner Guide, chapter "ytmusic_gui/common.py".
 
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QKeyEvent, QPaintEvent, QPainter, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
@@ -154,6 +154,25 @@ class DeferredRefresh:
         """The poller is free again: run a refresh that had to wait."""
         if not busy and self._again:
             self.refresh()
+
+
+class ThemedWidget(QWidget):
+    """A widget with icons that must be redrawn when the light/dark theme changes.
+
+    Qt sends a PaletteChange event when the theme changes; icons drawn in the old
+    colours would then be hard to see. A subclass defines _paint_icons() (draw
+    every icon from the current palette) and calls it once when it is built.
+    Used by: Sidebar, PlayerBar.
+    """
+
+    def _paint_icons(self) -> None:
+        raise NotImplementedError
+
+    def changeEvent(self, event: QEvent) -> None:
+        """The theme (palette) changed: redraw the icons in the new colours."""
+        if event.type() == QEvent.Type.PaletteChange:
+            self._paint_icons()
+        super().changeEvent(event)
 
 
 class OptionsSection(QWidget):

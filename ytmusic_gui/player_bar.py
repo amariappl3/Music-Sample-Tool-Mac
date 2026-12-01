@@ -5,7 +5,7 @@ Overview: Beginner Guide, chapter "ytmusic_gui/player_bar.py".
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QHBoxLayout, QProxyStyle, QSizePolicy, QSlider, QStyle, QStyleHintReturn, QStyleOption, QToolButton,
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from ytmusic_cli import services
 
-from .common import DeferredRefresh, format_time, plain_label
+from .common import DeferredRefresh, ThemedWidget, format_time, plain_label
 from .icons import make_icon
 from .workers import JobRunner
 
@@ -34,7 +34,7 @@ class _ClickJumpsStyle(QProxyStyle):
         return super().styleHint(hint, option, widget, returnData)
 
 
-class PlayerBar(QWidget, DeferredRefresh):
+class PlayerBar(ThemedWidget, DeferredRefresh):
     """Previous / Play-Pause / Next / Stop, the current title, and the progress you can jump in.
 
     Signal:
@@ -137,12 +137,6 @@ class PlayerBar(QWidget, DeferredRefresh):
         self._play_icon = make_icon("play", on_accent, off)
         self._pause_icon = make_icon("pause", on_accent, off)
         self._show_play_state()
-
-    def changeEvent(self, event: QEvent) -> None:
-        """The theme (palette) changed: redraw the icons in the new colours."""
-        if event.type() == QEvent.Type.PaletteChange:
-            self._paint_icons()
-        super().changeEvent(event)
 
     def _show_play_state(self) -> None:
         """The big button shows Pause while playing, Play otherwise."""
