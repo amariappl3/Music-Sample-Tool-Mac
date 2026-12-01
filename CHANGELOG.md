@@ -75,6 +75,12 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       opened as file: paths only (no network, no playlists), every option comes from a fixed table, work happens in a
       private temp file that is renamed into place (never over an existing file), limits apply to size, length and
       file count, and links are never followed. tests/test_14_convert.py and test_14_convert_gui.py cover it.
+- CHG  Downloads: format and quality are described as preferences, not guarantees (YouTube decides what it
+      offers). `download` no longer takes --sample-rate, --channels, --default-sample-rate or --default-channels,
+      and the Downloads page has one quality box (not three): they live on Convert, which changes a file you
+      already have. The old options still parse and are refused with a sentence that names `convert`; a queued
+      track from an older client that asks for one is refused, never quietly downloaded without it. Saved 14.x
+      sample-rate/channel settings are ignored. `download --default-quality` and Make default are unchanged.
 - NEW  tools/bump_version.py NEW_VERSION changes the version name wherever it is the current version (the
       launcher and test file names, the code, the README and docstrings), adds an empty CHANGELOG section, and leaves
       history alone. --dry-run shows the plan first; if its own checks fail it puts everything back.

@@ -524,17 +524,9 @@ def _build_parser() -> argparse.ArgumentParser:
                          "balanced one: m4a 128k, mp3 192k, opus 96k, flac/wav 16bit)")
     dl.add_argument("--default-quality", type=_audio_quality_arg, default=None, metavar="QUALITY",
                     help="Save QUALITY as the default for the format in use (each format keeps its own)")
-    dl.add_argument("--sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
-                    help="Sample rate for this download only: 48k, 44.1k, or lower for smaller files "
-                         "(32k, 22.05k, 16k); auto keeps YouTube's (default: your saved one for the "
-                         "format, else auto; opus is always 48k)")
-    dl.add_argument("--default-sample-rate", type=_sample_rate_arg, default=None, metavar="RATE",
-                    help="Save RATE as the default sample rate for the format in use")
-    dl.add_argument("--channels", type=_channels_arg, default=None, metavar="CH",
-                    help="Channels for this download only: stereo or mono (smaller); auto keeps "
-                         "YouTube's (default: your saved choice for the format, else auto)")
-    dl.add_argument("--default-channels", type=_channels_arg, default=None, metavar="CH",
-                    help="Save CH as the default channels for the format in use")
+    for removed in ("--sample-rate", "--default-sample-rate", "--channels", "--default-channels"):
+        # Removed in 15.0.0 (see `convert`); still parsed, so _cmd_download() can say what to do instead.
+        dl.add_argument(removed, default=None, metavar="X", help=argparse.SUPPRESS)
     dl.add_argument("--default-format", type=_audio_format_arg, default=None, metavar="FORMAT",
                     help="Save FORMAT as the default for every later download "
                          "(alone, it only saves; with a TARGET it also downloads)")

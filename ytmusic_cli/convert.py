@@ -180,7 +180,7 @@ def ffmpeg_args(options: ConvertOptions, probe: _Probe) -> tuple[str, ...]:
     """The ffmpeg options for the output: what to keep, the codec, the quality, the rate, the channels.
 
     Every value comes from a fixed table (the checks in convert_options() ran before); nothing from the
-    file or the user's text is put into an option. Called by: convert_file().
+    file or the user's text is put into an option. Called by: _run_ffmpeg().
     """
     args: list[str] = ["-map", f"0:{probe.audio_index}"]
     if probe.cover_index is not None and options.format in _COVER_FORMATS:
@@ -219,6 +219,7 @@ def find_audio_files(paths: list[str], recursive: bool = False) -> FoundFiles:
     seen: set[str] = set()
 
     def add(path: Path) -> bool:
+        """Add one file once; False when the file limit stops the search."""
         key = str(path)
         if key in seen:
             return True

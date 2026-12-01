@@ -52,9 +52,10 @@ THE WINDOW
       Listen                search (or paste a YouTube link: its tracks are
                             listed); play, add to the queue, download or open
                             a result; the queue (the track playing now in bold)
-      Downloads             download a song, album or playlist (the format: the
-                            saved default, or one picked for the next download;
-                            "Make default"); watch the
+      Downloads             download a song, album or playlist (the format and
+                            quality you would like: the saved default, or one
+                            picked for the next download; "Make default");
+                            watch the
                             background downloader; answer its questions (the
                             sidebar counts them)
       Logins                `cookies status`; the default login; sign in with a
@@ -323,7 +324,6 @@ WINDOW
 DOWNLOAD
     {prog} download TARGET [--kind song|album|playlist] [--index N]
                [--format m4a|mp3|opus|flac|wav|best] [--quality Q]
-               [--sample-rate R] [--channels auto|stereo|mono]
                [--parallel N] [--video]
                [--limit N] [--skip-existing | --no-skip-existing] [--yes]
                [--wait] [-q | --quiet] [--cookies SOURCE]
@@ -335,11 +335,10 @@ DOWNLOAD
                                  (kept 48 hours; job numbers are in --status)
     {prog} download --stop       end the background downloader
     {prog} download --default-format FORMAT [--default-quality Q]
-               [--default-sample-rate R] [--default-channels CH]
-                                 the format (and its settings) every later
-                                 download uses
+                                 the format (and quality) every later
+                                 download uses (preferences: see FORMAT AND QUALITY)
 
-CONVERT (files you already have, any audio file; see `help download` for the settings)
+CONVERT (files you already have, any audio file; download first, then change the file)
     {prog} convert FILE_OR_FOLDER ... --format mp3|m4a|opus|flac|wav
                                       [--quality Q] [--sample-rate R] [--channels CH]
                                       [--recursive] [--keep | --replace] [--yes]
@@ -355,6 +354,15 @@ CONVERT (files you already have, any audio file; see `help download` for the set
         re-encodes it in place). Folders: their audio files; --recursive adds
         subfolders. Links are never followed. Lossy to lossy loses a little
         quality each time, and nothing adds detail that was not there.
+        --quality: a bitrate (m4a 64k-256k, mp3 64k-320k, opus 32k-160k) or a
+        bit depth (flac, wav: 16bit, 24bit); without it, a balanced one.
+        --sample-rate: auto (the file's own), 48k, 44.1k (CD, older players),
+        or lower for smaller files: 32k, 22.05k (speech), 16k (phone); opus is
+        always 48k. --channels: auto, stereo, or mono (one channel: smaller).
+        Low settings are for small files on purpose: 22.05k or 16k mono suits
+        speech; music loses its highs. A bitrate the encoder cannot give at that
+        rate (mp3 below 32k: up to 160k; m4a: 6 x the rate per channel) is refused,
+        not quietly lowered.
     The window has the same under Convert.
 
 NOTES (your own notes on songs, albums, playlists and artists)
@@ -402,15 +410,8 @@ WHAT THE OPTIONS MEAN
                       format, else a balance of sound and size (m4a 128k,
                       mp3 192k, opus 96k, flac/wav 16bit). Higher is bigger,
                       never better than YouTube's audio; lower saves space.
-    --sample-rate R   (download) auto (as YouTube sends it, 48 kHz), 48k,
-                      44.1k (CD's, for older players), or lower for smaller
-                      files: 32k, 22.05k (speech), 16k (phone). Opus: auto.
-    --channels CH     (download) auto (as YouTube sends it, stereo),
-                      stereo, or mono (one channel: smaller).
     --default-quality Q (download) save Q for the format in use (--format,
                       or your default); alone it only saves it.
-    --default-sample-rate R (download) the same, for the sample rate.
-    --default-channels CH (download) the same, for the channels.
     --limit N         how many results to fetch, or playlist tracks to take.
     --use-last        reuse the results of your last `search`.
     --from-cache      same, and --index must refer to that saved list.
@@ -587,8 +588,14 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
     TARGET is a search phrase, an ID, or a URL. Files are saved as
     <library>/<Artist>/<Album>/<title> [<id>].<ext>.
 
-FORMAT, QUALITY, SAMPLE RATE AND CHANNELS
-    --format picks the file type; --quality how it is encoded:
+FORMAT AND QUALITY
+    --format picks the file type you would like; --quality how it is encoded.
+    Both are PREFERENCES, not guarantees: YouTube decides what it offers, and
+    what you get can differ (a format YouTube does not have is converted; a
+    quality cannot add detail the audio never had). That is what `convert` is
+    for: change a file you already have, including its sample rate and
+    channels (`{prog} convert FILE --format mp3 --quality 192k --sample-rate 44.1k`).
+    The choices:
         m4a      64k 96k 128k* 160k 192k 256k, or auto
         mp3      64k 96k 128k 160k 192k* 256k 320k, or auto
         opus     32k 48k 64k 96k* 128k 160k, or auto
@@ -598,16 +605,11 @@ FORMAT, QUALITY, SAMPLE RATE AND CHANNELS
     * the built-in default: a balance of sound and size. "auto" keeps
     YouTube's own stream where it already is the format (m4a, opus). A
     bitrate is always applied: when YouTube's stream is already AAC or
-    Opus, the tool re-encodes it itself. --sample-rate: auto (as YouTube
-    sends it, 48 kHz), 48k, 44.1k, 32k, 22.05k or 16k; opus is always
-    48 kHz. --channels: auto (as sent, stereo), stereo or mono.
-    Low settings are for small files on purpose: 22.05k or 16k with mono
-    suits speech (talks, audiobooks); music loses its highs. Below 32k,
-    mp3 can go up to 160k; m4a up to 6 x the rate per channel (16k mono:
-    96k). A higher bitrate there is refused, not quietly lowered.
-    Each format keeps its own saved quality, sample rate and channels
-    (--default-quality, --default-sample-rate, --default-channels, or Make
-    default on the window's Downloads page). YouTube's audio is about
+    Opus, the tool re-encodes it itself.
+    `download` no longer takes --sample-rate or --channels (they say so and
+    point to `convert`, never quietly ignored). Each format keeps its own
+    saved quality (--default-quality, or Make default on the window's
+    Downloads page). YouTube's audio is about
     128-160 kbps, compressed: a higher setting gives a bigger file, never
     more detail; a lower one saves space and loses a little.
 

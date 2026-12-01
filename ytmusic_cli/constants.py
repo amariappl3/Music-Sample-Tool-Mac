@@ -449,8 +449,7 @@ def encoding_problem(audio_format: str, quality: str, rate: str, channels: str =
     channels_problem), and the bitrate must be one the encoder can really
     give at that sample rate (_max_kbps): otherwise ffmpeg would quietly
     make a different file than the one asked for.
-    Called by: background._task_from_dict(), commands_download._fill_and_check_encoding(),
-    cookie_files.saved_settings_problem(), services.start_download(), download._encoding_plan().
+    Called by: convert.convert_options().
     """
     problem = (quality_problem(audio_format, quality) or sample_rate_problem(audio_format, rate)
                or channels_problem(audio_format, channels))

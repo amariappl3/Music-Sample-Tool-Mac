@@ -20,7 +20,7 @@ from .constants import (
     _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
     _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
     _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
-    FALLBACK_ARTIST, YTMusicWrapperError, encoding_problem,
+    FALLBACK_ARTIST, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
     _clamp_text, _env_flag, _is_valid_id, _new_staging_dir, _peer_credentials_ok,
@@ -70,8 +70,6 @@ _TASK_FIELD_TYPES: dict[str, type] = {
 _TASK_OPTIONAL_TYPES: dict[str, type] = {
     "track_number": int, "track_total": int, "cookie_source": str,
     "audio_quality": str,
-    "sample_rate": str,
-    "channels": str,
 }
 
 
@@ -107,10 +105,12 @@ def _task_from_dict(data: Any) -> TrackTask:
         raise YTMusicWrapperError("a track's link does not match its video ID")
     if values["audio_format"] not in AUDIO_FORMATS:
         raise YTMusicWrapperError("a track has an unknown audio format")
-    for key in ("audio_quality", "sample_rate", "channels"):
-        values[key] = values[key] or "auto"
-    problem = encoding_problem(values["audio_format"], values["audio_quality"],
-                               values["sample_rate"], values["channels"])
+    values["audio_quality"] = values["audio_quality"] or "auto"
+    for legacy in ("sample_rate", "channels"):       # sent by a 14.x client: no longer set while downloading
+        if data.get(legacy) not in (None, "auto"):
+            raise YTMusicWrapperError(f"a track asks for a {legacy.replace('_', ' ')}: downloads no longer set one "
+                                      "(change a finished file with the convert command)")
+    problem = quality_problem(values["audio_format"], values["audio_quality"])
     if problem:
         raise YTMusicWrapperError("a track's encoding settings cannot be used: " + _clamp_text(problem, 160))
     for key in ("title", "artist", "album"):
@@ -990,10 +990,11 @@ class DownloaderSession:
             if not isinstance(request, dict):
                 raise ValueError("request is not an object")
             op = request.get("op")
-            # "add2", "add3" and "add4": the same as "add";
-            # tracks may carry audio_quality (add2), sample_rate (add3) and channels
-            # (add4). Clients send the newest, so a downloader started by an OLDER
-            # version answers "unknown request" instead of quietly ignoring a setting.
+            # "add2", "add3" and "add4": the same as "add"; tracks may carry
+            # audio_quality (add2). Clients send "add2", so a downloader started by
+            # a version older than that answers "unknown request" instead of
+            # quietly ignoring the quality. (add3/add4 came from clients that also sent a
+            # sample rate or channels; _task_from_dict() refuses those settings.)
             if op in ("add", "add2", "add3", "add4"):
                 reply = self.add_job(request)
             elif op == "status":

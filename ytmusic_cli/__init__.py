@@ -61,6 +61,9 @@ MODULE MAP (15.0.0)   (the window, ytmusic_gui, has its own map in its __init__.
     commands_album.py  14        album lookup and filling the gaps in an album
     commands_queue.py  14        `queue`
     commands_download.py 14      `download`, --status, --stop
+    convert.py        -          changing audio files to another format (ffprobe checks,
+                                 ffmpeg re-encodes, Keep / Replace)
+    commands_convert.py 14       `convert`
     services.py       -          the shared core the window uses: search,
                                  play, the player and the queue, as data
     cli.py            13, 15     argparse and main()

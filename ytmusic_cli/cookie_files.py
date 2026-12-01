@@ -15,8 +15,7 @@ from .constants import (
     _BROWSERS, _CONTROL_RE, _COOKIE_CONFIG_MAX_BYTES, _COOKIE_CONFIG_NAME, _COOKIE_CONTEXTS,
     _COOKIE_DEFAULT_FOLDER, _COOKIE_DOMAINS, _COOKIE_MAX_BYTES, _MAX_INPUT,
     _MPV_COOKIE_COPY, _PROFILE_NAME_RE, _STATE_DIR_NAME, AUDIO_FORMATS, DEFAULT_AUDIO_FORMAT,
-    DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE, PROG, channels_problem, default_quality, encoding_problem,
-    quality_problem, sample_rate_problem,
+    PROG, default_quality, quality_problem,
     YTMusicWrapperError,
 )
 from .hardening import (
@@ -258,8 +257,6 @@ def store_download_format(value: str) -> str:
 
 _PER_FORMAT_SETTINGS: dict[str, tuple[str, str, Callable[[str, str], Optional[str]], Callable[[str], str]]] = {
     "quality": ("download_quality", "quality", quality_problem, default_quality),
-    "sample_rate": ("download_sample_rate", "sample rate", sample_rate_problem, lambda _fmt: DEFAULT_SAMPLE_RATE),
-    "channels": ("download_channels", "channels", channels_problem, lambda _fmt: DEFAULT_CHANNELS),
 }
 
 
@@ -267,7 +264,7 @@ def _saved_per_format(setting: str, audio_format: str) -> str:
     """The saved value of a per-format setting, else its built-in default.
 
     A saved value the format cannot take is ignored with a warning (never used).
-    Called by: saved_download_quality(), saved_sample_rate(), saved_channels().
+    Called by: saved_download_quality().
     """
     key, name, problem, builtin = _PER_FORMAT_SETTINGS[setting]
     try:
@@ -288,7 +285,7 @@ def _saved_per_format(setting: str, audio_format: str) -> str:
 def _store_per_format(setting: str, audio_format: str, value: str) -> str:
     """Save `value` for `audio_format`; the built-in default removes the entry. Returns what to say.
 
-    Called by: store_download_quality(), store_sample_rate(), store_channels().
+    Called by: store_download_quality().
     """
     key, name, problem, builtin = _PER_FORMAT_SETTINGS[setting]
     value = _strip_control(str(value or "")).strip().lower()
@@ -316,7 +313,7 @@ def saved_download_quality(audio_format: str) -> str:
     Each format keeps its own ("download_quality": {"mp3": "320k", ...} in the
     settings file), because a bitrate means nothing to flac and a bit depth
     nothing to mp3. Called by: commands_download._fill_and_check_encoding(), commands_download._cmd_download_status(),
-    saved_settings_problem(), services.start_download(), services.download_quality_default().
+    services.start_download(), services.download_quality_default().
     """
     return _saved_per_format("quality", audio_format)
 
@@ -327,51 +324,6 @@ def store_download_quality(audio_format: str, value: str) -> str:
     Called by: commands_download._save_new_defaults(), services.set_download_quality_default().
     """
     return _store_per_format("quality", audio_format, value)
-
-
-def saved_sample_rate(audio_format: str) -> str:
-    """The sample rate downloads in `audio_format` use when none is given: saved, else "auto".
-
-    Called by: commands_download._fill_and_check_encoding(), commands_download._cmd_download_status(),
-    saved_settings_problem(), services.start_download(), services.download_sample_rate_default().
-    """
-    return _saved_per_format("sample_rate", audio_format)
-
-
-def store_sample_rate(audio_format: str, value: str) -> str:
-    """Save `value` as the default sample rate for `audio_format`; returns what to say.
-
-    Called by: commands_download._save_new_defaults(), services.set_download_sample_rate_default().
-    """
-    return _store_per_format("sample_rate", audio_format, value)
-
-
-def saved_channels(audio_format: str) -> str:
-    """The channels downloads in `audio_format` use when none are given: saved, else "auto".
-
-    Called by: commands_download._fill_and_check_encoding(), commands_download._cmd_download_status(),
-    saved_settings_problem(), services.start_download(), services.download_channels_default().
-    """
-    return _saved_per_format("channels", audio_format)
-
-
-def store_channels(audio_format: str, value: str) -> str:
-    """Save `value` as the default channels for `audio_format`; returns what to say.
-
-    Called by: commands_download._save_new_defaults(), services.set_download_channels_default().
-    """
-    return _store_per_format("channels", audio_format, value)
-
-
-def saved_settings_problem(audio_format: str) -> Optional[str]:
-    """Why the saved quality, sample rate and channels of `audio_format` cannot make a file together, or None.
-
-    Each one is checked alone when it is saved; this checks them together, so saving a low sample rate can warn that the saved bitrate
-    no longer fits it, instead of every later download being refused
-    without notice. Called by: commands_download._save_new_defaults(), services.download_defaults_problem().
-    """
-    return encoding_problem(audio_format, saved_download_quality(audio_format),
-                            saved_sample_rate(audio_format), saved_channels(audio_format))
 
 
 def _saved_auth_file() -> Optional[str]:

@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 from .constants import (
     _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_PROMPT_INVALID, AUDIO_QUALITIES, PROG,
-    YTMusicWrapperError, encoding_problem,
+    YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _validate_prompt_input, extract_id, song_url,
@@ -23,8 +23,8 @@ from .downloader_state import _notice_active, _notice_set
 from .job_notes import read_job_log
 from .keyring_logins import _hand_over_unlocked
 from .cookie_files import (
-    _describe_cookie_text, saved_channels, saved_download_format, saved_download_quality, saved_sample_rate,
-    saved_settings_problem, store_channels, store_download_format, store_download_quality, store_sample_rate,
+    _describe_cookie_text, saved_download_format, saved_download_quality,
+    store_download_format, store_download_quality,
 )
 from .signin import _open_login, _saved_login
 from .download import _build_tasks, download_tracks, TrackTask
@@ -151,6 +151,7 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         return _cmd_download_status(use_json)
     if getattr(args, "stop", False):
         return _cmd_download_stop(use_json)
+    _refuse_removed_options(args)
     outdir = getattr(args, "outdir", _DEFAULT_LIBRARY)
     target = _clamp_text(args.target or "", _MAX_INPUT).strip()
     use_last = bool(getattr(args, "use_last", False))
@@ -189,11 +190,29 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     return _download_and_wait(args, yt, plan, verify_tags, use_json)
 
 
+_REMOVED_OPTIONS = ("sample_rate", "default_sample_rate", "channels", "default_channels")
+
+
+def _refuse_removed_options(args: argparse.Namespace) -> None:
+    """Refuse --sample-rate, --channels and their --default-* forms (removed in 15.0.0) with a way forward.
+
+    The options still parse, so a script that used one gets this sentence, not "unrecognized
+    arguments", and never a download that quietly ignored the setting. Called by: _cmd_download().
+    """
+    for name in _REMOVED_OPTIONS:
+        if getattr(args, name, None) is not None:
+            flag = "--" + name.replace("_", "-")
+            raise YTMusicWrapperError(
+                f"download no longer sets the sample rate or channels ({flag}). YouTube decides what it offers, "
+                f"so download first, then change the file: {PROG} convert FILE --format mp3 "
+                "--sample-rate 44.1k --channels mono")
+
+
 def _save_new_defaults(args: argparse.Namespace, use_json: bool) -> dict[str, str]:
     """Store any --default-* options given, say so, and return what was saved.
 
     Also settles args.format (the option, else the saved default) because the
-    saved quality, sample rate and channels are kept per format.
+    saved quality is kept per format.
     Called by: _cmd_download().
     """
     saved: dict[str, str] = {}
@@ -210,38 +229,16 @@ def _save_new_defaults(args: argparse.Namespace, use_json: bool) -> dict[str, st
         message = store_download_quality(args.format, new_quality)
         if not use_json:
             print(message)
-    new_rate = getattr(args, "default_sample_rate", None)
-    if new_rate:
-        saved["default_sample_rate"] = new_rate
-        message = store_sample_rate(args.format, new_rate)
-        if not use_json:
-            print(message)
-    new_channels = getattr(args, "default_channels", None)
-    if new_channels:
-        saved["default_channels"] = new_channels
-        message = store_channels(args.format, new_channels)
-        if not use_json:
-            print(message)
-    clash = saved_settings_problem(args.format) if any(k != "default_format" for k in saved) else None
-    if clash:
-        saved["warning"] = clash
-        if not use_json:
-            print(f"Note: the saved {args.format} settings do not fit together yet: {clash} Until you "
-                  f"change one, each {args.format} download is refused unless it picks settings that fit.",
-                  file=sys.stderr)
     return saved
 
 
 def _fill_and_check_encoding(args: argparse.Namespace) -> None:
-    """Fill quality, sample rate and channels from the saved defaults; refuse a combination that does not fit.
+    """Fill the quality from the saved default; refuse one the format cannot take.
 
-    Raises YTMusicWrapperError naming the clash (same text as before the split).
-    Called by: _cmd_download().
+    Raises YTMusicWrapperError naming the problem. Called by: _cmd_download().
     """
     args.quality = getattr(args, "quality", None) or saved_download_quality(args.format)
-    args.sample_rate = getattr(args, "sample_rate", None) or saved_sample_rate(args.format)
-    args.channels = getattr(args, "channels", None) or saved_channels(args.format)
-    problem = encoding_problem(args.format, args.quality, args.sample_rate, args.channels)
+    problem = quality_problem(args.format, args.quality)
     if problem:
         raise YTMusicWrapperError(problem)
 
@@ -264,7 +261,6 @@ def _download_in_background(args: argparse.Namespace, yt: YouTubeMusic, plan: Do
         track_total=album_track_total, skip_existing=args.skip_existing,
         keep_video=args.video, cookie_source=cookie_source,
         verify_sidecar=verify_tags, audio_quality=args.quality,
-        sample_rate=args.sample_rate, channels=args.channels,
     )
     return _queue_download(
         tasks, kind, album_track_total if kind == "album" else None,
@@ -282,8 +278,7 @@ def _download_and_wait(args: argparse.Namespace, yt: YouTubeMusic, plan: Downloa
     cookie_source = args.cookie_source
     print(
         f"Downloading {len(tracks)} track(s) into {yt.library_root} "
-        f"(format={args.format}, quality={args.quality}, sample rate={args.sample_rate}, "
-        f"channels={args.channels}, "
+        f"(format={args.format}, quality={args.quality}, "
         f"parallel={args.parallel}) ...",
         file=sys.stderr,
     )
@@ -297,14 +292,13 @@ def _download_and_wait(args: argparse.Namespace, yt: YouTubeMusic, plan: Downloa
         library=yt.library, verify_sidecar=verify_tags,
         show_progress=not getattr(args, "quiet", False),
         assume_yes=bool(getattr(args, "yes", False)),
-        audio_quality=args.quality, sample_rate=args.sample_rate, channels=args.channels,
+        audio_quality=args.quality,
     )
     ok = sum(1 for _u, success, _m in outcomes if success)
     failed = [(u, m) for u, success, m in outcomes if not success]
     if use_json:
         _print_json({
             "outdir": str(yt.library_root), "format": args.format, "quality": args.quality,
-            "sample_rate": args.sample_rate, "channels": args.channels,
             "requested": len(tracks), "succeeded": ok,
             "failed": [{"url": _clamp_text(u, 500),
                         "error": _clamp_text(m, 500)} for u, m in failed],
@@ -328,7 +322,7 @@ def _send_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *
     Called by: _queue_download(), services.start_download().
     """
     reply = _dl_request({
-        "op": "add4", "kind": kind, "mode": "yes" if yes else "park",
+        "op": "add2", "kind": kind, "mode": "yes" if yes else "park",
         "expected": expected, "tasks": [asdict(task) for task in tasks],
     }, start=True)
     if reply is None:
@@ -686,16 +680,13 @@ def _cmd_download_status(use_json: bool) -> int:
         _print_json({"running": reply is not None,
                      "status": ({k: v for k, v in reply.items() if k != "ok"} if reply else None),
                      "reports": reports, "default_format": saved_download_format(),
-                     "default_quality": {fmt: saved_download_quality(fmt) for fmt in AUDIO_QUALITIES},
-                     "default_sample_rate": {fmt: saved_sample_rate(fmt) for fmt in AUDIO_QUALITIES},
-                     "default_channels": {fmt: saved_channels(fmt) for fmt in AUDIO_QUALITIES}})
+                     "default_quality": {fmt: saved_download_quality(fmt) for fmt in AUDIO_QUALITIES}})
         return 0
     for line in _status_lines(reply):
         print(line)
     fmt = saved_download_format()
-    print(f"Default format for new downloads: {fmt}, quality {saved_download_quality(fmt)}, "
-          f"sample rate {saved_sample_rate(fmt)}, channels {saved_channels(fmt)} (change them: {PROG} download "
-          f"--default-format FORMAT --default-quality QUALITY --default-sample-rate RATE --default-channels CH)")
+    print(f"Default format for new downloads: {fmt}, quality {saved_download_quality(fmt)} "
+          f"(change them: {PROG} download --default-format FORMAT --default-quality QUALITY)")
     waiting = _waiting_questions(reply)
     if reports:
         print()
