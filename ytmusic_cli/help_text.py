@@ -73,6 +73,9 @@ THE WINDOW
     "Unavailable". Double-click a song to play it, or an album, playlist or
     artist to open it (list what it holds; Back returns). For a whole album
     or playlist on show: Add all, Download all.
+    Right-click a result, a queue track, or the heading of an album or
+    playlist for Copy ID (the bare YouTube ID) or Copy link; Ctrl+Shift+C
+    and Ctrl+Shift+L do the same for the selected row (Cmd on a Mac).
     Menus: File (Settings: library folder, tracker, auth file; kept in
     window.json, 0600), View (pages, the message log, Theme: light, dark or
     like your system, and an accent colour, lavender by default), Playback,

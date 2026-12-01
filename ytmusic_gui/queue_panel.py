@@ -6,7 +6,7 @@ Overview: Beginner Guide, chapter "ytmusic_gui/queue_panel.py".
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QPoint, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
 )
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from ytmusic_cli import services
 from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS, YTMusicWrapperError
 
+from . import copy_menu
 from .common import DeferredRefresh, HintList, OptionsSection, ask_yes_no, clean, number_box, plain_label, primary, text_box
 from .workers import JobRunner
 
@@ -48,6 +49,7 @@ class QueuePanel(QWidget, DeferredRefresh):
         self.heading = plain_label("Queue", stretch=True)
         self.entries = HintList(_EMPTY_HINT)
         self.entries.setAlternatingRowColors(True)
+        copy_menu.install(self.entries, self._item_at, report, self._current_item)
         self.play_button = primary(QPushButton("Play queue"))
         self.play_button.setToolTip("Play the queue, starting at the selected track (double-click a track)")
         self.remove_button = QPushButton("Remove")
@@ -187,6 +189,17 @@ class QueuePanel(QWidget, DeferredRefresh):
                              + ("" if state.playing_index is None
                                 else f", playing entry {state.playing_index + 1}"))
         self._update_buttons()
+
+    def _item_at(self, pos: QPoint) -> Optional[copy_menu.Item]:
+        """("song", video ID) of the queue row under `pos`, or None. Called by: copy_menu."""
+        item = self.entries.itemAt(pos)
+        video_id = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return ("song", video_id) if isinstance(video_id, str) and video_id else None
+
+    def _current_item(self) -> Optional[copy_menu.Item]:
+        """("song", video ID) of the selected queue row, or None. Called by: copy_menu (the copy keys)."""
+        video_id = self._selected_entry()
+        return ("song", video_id) if isinstance(video_id, str) and video_id else None
 
     def selected_entry(self) -> Optional[services.QueueEntry]:
         """The queue entry selected, or None. Called by: MainWindow (the Notes box)."""

@@ -58,7 +58,7 @@ class SearchPanel(QWidget):
         self.search_button.setToolTip("Search YouTube Music (Enter in the box; Ctrl+F jumps to the box)")
         self.last_button = QPushButton("Last search")
         self.last_button.setToolTip("Show the saved results of the last search (--use-last / --from-cache)")
-        self.view = ResultsView(_EMPTY_HINT)
+        self.view = ResultsView(_EMPTY_HINT, report)
         self.heading, self.results = self.view.heading, self.view.results
         self.play_button, self.add_button = self.view.play_button, self.view.add_button
         self.download_button, self.open_button = self.view.download_button, self.view.open_button

@@ -56,7 +56,7 @@ class BrowsePanel(QWidget):
         self.charts_button = QPushButton("Charts")
         self.raw = QCheckBox("Show the raw answer (as the terminal prints it)")
         self.raw.setToolTip("The text `song`, `album`, `playlist` ... and `charts` print in a terminal (JSON)")
-        self.view = ResultsView(_EMPTY_HINT)
+        self.view = ResultsView(_EMPTY_HINT, report)
         self.answer = QPlainTextEdit()
         self.answer.setReadOnly(True)
         self.suggestions = HintList("No suggestions yet.")

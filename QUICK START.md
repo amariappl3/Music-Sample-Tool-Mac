@@ -197,6 +197,7 @@ The window uses the same tool and library folder as the commands. Start it from 
 
 - The window opens on your desktop. Run it from Terminal, not from a root shell.
 - Only one window can be open at a time.
+- **Copy an ID or a link:** right-click a search result, a queue track, or the heading of an album or playlist, then choose **Copy ID** or **Copy link**. With a row selected, `Ctrl+Shift+C` copies its ID and `Ctrl+Shift+L` its link (`Cmd` instead of `Ctrl` on a Mac). The ID is the plain YouTube ID (a playlist's own ID, without the `VL` that some pages add), and the link is rebuilt from it. A row whose ID is not usable shows a greyed line and copies nothing.
 - Options: `--outdir FOLDER` (the library folder), `--auth FILE` (a YouTube Music auth file), `--no-tracker` (turns off the play tracker). `./ytmusic help overview` lists them all.
 - If it will not open, the message names the missing part. A missing PySide6 means step 3 is not finished: run `python3 install.py` again.
 

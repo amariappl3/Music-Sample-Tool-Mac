@@ -48,6 +48,8 @@ Double-click          a song plays; an album or playlist is added to the queue
 Esc                   drop the jobs still waiting their turn; a search or lookup
                       that is running has its result ignored (a running play,
                       add or download always finishes)
+Right-click           a result, a queue track, or a list's heading: Copy ID / Copy link
+Ctrl+Shift+C, +L      copy the selected row's ID / link (a list has focus)
 Ctrl+L                show or hide the message log
 Ctrl+,                Settings
 F1                    Help

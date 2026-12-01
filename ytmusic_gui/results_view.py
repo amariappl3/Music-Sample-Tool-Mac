@@ -3,9 +3,9 @@
 Overview: Beginner Guide, chapter "ytmusic_gui/results_view.py".
 """
 
-from typing import Optional
+from typing import Callable, Optional
 
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRect, QSize, Qt, Signal, SignalInstance
+from PySide6.QtCore import QModelIndex, QPoint, QPersistentModelIndex, QRect, QSize, Qt, Signal, SignalInstance
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QListWidgetItem, QPushButton, QStyle, QStyledItemDelegate,
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from ytmusic_cli import services
 
-from . import theme
+from . import copy_menu, theme
 from .common import HintList, plain_label, primary
 
 QUEUE_KIND = {"song": "song", "video": "song", "album": "album", "playlist": "playlist"}
@@ -168,7 +168,8 @@ class ResultsView(QWidget):
     open_requested = Signal(str, str)
     focus_changed = Signal()
 
-    def __init__(self, empty_hint: str, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, empty_hint: str, report: Callable[[str, bool], None], parent: Optional[QWidget] = None) -> None:
+        """`empty_hint` shows while the list is empty; `report(message, is_error)` shows what copying did."""
         super().__init__(parent)
         self._empty_hint = empty_hint
         self._ready = False
@@ -219,6 +220,8 @@ class ResultsView(QWidget):
         self.download_all_button.clicked.connect(lambda: self._whole(self.download_requested))
         self.results.itemDoubleClicked.connect(self._double_clicked)
         self.results.currentItemChanged.connect(self._row_changed)
+        copy_menu.install(self.results, self._row_item_at, report, self._selected_item)
+        copy_menu.install(self.heading, self._heading_item, report)
         self.update_buttons()
 
     # ---- showing rows ---------------------------------------------------
@@ -232,6 +235,21 @@ class ResultsView(QWidget):
         """The result selected in the list, or None."""
         item = self.results.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+
+    def _row_item_at(self, pos: QPoint) -> Optional[copy_menu.Item]:
+        """(kind, ID) of the row under `pos` (the list's own coordinates), or None. Called by: copy_menu."""
+        item = self.results.itemAt(pos)
+        result = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return (result.type, result.id) if isinstance(result, services.SearchResult) else None
+
+    def _selected_item(self) -> Optional[copy_menu.Item]:
+        """(kind, ID) of the selected row, or None. Called by: copy_menu (the copy keys)."""
+        chosen = self.selected()
+        return (chosen.type, chosen.id) if isinstance(chosen, services.SearchResult) else None
+
+    def _heading_item(self, _pos: QPoint) -> Optional[copy_menu.Item]:
+        """(kind, ID) of the album, playlist, artist or song the list shows, or None (a search, charts)."""
+        return services.listing_item(self.listing)
 
     def _shown(self) -> list[tuple[services.SearchResult, tuple[str, ...]]]:
         """The rows on show, with their marks (for Back). Called by: downloads_panel.DownloadsPanel.__init__(), downloads_panel.DownloadsPanel.show_status(),

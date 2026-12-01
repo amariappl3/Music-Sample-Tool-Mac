@@ -160,6 +160,12 @@ def main() -> int:
     scratch = Path(tempfile.mkdtemp(prefix="ytmusic-bump-test-"))
     try:
         base = make_base(scratch)
+        # A history note like "(X)" in the ones a real release leaves in its tests, planted here so the checks below
+        # do not depend on which release the package is at.
+        with (base / "tests" / "test_14_gui.py").open("a", encoding="utf-8") as fixture:
+            fixture.write(f"\n# fixture: an old history note ({old}) that a bump must leave alone\n")
+        git(base, "add", "-A")
+        git(base, "commit", "-q", "-m", "fixture: history note")
         base_head = head(base)
         original_updates = {p.name: p.read_bytes() for p in (base / "updates").iterdir()}
         original_changelog = (base / "CHANGELOG.md").read_text(encoding="utf-8")

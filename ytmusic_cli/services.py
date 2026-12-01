@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, AUDIO_FORMATS,
+    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, _RAW_ID_RE, AUDIO_FORMATS,
     AUDIO_CHANNELS, AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DOWNLOAD_KINDS, YTMusicWrapperError,
     encoding_problem, quality_problem, sample_rate_problem,
 )
@@ -902,6 +902,67 @@ def note_key_for(kind: str, item_id: str) -> Optional[str]:
         return None
     try:
         return make_key(kind, item_id)
+    except YTMusicWrapperError:
+        return None
+
+
+@dataclass(frozen=True)
+class CopyForms:
+    """What a row's right-click menu can copy: the bare ID and the link, both checked.
+
+        id    the ID alone, in the form other tools take (a playlist without the "VL" browse prefix)
+        link  the YouTube Music link built from it (never taken from the row)
+    """
+    id: str
+    link: str
+
+
+_SONG_ID_LENGTH = 11
+_ALBUM_BROWSE_PREFIX = "MPREb_"        # an album's own ID; its playlist form starts OLAK5uy_
+_ALBUM_PLAYLIST_PREFIX = "OLAK5uy_"
+
+
+def copy_forms(kind: str, item_id: str) -> Optional[CopyForms]:
+    """The ID and link of a song, video, album, playlist or artist, or None when they cannot be trusted.
+
+    This is the one place that decides what the window may put on the clipboard. The ID
+    must be made only of letters, digits, "-" and "_" and be the right shape for its
+    kind (checked with fullmatch, so a trailing line break is refused too); the link is
+    BUILT from the ID, never copied from the row. A playlist's "VL" browse prefix is dropped:
+    the playlist's own ID is what links and other tools expect (notes.make_key does the same).
+    Called by: the window's right-click menus (ytmusic_gui/copy_menu.py).
+    """
+    clean_id = str(item_id or "")
+    if kind == "playlist" and clean_id.startswith("VL"):
+        clean_id = clean_id[2:]
+    if not _RAW_ID_RE.fullmatch(clean_id):
+        return None
+    if kind in ("song", "video"):
+        return CopyForms(clean_id, song_url(clean_id)) if len(clean_id) == _SONG_ID_LENGTH else None
+    if kind == "album":
+        if clean_id.startswith(_ALBUM_BROWSE_PREFIX):
+            return CopyForms(clean_id, album_url(clean_id))
+        if clean_id.startswith(_ALBUM_PLAYLIST_PREFIX):
+            return CopyForms(clean_id, playlist_url(clean_id))
+        return None
+    if kind == "playlist":
+        return CopyForms(clean_id, playlist_url(clean_id))
+    if kind == "artist":
+        return CopyForms(clean_id, artist_url(clean_id))
+    return None
+
+
+def listing_item(listing: Optional["Listing"]) -> Optional[tuple[str, str]]:
+    """(kind, ID) of the one thing a list shows (an album, playlist, artist or song), or None.
+
+    None for a search, related tracks, charts and anything without a link. Worked out
+    offline from the list's link, like note_key_for_listing.
+    Called by: the window's right-click menu on a list's heading.
+    """
+    if listing is None or not listing.target:
+        return None
+    try:
+        return _link_kind(listing.target)
     except YTMusicWrapperError:
         return None
 
