@@ -475,6 +475,10 @@ _QUEUE_NAME = ".yt-queue.json"
 _LAST_SEARCH_NAME = ".yt-last-search.json"
 FALLBACK_ARTIST = "Unknown Artist"
 FALLBACK_ALBUM = "Unknown Album"
+# The name of a temporary file `convert` makes beside the file it converts: .<12 hex digits>.converting.<format>.
+# One pattern, used by the converter and by the library cleanup (download.sweep_leftovers), so both agree on
+# exactly which files they may delete.
+CONVERT_TEMP_RE = re.compile(r"^\.[0-9a-f]{12}\.converting\.(?:m4a|mp3|opus|flac|wav)\Z")
 _AUDIO_EXTS = (".m4a", ".opus", ".mp3", ".flac", ".wav", ".webm", ".mkv", ".mp4")
 _ALBUM_BROWSE_PREFIX = "MPREb_"
 _STATE_DIR_NAME = "ytmusic-cli"

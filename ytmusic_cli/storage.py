@@ -31,7 +31,7 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _ensure_not_symlink, _is_valid_id, _private_state_dir, _read_small_file,
+    _clamp_text, _ensure_not_symlink, _expand_user, _is_valid_id, _private_state_dir, _read_small_file,
     _safe_int, _safe_json_load, _safe_socket_path, _safe_terminal_text, _strip_control,
     _strip_invisible, _trace,
     normalize_kind, song_url,
@@ -307,7 +307,7 @@ def library_root_from_arg(value: Optional[str]) -> Path:
     raw = _strip_control(str(value)).strip() if value else _DEFAULT_LIBRARY
     if len(raw) > _MAX_INPUT:
         raise YTMusicWrapperError("Library root path is too long.")
-    p = Path(raw).expanduser()
+    p = _expand_user(raw)
     try:
         p = p.resolve(strict=False)
     except (OSError, RuntimeError) as exc:

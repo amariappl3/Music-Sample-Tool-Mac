@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import _DEFAULT_ACOUSTID_KEY_FILE, _MAX_INPUT, _SAFE_KEY_RE, YTMusicWrapperError
-from .hardening import _read_small_file, _strip_control, _trace
+from .hardening import _expand_user, _read_small_file, _strip_control, _trace
 from .macos import user_temp_dir
 from .ui import get_ui
 
@@ -51,7 +51,7 @@ def _resolve_acoustid_key() -> str:
     raw_path = os.environ.get("YT_ACOUSTID_KEY_FILE", str(_DEFAULT_ACOUSTID_KEY_FILE))
     key_file: Optional[Path] = None
     try:
-        candidate = Path(raw_path).expanduser()
+        candidate = _expand_user(raw_path)
         if candidate.is_symlink() or candidate.exists():
             key_file = Path(_validate_private_file(raw_path, "AcoustID key"))
     except YTMusicWrapperError as exc:
@@ -161,7 +161,7 @@ def _validate_private_file(path_str: str, what: str = "Auth") -> str:
     raw = _strip_control(str(path_str or "")).strip()
     if not raw or len(raw) > _MAX_INPUT:
         raise YTMusicWrapperError(f"{what} path is empty or too long.")
-    path = Path(raw).expanduser()
+    path = _expand_user(raw)
     if path.is_symlink():
         raise YTMusicWrapperError(f"{what} path is a symlink: {path.name}")
     try:

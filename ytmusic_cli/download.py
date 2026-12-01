@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -19,7 +20,7 @@ from typing import Any, Optional, Union
 
 from .constants import (
     _AUDIO_EXTS, _FFMPEG_TIMEOUT, _MAX_PARALLEL, _MIN_MPV_VERSION, _MIN_YTDLP_VERSION, _RAW_ID_RE, _TRUSTED_FFMPEG,
-    _TRUSTED_MPV, _UNSAFE_FS_CHARS, _yt_dlp, BASE_URL, FALLBACK_ALBUM,
+    _TRUSTED_MPV, _UNSAFE_FS_CHARS, _yt_dlp, BASE_URL, CONVERT_TEMP_RE, FALLBACK_ALBUM,
     FALLBACK_ARTIST, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
@@ -1024,12 +1025,27 @@ def _undo_move(lib: "LibraryIndex", undo: _MoveUndo) -> None:
             folder.rmdir()   # succeeds only when the folder is empty
 
 
+def _is_convert_leftover(path: Path) -> bool:
+    """True when `path` is an unfinished `convert` temporary file this user owns (name pattern, ordinary file).
+
+    Called by: sweep_leftovers(), convert.sweep_temp_files().
+    """
+    if not CONVERT_TEMP_RE.match(path.name):
+        return False
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+
+
 def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[str]:
     """Clean up what an interrupted run left in the library, if it is old enough.
 
     Only items older than _LEFTOVER_AGE_SECONDS are touched:
       * .yt-staging-* folders (a download that never finished) are deleted;
       * *.retag.<ext> files (a retag that was cut short) are deleted;
+      * .<hex>.converting.<format> files (a `convert` that was cut short) you own are deleted;
       * .<name>.<hex>.old backups (a replaced file moved aside): if the original name is
         free, the backup is put back; if it is in use, the new file is there and the
         backup is deleted.
@@ -1069,7 +1085,7 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
         for name in filenames:
             path = here / name
             backup = _BACKUP_NAME_RE.match(name)
-            if not (backup or _RETAG_NAME_RE.search(name)) or not old_enough(path):
+            if not (backup or _RETAG_NAME_RE.search(name) or _is_convert_leftover(path)) or not old_enough(path):
                 continue
             if path.is_symlink():
                 note(f"  [cleanup] left {path}: it is a link, not a file the tool made")

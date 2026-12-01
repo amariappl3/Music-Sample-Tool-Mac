@@ -26,8 +26,9 @@ from .constants import (
     DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE, SAMPLE_RATE_HZ, YTMusicWrapperError, default_quality, encoding_problem,
 )
 from .cookie_files import _load_cookie_config, _save_cookie_config
-from .download import _BIT_DEPTH_ARGS, _OWN_ENCODERS
-from .hardening import _clamp_text, _ensure_not_symlink, _resolve_tool, _strip_control
+from .download import _BIT_DEPTH_ARGS, _OWN_ENCODERS, _is_convert_leftover
+from .job_notes import note
+from .hardening import _clamp_text, _ensure_not_symlink, _expand_user, _resolve_tool, _strip_control
 from .note_copies import sidecar_path
 from .storage import LibraryIndex, PersistentQueue
 
@@ -64,6 +65,10 @@ _TEMP_MARK = ".converting."                  # in the name of the temporary file
 # (wav and flac at 24 bit, 192 kHz, stereo are the worst a source can ask for).
 _BYTES_PER_SECOND_LOSSY = 40_000             # 320 kbit/s
 _SAFE_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "HOME", "TMPDIR")
+_MAX_SCANNED = 200_000                       # the most folder entries looked at in one folder argument
+_TEMP_STALE_SECONDS = 3600                   # a temporary file not written to for this long is a leftover
+_OUTPUT_LENGTH_SLACK = 1.05                  # ffmpeg is told to stop at the file's length plus 5 % and 5 seconds
+_swept_folders: set[str] = set()             # the folders whose leftovers were already looked for in this run
 
 
 @dataclass(frozen=True)
@@ -236,11 +241,10 @@ def find_audio_files(paths: list[str], recursive: bool = False) -> FoundFiles:
         if not text or len(text) > _MAX_INPUT:
             found.problems.append(f"Skipped a name that is empty or too long: {shown!r}")
             continue
-        path = Path(text).expanduser()
         try:
-            absolute = Path(os.path.abspath(path))
+            absolute = Path(os.path.abspath(_expand_user(text)))
             mode = os.lstat(absolute).st_mode
-        except OSError:
+        except (OSError, ValueError, YTMusicWrapperError):
             found.problems.append(f"Not found: {shown}")
             continue
         if stat.S_ISLNK(mode):
@@ -262,8 +266,16 @@ def _add_folder(folder: Path, recursive: bool, add: Callable[[Path], bool], foun
     Called by: find_audio_files().
     """
     empty = True
+    scanned = 0
     for root, dirs, names in os.walk(folder, followlinks=False):
+        scanned += len(names) + len(dirs)
+        if scanned > _MAX_SCANNED:
+            found.problems.append(f"Stopped looking in {_shown(str(folder), 120)} after {_MAX_SCANNED} entries; "
+                                  "give a smaller folder.")
+            return True
         dirs.sort()
+        for linked in [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+            found.problems.append(f"Not used, it is a link to a folder: {_shown(os.path.join(root, linked), 120)}")
         if not recursive:
             dirs.clear()
         for name in sorted(names):
@@ -366,6 +378,20 @@ def _stop(proc: "subprocess.Popen[bytes]") -> None:
         proc.wait(timeout=10)
 
 
+def _output_limits(options: ConvertOptions, probe: _Probe) -> tuple[str, ...]:
+    """ffmpeg's own caps on the output: its length (-t) and its size (-fs), so a file that lies about how long it
+    is, or a stream that never ends, cannot fill the disk.
+
+    With a known length: the length plus 5 % and 5 seconds, and the size _bytes_needed() already estimates as an
+    over-estimate. Without one: the longest and biggest file the converter takes at all.
+    Called by: _run_ffmpeg().
+    """
+    if probe.duration is None:
+        return ("-t", str(MAX_SECONDS), "-fs", str(MAX_BYTES))
+    seconds = probe.duration * _OUTPUT_LENGTH_SLACK + 5
+    return ("-t", f"{min(seconds, MAX_SECONDS + 5):.3f}", "-fs", str(min(_bytes_needed(options, probe), MAX_BYTES)))
+
+
 def _run_ffmpeg(source: Path, tmp: Path, options: ConvertOptions, probe: _Probe,
                 cancel: Optional[Callable[[], bool]]) -> None:
     """Encode `source` into `tmp`; raises YTMusicWrapperError (ffmpeg's message, shortened) or Cancelled.
@@ -375,7 +401,7 @@ def _run_ffmpeg(source: Path, tmp: Path, options: ConvertOptions, probe: _Probe,
     """
     ffmpeg = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-y",
-           "-i", f"file:{source}", *ffmpeg_args(options, probe), f"file:{tmp}"]
+           "-i", f"file:{source}", *ffmpeg_args(options, probe), *_output_limits(options, probe), f"file:{tmp}"]
     limit = max(_FFMPEG_TIMEOUT, (probe.duration or 0.0) * 0.5 + 120)
     deadline = time.monotonic() + limit
     try:
@@ -469,6 +495,53 @@ def _follow_in_library(old: Path, new: Path, library_root: Optional[Path]) -> No
             os.rename(old_note, new_note)
 
 
+# ---- the reaper: leftovers of a run that was cut short ---------------------------------------------
+
+def sweep_temp_files(folder: Path, *, now: Optional[float] = None, max_age: float = _TEMP_STALE_SECONDS) -> list[str]:
+    """Delete the unfinished temporary files an earlier `convert` left directly in `folder`; returns what was done.
+
+    A file is deleted only when ALL of these hold: its name is exactly the one convert makes
+    (.<12 hex>.converting.<format>), it is an ordinary file (never a link) that you own, and nothing has
+    written to it for `max_age` seconds (a conversion that is running writes all the time, so a live one
+    is never touched, even by a second run in the same folder). Every deletion and every failure is
+    reported with note(), never silently. Only `folder` itself is searched, not its subfolders.
+    The library cleanup (download.sweep_leftovers) applies the same name test with its own, longer age.
+    Called by: _sweep_once() (before a file in the folder is converted).
+    """
+    actions: list[str] = []
+    cutoff = (time.time() if now is None else now) - max_age
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return actions
+    for name in names:
+        path = folder / name
+        if not _is_convert_leftover(path):
+            continue
+        try:
+            if os.lstat(path).st_mtime > cutoff:
+                continue
+            os.unlink(path)
+        except OSError as exc:
+            note(f"  [cleanup] could not delete the unfinished conversion {_shown(str(path), 120)}: {exc.strerror}")
+            continue
+        actions.append(f"deleted the unfinished conversion {_shown(str(path), 120)}")
+    for line in actions:
+        note(f"  [cleanup] {line}")
+    return actions
+
+
+def _sweep_once(folder: Path) -> None:
+    """Run sweep_temp_files() on `folder` once per run (a folder of 5000 files is not listed 5000 times).
+
+    Called by: convert_file().
+    """
+    key = str(folder)
+    if key not in _swept_folders:
+        _swept_folders.add(key)
+        sweep_temp_files(folder)
+
+
 # ---- converting ----------------------------------------------------------------------------------
 
 def convert_file(source: Path, options: ConvertOptions, library_root: Optional[Path] = None,
@@ -504,6 +577,9 @@ def convert_file(source: Path, options: ConvertOptions, library_root: Optional[P
         needed = _bytes_needed(options, probe)
         if free < needed:
             return ConvertResult(source, "failed", f"{name}: not enough free space here (about {needed // 2 ** 20} MiB needed)")
+        if not _unchanged(source, before):
+            raise YTMusicWrapperError("the file changed while it was being looked at; nothing was done")
+        _sweep_once(source.parent)
         tmp = _new_temp(source, options.format)
         _run_ffmpeg(source, tmp, options, probe, cancel)
         if not tmp.is_file() or tmp.stat().st_size == 0:

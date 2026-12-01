@@ -34,6 +34,24 @@ from .constants import (
 # 3. HARDENING HELPERS
 # ============================================================================
 
+def _expand_user(text: str) -> Path:
+    """`text` as a Path with a leading ~ or ~/ replaced by the home folder.
+
+    Raises YTMusicWrapperError (a sentence) for "~name" when there is no such user. Path.expanduser() raised
+    RuntimeError there, which turned a typo in --outdir into a traceback; leaving the text as it is would be
+    worse: "~name/lib" would quietly become a folder called "~name" in the current directory.
+    Called by: the places that accept a typed path (storage, cookie_files, secret_files, convert).
+    """
+    try:
+        expanded = os.path.expanduser(text)
+    except (ValueError, UnicodeError):
+        raise YTMusicWrapperError("That path has characters that cannot be used.") from None
+    if expanded.startswith("~"):
+        raise YTMusicWrapperError(f"There is no home folder for {_clamp_text(expanded.split('/')[0], 40)!r}; "
+                                  "check the ~ at the start of the path.")
+    return Path(expanded)
+
+
 def _strip_control(value: str) -> str:
     """Remove control characters (newlines, escape codes ...) from text.
 

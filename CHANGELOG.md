@@ -81,6 +81,17 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       already have. The old options still parse and are refused with a sentence that names `convert`; a queued
       track from an older client that asks for one is refused, never quietly downloaded without it. Saved 14.x
       sample-rate/channel settings are ignored. `download --default-quality` and Make default are unchanged.
+- SEC  Convert hardening: ffmpeg is capped on output length (-t) and size (-fs), so a file that lies about its
+      length cannot fill the disk; a source that changes while it is looked at is not converted; links to folders
+      are reported; one folder argument stops after 200,000 entries. A reaper deletes unfinished `.<hex>.converting.<fmt>`
+      files (exact name, ordinary file, yours, not written to for an hour) before converting in that folder, and the
+      library cleanup does the same after 6 hours; every deletion is reported.
+- FIX  A mistyped `~name` (a user that does not exist) in --outdir, a cookie folder, an auth/key file or a file
+      given to `convert` crashed with a traceback (RuntimeError from Path.expanduser); it is now a sentence
+      (hardening._expand_user). A file name ending in a newline could match the temporary-name pattern (`$`); it now
+      needs an exact match.
+- NEW  tests/test_14_convert_harden.py (89 checks: reaper, caps, swapped files, hostile names, junk files, a real
+      Stop, SIGKILL then reaper, three processes on one folder) and Convert checks in the stress file (B, C, U).
 - NEW  tools/bump_version.py NEW_VERSION changes the version name wherever it is the current version (the
       launcher and test file names, the code, the README and docstrings), adds an empty CHANGELOG section, and leaves
       history alone. --dry-run shows the plan first; if its own checks fail it puts everything back.

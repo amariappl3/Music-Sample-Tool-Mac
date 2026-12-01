@@ -19,7 +19,7 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _ensure_private_dir, _private_state_dir, _read_small_file, _strip_control, _trace,
+    _clamp_text, _ensure_private_dir, _expand_user, _private_state_dir, _read_small_file, _strip_control, _trace,
 )
 from .secret_files import _validate_private_file, sanitize_and_validate_auth_path
 from .ui import get_ui
@@ -140,7 +140,7 @@ def _checked_cookie_folder(raw: str, create: bool) -> Path:
     clean = _strip_control(str(raw or "")).strip()
     if not clean or len(clean) > _MAX_INPUT:
         raise YTMusicWrapperError("Cookie folder path is empty or too long.")
-    path = Path(clean).expanduser()
+    path = _expand_user(clean)
     if not path.is_absolute():
         raise YTMusicWrapperError("Cookie folder must be an absolute path or start with ~/.")
     if path.is_symlink():

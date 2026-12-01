@@ -781,6 +781,27 @@ try:
               f"exit {code}; created here: {made} -- user-error gap in library_root_from_arg() "
               "(storage.py), also in 12.2.1: text that is only spaces becomes '.'", secs)
 
+        # 15.0.0: `convert` through the real launcher: refusals are sentences with the right exit code.
+        convert_home = SCRATCH / "convert-b"
+        convert_home.mkdir()
+        for label, args, want_code, want_text in (
+                ("no files: a sentence, exit 1", ("convert", "--format", "mp3"), 1, "Give at least one"),
+                ("a missing file: named, exit 1", ("convert", str(convert_home / "nope.wav"), "--format", "mp3"), 1, "Not found"),
+                ("a mistyped ~name: a sentence, no traceback", ("convert", "~nosuchuser/a.wav", "--format", "mp3"), 1, "Not found"),
+                ("both --keep and --replace: refused by the parser", ("convert", "x", "--format", "mp3", "--keep", "--replace"), 2, ""),
+                ("a format YouTube never sends but is not allowed (best)", ("convert", "x", "--format", "best"), 1, "Choose a format"),
+                ("a bitrate the format cannot make", ("convert", "x", "--format", "mp3", "--quality", "16bit"), 1, "mp3 can be saved"),
+                ("--replace in a script without --yes", ("convert", str(convert_home), "--format", "mp3", "--replace"), 1, "")):
+            code, text, _ = cli(*args, timeout=60)
+            check(f"convert: {label}", not has_traceback(text) and code == want_code and want_text in text,
+                  f"exit {code}: {text.strip()[:160]}")
+        code, text, _ = cli("download", "x", "--sample-rate", "44.1k", timeout=60)
+        check("download --sample-rate: refused with a pointer to convert (removed in 15.0.0)",
+              code == 1 and "convert" in text and not has_traceback(text), text.strip()[:160])
+        code, text, _ = cli("--outdir", "~nosuchuser/lib", "queue", "list", timeout=60)
+        check("a mistyped ~name in --outdir: a sentence, nothing created", code != 0 and not has_traceback(text)
+              and not (Path.cwd() / "~nosuchuser").exists(), text.strip()[:160])
+
     # ====================================================================== C
     if section("C", "Input cleaning under fuzz"):
         Err = YTMusicWrapperError
@@ -874,6 +895,19 @@ try:
         except Exception:  # noqa: BLE001
             long_ok = False
         check("5 MB title and 1 MB file name are handled", long_ok)
+
+        from ytmusic_cli import convert as convert_mod
+        fuzz("_expand_user: a path, or a clean error, never a RuntimeError", lambda s: hardening._expand_user("~" + s),
+             lambda s, v: "" if isinstance(v, Path) else "not a path", allowed=(Err,))
+        fuzz("convert.find_audio_files: no crash, no control code in what it says, never a file for a made-up name",
+             lambda s: convert_mod.find_audio_files([s, s + ".wav", "~" + s], False),
+             lambda s, v: ("control code kept" if any(bad_ctrl.search(p) for p in v.problems)
+                           else "" if os.path.lexists(s) or s.startswith("~") or not v.files else "a file for a made-up name"),
+             allowed=())
+        fuzz("convert.convert_options: a clean error or settings the tables allow",
+             lambda s: convert_mod.convert_options(RNG.choice(["mp3", "m4a", s]), RNG.choice([None, "128k", s]),
+                                                   RNG.choice(["auto", "16k", s]), RNG.choice(["auto", "mono", s])),
+             lambda s, v: "" if v.format in convert_mod.CONVERT_FORMATS else "unknown format let through")
 
     # ====================================================================== D
     if section("D", "Files under load"):
@@ -1695,7 +1729,8 @@ try:
                             ("test_14_install.py", 120), ("test_14_docs.py", 120),
                             ("test_14_app.py", 120), ("test_14_bump.py", 240),
                             ("test_14_copy.py", 120),
-                            ("test_14_convert.py", 300), ("test_14_convert_gui.py", 300)):
+                            ("test_14_convert.py", 300), ("test_14_convert_gui.py", 300),
+                            ("test_14_convert_harden.py", 900)):
             run_test_file(name, limit)
 
         # U5: `gui` without a desktop session: one clear line, no Qt crash.
