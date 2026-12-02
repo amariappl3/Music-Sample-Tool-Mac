@@ -170,9 +170,9 @@ def _audio_quality_arg(value: str) -> str:
 
 
 def _sample_rate_arg(value: str) -> str:
-    """Check --sample-rate / --default-sample-rate: auto, 48k, 44.1k, 32k, 22.05k or 16k.
+    """Check convert's --sample-rate: auto, 48k, 44.1k, 32k, 22.05k or 16k.
 
-    Whether the format takes it is checked by _cmd_download() (sample_rate_problem).
+    Whether the format takes it is checked by convert.convert_options() (encoding_problem).
     """
     value = _strip_control(value).strip().lower()
     if value not in ALL_SAMPLE_RATES:
@@ -181,9 +181,9 @@ def _sample_rate_arg(value: str) -> str:
 
 
 def _channels_arg(value: str) -> str:
-    """Check --channels / --default-channels: auto, stereo or mono.
+    """Check convert's --channels: auto, stereo or mono.
 
-    Whether the format takes it is checked by _cmd_download() (encoding_problem).
+    Whether the format takes it is checked by convert.convert_options() (encoding_problem).
     """
     value = _strip_control(value).strip().lower()
     if value not in ALL_CHANNELS:
