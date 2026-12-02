@@ -939,6 +939,7 @@ def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
 # still running in another terminal is never touched.
 _LEFTOVER_AGE_SECONDS = 6 * 60 * 60
 _BACKUP_NAME_RE = re.compile(r"^\.(.+)\.[0-9a-f]{8}\.old\Z")   # .<file name>.<8 hex digits>.old
+_INDEX_TEMP_NAME_RE = re.compile(r"^\.yt-index-[A-Za-z0-9_]{8}\.json\Z")   # the temp file of a library-index save (tempfile.mkstemp)
 _TAG_TEMP_NAME_RE = re.compile(r"\.(?:retag|notetag)\.[A-Za-z0-9]+\Z")  # <stem>.<hex>.retag.<ext> or <stem>.<hex>.notetag.<ext>
 
 
@@ -1057,6 +1058,7 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
       * .yt-staging-* folders (a download that never finished) are deleted;
       * *.retag.<ext> and *.notetag.<ext> files (a retag or note-tag copy cut short) are deleted;
       * .<hex>.converting.<format> files (a `convert` that was cut short) you own are deleted;
+      * .yt-index-XXXXXXXX.json files in the library folder itself (an index save cut short) are deleted;
       * .<name>.<hex>.old backups (a replaced file moved aside): if the original name is
         free, the backup is put back; if it is in use, the new file is there and the
         backup is deleted.
@@ -1096,7 +1098,8 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
         for name in filenames:
             path = here / name
             backup = _BACKUP_NAME_RE.match(name)
-            if not (backup or _TAG_TEMP_NAME_RE.search(name) or _is_convert_leftover(path)) or not old_enough(path):
+            index_temp = here == library_root and _INDEX_TEMP_NAME_RE.match(name) is not None
+            if not (backup or index_temp or _TAG_TEMP_NAME_RE.search(name) or _is_convert_leftover(path)) or not old_enough(path):
                 continue
             if path.is_symlink():
                 note(f"  [cleanup] left {path}: it is a link, not a file the tool made")
@@ -1244,6 +1247,7 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
         assume_yes         True for --yes: never ask anything
         verify_sidecar     True when an AcoustID key is configured
     A video listed twice is downloaded once; its repeat gets a "skipped" result.
+    Ctrl-C cancels the tracks that have not started; those already running finish first.
     Files are written to a staging folder first and moved into place only
     when complete. Called by: commands_download._download_and_wait().
     """
@@ -1277,8 +1281,16 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
         else:
             with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as pool:
                 futures = {pool.submit(_run_safe, task): task.number for task in tasks}
-                for fut in concurrent.futures.as_completed(futures):
-                    by_index[futures[fut]] = fut.result()
+                try:
+                    for fut in concurrent.futures.as_completed(futures):
+                        by_index[futures[fut]] = fut.result()
+                except BaseException:
+                    # Ctrl-C (or anything else) while waiting: tracks that have not started are
+                    # cancelled. Without this the pool's exit would still run every queued track.
+                    # Tracks already running cannot be stopped, so they finish before the staging
+                    # folder is removed below.
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     results: list[tuple[str, bool, str]] = []

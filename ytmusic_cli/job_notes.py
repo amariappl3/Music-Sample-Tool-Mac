@@ -94,15 +94,15 @@ def note(text: str, *, secrets: tuple[str, ...] = ()) -> None:
     file says why, in the report, so the loss is never silent.
     Called by: tagging._sidecar_fingerprint_lookup(), download._check_tags_with_acoustid().
     """
-    current = getattr(_local, "job", None)
-    if current is None:
-        print(text, file=sys.stderr)
-        return
-    job_id, track, collector = current
     redacted = text
     for secret in secrets:
         if len(secret) >= 4:
             redacted = redacted.replace(secret, _HIDDEN)
+    current = getattr(_local, "job", None)
+    if current is None:
+        print(redacted, file=sys.stderr)          # no job running: the terminal, with secrets hidden too
+        return
+    job_id, track, collector = current
     line = _clamp_text(redacted, _LOG_LINE_MAX)
     if not line:
         return

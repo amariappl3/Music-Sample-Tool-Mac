@@ -1253,6 +1253,86 @@ _sec_secret_files._validate_private_file(str(_sec_plain), "AcoustID key")
 check("15.0.2 security: a normal file with loose permissions is still tightened to 0600",
       stat.S_IMODE(_sec_plain.stat().st_mode) == 0o600)
 
+# ---------------------------------------------------------------- 15.0.2 threading read
+import signal as _thr_signal  # noqa: E402
+import io as _thr_io  # noqa: E402
+import threading as _thr_threading  # noqa: E402
+
+from ytmusic_cli import job_notes as _thr_job_notes  # noqa: E402
+from ytmusic_cli import storage as _thr_storage  # noqa: E402
+
+# A) Ctrl-C during `download --wait --parallel N` must not leave the queued tracks to download anyway
+_thr_started: list[int] = []
+_thr_real_safely = _deep_download._download_track_safely
+
+
+def _thr_slow_track(task, lib, staging, **kwargs):
+    """A stand-in for one download: note that it started, take 0.3 s, succeed."""
+    _thr_started.append(task.number)
+    time.sleep(0.3)
+    return task.url, True, "ok", None
+
+
+_thr_tracks = [(f"vid{i:08d}", f"https://music.youtube.com/watch?v=vid{i:08d}", f"T{i}") for i in range(12)]
+_thr_lib = SCRATCH / "thr-library"
+_thr_lib.mkdir(parents=True, exist_ok=True)
+_deep_download._download_track_safely = _thr_slow_track
+# A real SIGINT sent to the main thread, like Ctrl-C: it wakes a thread that is waiting on a lock
+# (_thread.interrupt_main() would only be noticed at the next track's end).
+_thr_timer = _thr_threading.Timer(0.4, lambda: _thr_signal.pthread_kill(
+    _thr_threading.main_thread().ident, _thr_signal.SIGINT))
+_thr_timer.start()
+_thr_began = time.monotonic()
+try:
+    _deep_download.download_tracks(_thr_tracks, _thr_lib, parallel=2, assume_yes=True, show_progress=False)
+    _thr_interrupted = False
+except KeyboardInterrupt:
+    _thr_interrupted = True
+finally:
+    _deep_download._download_track_safely = _thr_real_safely
+    _thr_timer.cancel()
+_thr_took = time.monotonic() - _thr_began
+check("15.0.2 threads: Ctrl-C reaches the caller during a parallel download", _thr_interrupted)
+check("15.0.2 threads: Ctrl-C drops the tracks that had not started (at most 5 of 12 started)",
+      len(_thr_started) <= 5, f"{len(_thr_started)} of 12 started, {_thr_took:.1f} s")
+check("15.0.2 threads: ... and no staging folder is left behind",
+      not list(_thr_lib.glob(".yt-staging-*")))
+
+# B) a warning's secrets are hidden in the terminal path too (no background job active)
+_thr_stderr = _thr_io.StringIO()
+with contextlib.redirect_stderr(_thr_stderr):
+    _thr_job_notes.note("lookup failed: https://api.acoustid.org/v2/lookup?client=SECRETKEY99&x=1",
+                        secrets=("SECRETKEY99",))
+_thr_shown = _thr_stderr.getvalue()
+check("15.0.2 threads: a secret is hidden in a warning printed in the terminal (no job running)",
+      "SECRETKEY99" not in _thr_shown and "[hidden]" in _thr_shown and "lookup failed" in _thr_shown, _thr_shown)
+
+# D) an index save cut short by a crash leaves .yt-index-XXXXXXXX.json; the sweep removes it when old enough
+_thr_index_root = SCRATCH / "thr-index"
+_thr_index_root.mkdir(parents=True, exist_ok=True)
+_thr_real_index = _thr_index_root / _thr_storage._INDEX_NAME
+_thr_real_index.write_text("{}")
+_thr_lock_file = _thr_index_root / (_thr_storage._INDEX_NAME + ".lock")
+_thr_lock_file.write_text("")
+_thr_leftover = _thr_index_root / ".yt-index-ab12_cd9.json"
+_thr_leftover.write_text("{}")
+_thr_similar = _thr_index_root / ".yt-index-notes.json"          # not a temp name the tool makes
+_thr_similar.write_text("{}")
+_deep_download.sweep_leftovers(_thr_index_root)
+check("15.0.2 threads: a recent index temp file is left alone (a save may be in progress)",
+      _thr_leftover.exists())
+_deep_download.sweep_leftovers(_thr_index_root, now=time.time() + 86400)
+check("15.0.2 threads: an old index temp file from a crashed save is swept",
+      not _thr_leftover.exists())
+check("15.0.2 threads: the real index, its lock file and a similar name are never swept",
+      _thr_real_index.exists() and _thr_lock_file.exists() and _thr_similar.exists())
+check("15.0.2 threads: the sweep description names the index temp files",
+      ".yt-index-" in _deep_doc(_deep_download.sweep_leftovers))
+
+# C) the mpv start lock's description says what a second thread of the same process does
+check("15.0.2 threads: _mpv_start_lock says a second thread in the same process waits without the time limit",
+      "second thread" in _deep_doc(_thr_storage._mpv_start_lock))
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

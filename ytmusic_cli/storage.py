@@ -116,6 +116,9 @@ def _mpv_start_lock():
       - Taking it again inside the same process just counts up (refresh()
         holds it while it calls open_persistent()).
       - With no private state folder there is no lock (the old behaviour).
+      - The time limit is for other COPIES of the tool. A second thread of this same process
+        waits at the in-process lock until the first thread leaves the block, with no time limit
+        of its own; the first thread's work (starting or finding mpv) is itself time-bounded.
     Called by: MpvSession.refresh(), MpvSession.open_persistent() (kept-alive
     mode only).
     """
