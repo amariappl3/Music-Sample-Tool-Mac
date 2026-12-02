@@ -123,7 +123,11 @@ for key in ("LD_PRELOAD", "BASH_ENV", "LD_LIBRARY_PATH"):
 
 print("\n2. every format into every other (keep)")
 SOURCES = {"wav": ("-c:a", "pcm_s16le"), "mp3": (), "m4a": (), "opus": (), "flac": ()}
-OGG = ("ogg", ("-c:a", "libvorbis"))
+# Homebrew's ffmpeg is built without libvorbis; its own (experimental) vorbis encoder makes the same files.
+_HAS_LIBVORBIS = "libvorbis" in subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True,
+                                               text=True, check=False).stdout
+VORBIS_ARGS = ("-c:a", "libvorbis") if _HAS_LIBVORBIS else ("-c:a", "vorbis", "-strict", "-2")
+OGG = ("ogg", VORBIS_ARGS)
 bad_pairs = 0
 total = 0
 for src_fmt in (*SOURCES, "ogg"):
@@ -380,7 +384,7 @@ folder = fresh()
 tone(folder / "one.wav", 1.0)
 tone(folder / "two.mp3", 1.0)
 tone(folder / "sub" / "three.flac", 1.0)
-tone(folder / "sub" / "deep" / "four.ogg", 1.0, "-c:a", "libvorbis")
+tone(folder / "sub" / "deep" / "four.ogg", 1.0, *VORBIS_ARGS)
 (folder / "notes.txt").write_text("hi")
 (folder / ".abc123.converting.mp3").write_bytes(b"temp")
 os.symlink(folder / "one.wav", folder / "link.wav")

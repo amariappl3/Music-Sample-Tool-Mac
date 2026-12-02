@@ -48,7 +48,10 @@ if not ENTRY.is_file() or not (PROJECT / "ytmusic_cli").is_dir():
 if os.getuid() == 0:
     sys.exit("Run this as your normal account, not root (the ownership checks need it).")
 
-SCRATCH = Path(tempfile.mkdtemp(prefix="ytm13-test-"))
+# A Mac allows only ~104 characters in a socket path (gpg-agent's lives under this folder), and macOS's own
+# temp folder is already ~50, so on a Mac the throw-away folder goes in the short /private/tmp.
+SCRATCH = Path(tempfile.mkdtemp(prefix="ytm13-test-",
+                                dir=os.path.realpath("/tmp") if sys.platform == "darwin" else None))
 os.chmod(SCRATCH, 0o700)
 HOME = SCRATCH / "home"
 RUNTIME = SCRATCH / "run"
@@ -223,7 +226,8 @@ try:
 
     print("5. browser ownership")
     trust = logins._program_trust
-    check("/usr/bin/gpg is root-owned", trust("/usr/bin/gpg")[0] == "root")
+    system_program = "/bin/sh" if sys.platform == "darwin" else "/usr/bin/gpg"      # a Mac has no /usr/bin/gpg
+    check(f"{system_program} is root-owned", trust(system_program)[0] == "root")
     for link in ("/usr/bin/pinentry", "/usr/bin/editor", "/usr/bin/x-www-browser"):
         if os.path.islink(link):
             check(f"symlink chain {link} followed", trust(link)[0] in ("root", "no"))

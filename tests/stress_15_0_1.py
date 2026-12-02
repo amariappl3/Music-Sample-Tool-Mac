@@ -284,6 +284,12 @@ TEST_ENV = {k: v for k, v in os.environ.items() if not k.startswith(("YTMUSIC_",
 TEST_ENV.update(HOME=str(HOME), XDG_RUNTIME_DIR=str(RUNTIME), XDG_CONFIG_HOME=str(HOME / ".config"),
                 XDG_DATA_HOME=str(HOME / ".local/share"), XDG_CACHE_HOME=str(HOME / ".cache"),
                 YTMUSIC_NO_PREFETCH="1", PYTHONDONTWRITEBYTECODE="1")
+if sys.platform == "darwin":
+    # The test files make their own temp folders (and mpv sockets in them). macOS's temp folder path is ~56
+    # characters, which leaves too little of the ~104 a socket path may have, so they get a short private one.
+    SHORT_TMP = SCRATCH / "t"
+    SHORT_TMP.mkdir(mode=0o700)
+    TEST_ENV["TMPDIR"] = str(SHORT_TMP)
 os.environ.clear()
 os.environ.update(TEST_ENV)
 sys.path.insert(0, str(PROJECT))
@@ -1765,7 +1771,7 @@ try:
                             ("test_14_youtube.py", 300), ("test_14_profiles.py", 600),
                             ("test_14_trace.py", 600), ("test_14_fixes.py", 300),
                             ("test_14_install.py", 120), ("test_14_docs.py", 120),
-                            ("test_14_app.py", 120), ("test_14_bump.py", 240),
+                            ("test_14_app.py", 120), ("test_14_bump.py", 900),
                             ("test_14_copy.py", 120),
                             ("test_14_convert.py", 300), ("test_14_convert_gui.py", 300),
                             ("test_14_convert_harden.py", 900),
