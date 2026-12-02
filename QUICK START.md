@@ -58,7 +58,7 @@ Two things to check:
   newer. The tool refuses older versions (CVE-2026-123095 is fixed from 0.42.0),
   and it needs a build with yt-dlp support. The install script checks this and
   tells you.
-- **Python 3.14 or newer.** Check with `python3 --version`. An older version is
+- **Python 3.14.** Check with `python3 --version`. Any other version, older or newer, is
   refused, because the locked libraries were built with Python 3.14. If you have
   no Python 3.14, install it with `brew install python@3.14` or from python.org.
 
@@ -94,7 +94,6 @@ Run these in Terminal, in the package folder:
 
     python3.14 -m venv .venv
     . .venv/bin/activate
-    python -m pip install --upgrade pip
     pip install --require-hashes -r requirements-macos.lock
     python -m pip check
 
@@ -114,12 +113,12 @@ Run it in the package folder, as your normal user. It does this, in order:
 1. refuses to run as root;
 2. checks the system programs from step 1, and prints the install command for
    anything missing (it never runs Homebrew itself);
-3. finds Python 3.14 (re-running itself with it if your `python3` is older);
-4. creates `.venv`, or reuses it if it was built with Python 3.14 or newer;
-5. upgrades pip inside `.venv`;
-6. installs `requirements-macos.lock` with `--require-hashes`;
-7. checks that every installed library is at its locked version, and runs `pip check`;
-8. makes `ytmusic` runnable.
+3. finds Python 3.14 (re-running itself with it if your `python3` is another version);
+4. creates `.venv`, or reuses it if it was built with Python 3.14;
+5. installs `requirements-macos.lock` with `--require-hashes` (pip is not upgraded: the pip that
+   comes with Python checks the hashes, so nothing unchecked is downloaded first);
+6. checks that every installed library is at its locked version, and runs `pip check`;
+7. makes `ytmusic` runnable.
 
 It is safe to run again. Options:
 

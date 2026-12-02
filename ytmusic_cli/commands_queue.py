@@ -497,21 +497,24 @@ def queue_state(root: Path) -> QueueState:
                       _refused_tracks(root, entries, playing_idx))
 
 
-def queue_remove(root: Path, number: int) -> QueueRemoveResult:
+def queue_remove(root: Path, number: int, *, expected_video_id: Optional[str] = None) -> QueueRemoveResult:
     """Delete entry `number` (1-based) from the queue, and from mpv when the two are in step.
 
-    mpv's entry is removed only when its playlist has the same length as the
-    stored queue; otherwise position N could be another track.
+    mpv's entry is removed only when its playlist holds exactly the tracks
+    of the queue as it was when this removed from it (same tracks, same
+    order); a playlist of the same length in another order, or one a
+    terminal changed, is left alone, because position N could be another
+    track there. `expected_video_id`: the track the window showed as entry
+    N; if the queue changed so N is another track, nothing is removed.
     Called by: _queue_cmd_remove(), the window's "Remove".
     """
     queue = PersistentQueue(root)
-    before = len(queue.entries())
-    removed = queue.remove(number)
+    removed, ids_before = queue.remove(number, expected_video_id)
     synced = False
     session = MpvSession.reconnect()
     if session is not None:
         try:
-            if session.playlist_count() == before:
+            if [_target_video_id(t, root) for t in session.playlist_targets()] == ids_before:
                 session.remove_index(number - 1)
                 synced = True
         except YTMusicWrapperError as exc:
@@ -524,7 +527,7 @@ def queue_remove(root: Path, number: int) -> QueueRemoveResult:
 def _target_video_id(target: str, root: Path) -> Optional[str]:
     """The video ID of a playlist target: from a link, else the library's record of a file.
 
-    Called by: queue_shuffle().
+    Called by: queue_shuffle(), queue_remove().
     """
     try:
         return extract_id(target)
@@ -664,7 +667,9 @@ def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bo
         raise YTMusicWrapperError("The queue is empty.")
     refreshed, changed = _refresh_targets(entries, LibraryIndex(root))
     if changed:
-        queue.replace_all(refreshed, session_id=queue.session_id())
+        # Only the entries whose target changed are updated, inside the lock: an entry another command
+        # added (or removed) while the library was searched stays as it is.
+        queue.refresh_targets([(old, new) for old, new in zip(entries, refreshed) if new is not old])
     targets = [e.target for e in refreshed]
     start_index = min(max(0, start - 1), len(targets) - 1)
 

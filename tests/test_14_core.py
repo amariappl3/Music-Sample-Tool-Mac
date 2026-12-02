@@ -56,6 +56,16 @@ from ytmusic_cli.ui import TerminalUI, get_ui, set_ui  # noqa: E402
 FAILURES = 0
 
 
+def must(condition: object, message: object = "") -> None:
+    """Fail loudly when `condition` is false. Unlike `assert`, this still runs under `python -O`.
+
+    A security check written with `assert` is skipped when Python runs with -O and then
+    passes without having checked anything; this one cannot be switched off.
+    """
+    if not condition:
+        raise AssertionError(message)
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     """Print one result line and count failures."""
     global FAILURES
@@ -624,7 +634,7 @@ check("the shared record sees a download another process recorded", shared.looku
 before = os.stat(shared.index_path)
 text = shared.index_path.read_text(encoding="utf-8")
 swapped = text.replace('"title": "u"', '"title": "v"')
-assert len(swapped) == len(text)
+must(len(swapped) == len(text))
 tmp_index = shared.index_path.with_suffix(".tmp14")
 tmp_index.write_text(swapped, encoding="utf-8")
 os.utime(tmp_index, ns=(before.st_atime_ns, before.st_mtime_ns))
@@ -1149,15 +1159,15 @@ if ffmpeg_bin and _shutil.which("ffprobe"):
     check("a deleted note: the .note.txt goes, and the comment is the link alone again (nothing lost)",
           not side.exists() and comment_of(track) == "https://music.youtube.com/watch?v=CCCCCCCCCCC")
     nstore.set("song:CCCCCCCCCCC", "back again")
+    # The temporary file has a random name, so a link planted at the old, predictable name is never used.
     trap = track.with_name(f"{track.stem}.notetag{track.suffix}")
     trap.symlink_to(_home / "tag-elsewhere.m4a")
-    try:
-        note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
-        check("a temporary tag file that is a link is refused (nothing written through it)", False)
-    except services.YTMusicWrapperError:
-        check("a temporary tag file that is a link is refused (nothing written through it)",
-              not (_home / "tag-elsewhere.m4a").exists())
+    note_copies.update_copies("song:CCCCCCCCCCC", lib_root)
+    check("a link planted at the old predictable temporary name is not written through, and the note is still written",
+          not (_home / "tag-elsewhere.m4a").exists() and trap.is_symlink()
+          and comment_of(track).startswith("back again"), comment_of(track))
     trap.unlink()
+    check("no temporary tag copy is left behind", not list(track.parent.glob("*.notetag.*")))
 side_trap = note_copies.sidecar_path(track)
 side_trap.unlink(missing_ok=True)
 side_trap.symlink_to(_home / "side-elsewhere.txt")

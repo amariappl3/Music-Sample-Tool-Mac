@@ -11,6 +11,7 @@ import re
 import secrets
 import stat
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -56,6 +57,7 @@ _GPG_AGENT_CONF = (
 ).encode("ascii")
 _GPG_SALT_RE = re.compile(rb"\bsalt ([0-9A-Fa-f]{16})\b")
 _UNLOCKED_COPIES: list[Path] = []    # opened-login files this command must delete
+_UNLOCKED_LOCK = threading.RLock()   # the window's jobs and its closing all change that list from different threads
 # Each process that holds opened logins lists them in .owner-<pid>.list in the
 # same folder, so the copies of a process that crashed (no atexit)
 # can be deleted later by _sweep_dead_owners().
@@ -117,9 +119,10 @@ def _track_unlocked(path: Path) -> None:
 
     Called by: _write_unlocked(), _take_once_login().
     """
-    if not _UNLOCKED_COPIES:
-        atexit.register(_delete_unlocked_copies)
-    _UNLOCKED_COPIES.append(path)
+    with _UNLOCKED_LOCK:
+        if not _UNLOCKED_COPIES:
+            atexit.register(_delete_unlocked_copies)
+        _UNLOCKED_COPIES.append(path)
     _write_owner_list()
 
 
@@ -131,7 +134,9 @@ def _write_owner_list() -> None:
     Called by: _track_unlocked(), _delete_unlocked_copies(), _delete_unlocked_copy(),
     _hand_over_unlocked().
     """
-    if not _UNLOCKED_COPIES:
+    with _UNLOCKED_LOCK:
+        open_now = list(_UNLOCKED_COPIES)
+    if not open_now:
         # Nothing open: only remove an old list. Never create the folders just to look
         # (at exit they may be gone already; making them again left empty folders behind).
         # The folder is $XDG_RUNTIME_DIR/ytmusic-cli/unlocked, or on a Mac the same under $TMPDIR.
@@ -152,7 +157,7 @@ def _write_owner_list() -> None:
     except YTMusicWrapperError:
         return
     owner = folder / f".owner-{os.getpid()}.list"
-    names = [p.name for p in _UNLOCKED_COPIES if p.parent == folder and _OPENED_NAME_RE.match(p.name)]
+    names = [p.name for p in open_now if p.parent == folder and _OPENED_NAME_RE.match(p.name)]
     try:
         if names:
             _atomic_write_private(owner, ("\n".join(names) + "\n").encode("ascii"))
@@ -226,9 +231,13 @@ def _delete_unlocked_copies() -> None:
     Called by: atexit, registered by _track_unlocked(); and early, once mpv has
     its own copy, by _mpv_login_env() (commands_player).
     """
-    while _UNLOCKED_COPIES:
+    while True:
+        with _UNLOCKED_LOCK:                      # take one at a time: another thread may be emptying the list too
+            if not _UNLOCKED_COPIES:
+                break
+            path = _UNLOCKED_COPIES.pop()
         with contextlib.suppress(OSError):
-            _UNLOCKED_COPIES.pop().unlink()
+            path.unlink()
     _write_owner_list()
 
 
@@ -237,11 +246,13 @@ def _delete_unlocked_copy(text: str) -> None:
 
     Called by: _ytmusic_login_headers() (signin), as soon as the login is read.
     """
-    for path in list(_UNLOCKED_COPIES):
-        if str(path) == text:
+    with _UNLOCKED_LOCK:
+        mine = [path for path in _UNLOCKED_COPIES if str(path) == text]
+        for path in mine:
             _UNLOCKED_COPIES.remove(path)
-            with contextlib.suppress(OSError):
-                path.unlink()
+    for path in mine:
+        with contextlib.suppress(OSError):
+            path.unlink()
     _write_owner_list()
 
 
@@ -250,8 +261,8 @@ def _hand_over_unlocked(text: Optional[str]) -> None:
 
     Called by: commands_download._send_download(), commands_download._send_answer().
     """
-    for path in list(_UNLOCKED_COPIES):
-        if str(path) == text:
+    with _UNLOCKED_LOCK:
+        for path in [path for path in _UNLOCKED_COPIES if str(path) == text]:
             _UNLOCKED_COPIES.remove(path)
     _write_owner_list()
 

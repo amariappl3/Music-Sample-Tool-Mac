@@ -8,16 +8,19 @@ What it does, in order:
   3. Checks the system programs and window libraries, and says what is
      missing with the command that installs it. It never runs sudo or
      Homebrew itself: those change the whole system, so you run them.
-  4. Finds Python 3.14 or newer (re-running itself with it if needed).
-  5. Creates the private environment, .venv, next to this file.
-  6. Upgrades pip inside that environment.
-  7. Installs exactly the libraries in the lock file, refusing any file
+  4. Finds Python 3.14 (re-running itself with it if needed). Only 3.14: the
+     lock file holds wheels built for it, so another version is refused here,
+     before anything is created. On Linux the computer must be x86_64 too.
+  5. Creates the private environment, .venv, next to this file. pip is the
+     one that comes with Python: it is not upgraded, because an upgrade
+     would download an unchecked program that then enforces the hashes.
+  6. Installs exactly the libraries in the lock file, refusing any file
      whose SHA-256 hash does not match (pip --require-hashes).
-  8. Checks that the installed versions are the locked ones (pip list),
+  7. Checks that the installed versions are the locked ones (pip list),
      and that the installed libraries have no broken requirements (pip check).
-  9. Makes the ytmusic launcher executable and, with --selfcheck, runs the
+  8. Makes the ytmusic launcher executable and, with --selfcheck, runs the
      offline self-check.
- 10. Linux only, with --desktop: adds an entry to your application menu
+ 9. Linux only, with --desktop: adds an entry to your application menu
      (a .desktop file in ~/.local/share/applications). --remove-desktop
      deletes that entry. Only a file this script wrote is ever changed.
  11. macOS only, with --app: writes "YouTube Music CLI.app" into ~/Applications.
@@ -47,6 +50,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import plistlib
 import re
 import shlex
@@ -62,13 +66,16 @@ from typing import Dict, List, Optional, Tuple
 
 HERE = Path(__file__).resolve().parent
 VENV = HERE / ".venv"
-MIN_PYTHON = (3, 14)
+LOCK_PYTHON = (3, 14)      # exactly this Python: the lock file holds wheels built for it (cp314)
 # The launcher and the lock file for each system. The entry file is found by
 # its suffix, so the version number in its name does not matter here.
 SYSTEMS = {
     "linux": {"suffix": "_Linux.py", "lock": "requirements.lock", "label": "Linux"},
     "macos": {"suffix": "_Mac.py", "lock": "requirements-macos.lock", "label": "macOS"},
 }
+# The computers the lock file was built for (platform.machine() in lower case); None = not checked.
+# Some Linux wheels in the lock are x86_64 only, so another CPU would fail halfway through the install.
+CPUS = {"linux": ("x86_64", "amd64"), "macos": None}
 # Where the tool looks for each program (the same trusted places as constants.py).
 TRUSTED = {
     "linux": {
@@ -290,18 +297,29 @@ def print_prerequisites(checks: List[Check]) -> bool:
 
 
 def find_python() -> Optional[str]:
-    """Return a Python 3.14 or newer to build the environment with, or None.
+    """Return a Python 3.14 to build the environment with, or None.
 
-    The running Python is used when it is new enough. Otherwise the search
-    looks for python3.14 on PATH (Homebrew and python.org put it there).
+    The running Python is used when it is 3.14. Otherwise the search looks
+    for python3.14 on PATH (Homebrew and python.org put it there). A newer
+    Python is not taken: the lock file's wheels are built for 3.14, so pip
+    would fail partway through, after .venv was created.
     """
-    if sys.version_info[:2] >= MIN_PYTHON:
+    if sys.version_info[:2] == LOCK_PYTHON:
         return sys.executable
-    for name in ("python3.14", "python3.15", "python3.16"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+    found = shutil.which(f"python{LOCK_PYTHON[0]}.{LOCK_PYTHON[1]}")
+    return found if found else None
+
+
+def cpu_problem(system: str, machine: str) -> Optional[str]:
+    """A sentence when the lock file for `system` was not built for this CPU, else None.
+
+    `machine` is platform.machine(). Called by: main().
+    """
+    allowed = CPUS.get(system)
+    if allowed is None or machine.lower() in allowed:
+        return None
+    return (f"this computer's processor is {machine or 'unknown'}, but the libraries in the lock file are built "
+            f"for {' or '.join(allowed[:1])} only; installing would fail partway through.")
 
 
 def venv_version(venv_python: Path) -> Optional[Tuple[int, int]]:
@@ -365,16 +383,17 @@ def run_streamed(command: List[str], cwd: Path) -> int:
 
 
 def build_environment(python: str, system: str, lock: Path, force: bool) -> int:
-    """Create .venv (or reuse it), upgrade pip, and install the lock file. Return 0 on success."""
+    """Create .venv (or reuse it) and install the lock file. Return 0 on success."""
     venv_python = VENV / "bin" / "python"
     if VENV.exists() and force:
         say("Removing the old .venv (--force).")
         remove_venv(VENV)
     if VENV.exists():
         version = venv_version(venv_python)
-        if version is None or version < MIN_PYTHON:
-            return fail(f".venv was built with Python {version}, which is older than "
-                        f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}. Run again with --force to rebuild it.")
+        if version != LOCK_PYTHON:
+            built = f"{version[0]}.{version[1]}" if version else "a version that could not be read"
+            return fail(f".venv was built with Python {built}, not {LOCK_PYTHON[0]}.{LOCK_PYTHON[1]}. "
+                        "Run again with --force to rebuild it.")
         say("Reusing .venv (built with the right Python).")
     else:
         say(f"Creating .venv with {python}.")
@@ -382,10 +401,9 @@ def build_environment(python: str, system: str, lock: Path, force: bool) -> int:
         if code != 0:
             return fail("could not create .venv. On Debian or Ubuntu, install the venv "
                         "module first: sudo apt install python3.14-venv")
-    # pip is not in the lock file. Upgrading it is the usual first step of any install.
-    if run_streamed([str(venv_python), "-m", "pip", "install", "--upgrade", "pip",
-                     "--disable-pip-version-check", "--no-input"], HERE) != 0:
-        return fail("could not upgrade pip inside .venv (see the messages above)")
+    # pip is NOT upgraded: the pip that came with Python is the one that checks the hashes below, and
+    # an upgrade of pip would first download an unchecked program from whatever index is set
+    # (PIP_INDEX_URL, pip.conf) and then trust it to enforce --require-hashes.
     # --require-hashes: pip refuses any download whose hash does not match the lock file.
     if run_streamed([str(venv_python), "-m", "pip", "install", "--require-hashes",
                      "--disable-pip-version-check", "--no-input", "-r", str(lock)], HERE) != 0:
@@ -817,21 +835,26 @@ def main(argv: List[str]) -> int:
     programs_ok = print_prerequisites(check_prerequisites(system))
     python = find_python()
     if python is None:
-        say(f"  [MISSING] Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer. Install it "
+        say(f"  [MISSING] Python {LOCK_PYTHON[0]}.{LOCK_PYTHON[1]} (another version does not work with the lock file). Install it "
             "(python.org, Homebrew, or: uv python install 3.14), then run this again.")
     else:
         say(f"  [ok]      Python for the environment: {python}")
+    cpu = cpu_problem(system, platform.machine())
+    if cpu is not None:
+        say(f"  [WRONG]   {cpu}")
     if flags["check"]:
         venv_python = VENV / "bin" / "python"
         if VENV.exists():
             say(f"  .venv exists; Python {venv_version(venv_python)}")
         else:
             say("  .venv does not exist yet (run without --check to create it)")
-        return 0 if (programs_ok and python is not None) else 1
+        return 0 if (programs_ok and python is not None and cpu is None) else 1
     if not programs_ok:
         return fail("install the required program(s) above, then run this again")
     if python is None:
-        return fail(f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer is needed")
+        return fail(f"Python {LOCK_PYTHON[0]}.{LOCK_PYTHON[1]} is needed")
+    if cpu is not None:
+        return fail(cpu)
     if python != sys.executable:
         # Run the rest with the newer Python, so the environment is built with it.
         return subprocess.call([python, str(Path(__file__).resolve()), *argv], cwd=str(HERE))

@@ -150,8 +150,15 @@ services.queue_state = lambda root: services.QueueState(list(STATE["queue"]), ST
 services.queue_shuffle = lambda root, undo=False: (
     CALLS.append(("shuffle", undo)),
     services.QueueShuffleResult(list(STATE["queue"]), undo, "reordered", 1 if undo else 0, 0))[1]
-services.queue_remove = lambda root, n: (CALLS.append(("remove", n)),
-                                         services.QueueRemoveResult(STATE["queue"][n - 1], 1, False))[1]
+def _fake_queue_remove(root, n, *, expected_video_id=None):
+    """Like the real queue_remove: refuses, inside the queue's lock, when entry N is not the track the window saw."""
+    if expected_video_id is not None and STATE["queue"][n - 1].video_id != expected_video_id:
+        raise YTMusicWrapperError("The queue changed in the meantime; nothing was removed. Select the track again.")
+    CALLS.append(("remove", n))
+    return services.QueueRemoveResult(STATE["queue"][n - 1], 1, False)
+
+
+services.queue_remove = _fake_queue_remove
 services.queue_clear = lambda root, everything: (CALLS.append(("clear", everything)),
                                                  services.QueueClearResult(2, None, "stopped"))[1]
 services.start_queue = lambda root, start, **kw: (CALLS.append(("start", start)), OPTS.update(start=kw),

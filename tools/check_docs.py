@@ -70,7 +70,8 @@ STALE_PHRASES: Tuple[Tuple[str, str], ...] = (
     (r"requirements\.txt", "the lock file is requirements.lock"),
     (r"\b14\.4\.[34]\b", "an old version number"),
     (r"stress_14_4_4", "the old self-check file name"),
-    (r"(?i)a different version is refused", "Python 3.14 or newer is accepted, so say that"),
+    (r"Python 3\.\d+ or newer", "only the Python the lock file was built for is accepted: say 'Python 3.14', not 'or newer'"),
+    (r"(?i)upgrade pip", "the installer does not upgrade pip (an unchecked download would then enforce the hashes)"),
 )
 
 # Each check that found a problem is reported as (file, line, message).
@@ -86,7 +87,7 @@ class Facts:
     entry_name: str                    # the entry file, e.g. "15.0.0_Linux.py"
     mpv_minimum: Tuple[int, int, int]  # install.py MIN_MPV
     mpv_constant: Tuple[int, int, int]  # constants.py _MIN_MPV_VERSION
-    python_minimum: Tuple[int, int]    # install.py MIN_PYTHON
+    python_minimum: Tuple[int, int]    # install.py LOCK_PYTHON (the one Python the lock file was built for)
     commands: Set[str]                 # top-level `ytmusic` commands
     install_options: Set[str]          # options install.py accepts
     package_files: Set[str]            # relative paths of every file in the package
@@ -128,9 +129,9 @@ def load_facts(root: Path) -> Facts:
 
     mpv_code = re.search(r"^MIN_MPV = \((\d+), (\d+), (\d+)\)", install_src, re.M)
     mpv_const = re.search(r"^_MIN_MPV_VERSION = \((\d+), (\d+), (\d+)\)", constants_src, re.M)
-    py_code = re.search(r"^MIN_PYTHON = \((\d+), (\d+)\)", install_src, re.M)
+    py_code = re.search(r"^LOCK_PYTHON = \((\d+), (\d+)\)", install_src, re.M)
     if not (mpv_code and mpv_const and py_code):
-        raise SystemExit("check_docs: could not read MIN_MPV, _MIN_MPV_VERSION or MIN_PYTHON")
+        raise SystemExit("check_docs: could not read MIN_MPV, _MIN_MPV_VERSION or LOCK_PYTHON")
 
     # Top-level commands: names given to add_parser(...) and to the lookup helper.
     # Only `sub.add_parser` is top level; `qsub` and `cksub` add the nested ones (queue add, cookies use...).

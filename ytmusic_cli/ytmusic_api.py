@@ -374,6 +374,11 @@ class YouTubeMusic:
                     f"Budget exhausted, call not made: {exc} "
                     f"Wait for older calls to age out, or use --no-tracker."
                 ) from exc
+            except Exception as exc:  # noqa: BLE001 - your own tracker file may fail in any way (its disk, its lock); one clear error
+                raise YTMusicWrapperError(
+                    f"The call budget could not be checked ({type(exc).__name__}: {_clamp_text(str(exc), 200)}); "
+                    "call not made. Fix the tracker's state file, or use --no-tracker."
+                ) from exc
         try:
             last_exc: Optional[BaseException] = None
             for attempt in range(1, _MAX_ATTEMPTS + 1):

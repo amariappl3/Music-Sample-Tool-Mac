@@ -19,7 +19,7 @@ from typing import Any, Optional
 from .constants import (
     _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
     _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
-    _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
+    _DL_MAX_UNSAVED_REPORTS, _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
     FALLBACK_ARTIST, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
@@ -239,6 +239,8 @@ class DownloaderSession:
         saved_logins           "same problem" key -> the login sent with a saved
                                "login" answer (kept until the session ends)
         resolving              the question thread 3 is carrying out now
+        unsaved_reports        job reports that could not be written to disk yet;
+                               each later report retries them (at most _DL_MAX_UNSAVED_REPORTS)
 
     Made by: _downloader_main().
     """
@@ -252,6 +254,7 @@ class DownloaderSession:
         self.held: list[tuple[_Batch, TrackTask]] = []
         self.batches: dict[int, _Batch] = {}
         self.questions: list[_ParkedItem] = []
+        self.unsaved_reports: list[dict[str, Any]] = []     # reports that could not be written yet; retried by _report
         self.resolving: Optional[_ParkedItem] = None
         self.libraries: dict[str, "LibraryIndex"] = {}
         self._swept: set[str] = set()   # libraries already swept for leftovers
@@ -525,13 +528,21 @@ class DownloaderSession:
         DownloaderSession._drop_old_questions_locked().
         """
         now = int(time.time())
-        _save_report({
+        entry = {
             "job": job_id, "label": label, "tracks": tracks, "ok": ok,
             "parked": parked, "answered": answered, "auto": auto,
             "notes": [{"when": now, "text": text} for text in notes or []],
             "failed": [{"title": title, "error": error, "when": now} for title, error in failed or []],
             "when": now,
-        })
+        }
+        # A report that cannot be written (a full disk) is kept and retried with the next one, and
+        # `download --status` says so. The numbers are added up, so a late report gives the same sums.
+        with self.cond:
+            pending, self.unsaved_reports = self.unsaved_reports + [entry], []
+        still_unsaved = [item for item in pending if not _save_report(item)]
+        if still_unsaved:
+            with self.cond:
+                self.unsaved_reports = (still_unsaved + self.unsaved_reports)[-_DL_MAX_UNSAVED_REPORTS:]
 
     # ---- thread 3: the question queue ----------------------------------------
 
@@ -883,6 +894,7 @@ class DownloaderSession:
                      "waiting": len(self.queues[index])}
                     for index, entry in enumerate(self.running[:_DL_NORMAL_THREADS])],
                 "held": len(self.held),
+                "unsaved_reports": len(self.unsaved_reports),
                 "jobs": [{"id": b.id, "kind": b.kind, "state": b.state, "done": b.done,
                           "total": b.total,
                           "parked": sum(1 for q in self.questions
@@ -910,7 +922,8 @@ class DownloaderSession:
         """
         with self.cond:
             dropped = [entry for queue in self.queues for entry in queue] + list(self.held)
-            waiting = len(self.questions)
+            dropped_questions = list(self.questions)
+            waiting = len(dropped_questions)
             self.stopping = True
             for queue in self.queues:
                 queue.clear()
@@ -926,6 +939,10 @@ class DownloaderSession:
         self._sync_attention()
         for batch in complete:
             self._report_batch(batch)
+        for item in dropped_questions:
+            # Like an expired question: it no longer waits, so the job's report must not say it does.
+            self._report(item.job_id, parked=-1,
+                         failed=[(_clamp_text(item.task.title, 120), "dropped when the downloads were stopped")])
         self._release_unlocked()
         _trace("stop", f"stopping: {len(dropped)} track(s) and {waiting} question(s) dropped")
         return {"ok": True, "discarded_tracks": len(dropped), "discarded_questions": waiting}

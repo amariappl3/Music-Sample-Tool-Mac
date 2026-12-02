@@ -21,7 +21,7 @@ from .constants import (
 )
 from .hardening import (
     _clamp_text, _ensure_not_symlink, _resolve_tool,
-    _safe_metadata_value, _trace, _validate_prompt_input,
+    _safe_metadata_value, _trace, _unpredictable_sibling, _validate_prompt_input,
 )
 from .answers import MENU
 from .constants import _ACOUSTID_IMPORT_ERROR
@@ -409,11 +409,11 @@ def _retag_existing(path: Path, artist: str, album: str, title: str,
         ffmpeg = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
     except YTMusicWrapperError as exc:
         return False, f"retag failed: {exc}"
-    tmp = path.with_suffix(".retag" + path.suffix)
+    tmp = _unpredictable_sibling(path, "retag")
     _ensure_not_symlink(tmp, "retag temp file")
     cmd = [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-        "-y", "-i", str(path),
+        "-n", "-i", str(path),
         "-metadata", f"artist={artist}",
         "-metadata", f"album={album}",
         "-metadata", f"title={title}",

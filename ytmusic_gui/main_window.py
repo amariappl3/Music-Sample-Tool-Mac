@@ -3,6 +3,7 @@
 Overview: Beginner Guide, chapter "ytmusic_gui/main_window.py".
 """
 
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -38,6 +39,7 @@ from .workers import JobRunner
 
 _STATUS_MS = 8000
 _COPIES_AFTER_MS = 4000
+_CLOSE_WAIT_SECONDS = 3.0        # closing the window waits this long, in all, for running jobs before login files are deleted
 
 SHORTCUTS = """\
 Ctrl+1 ... Ctrl+6     Listen, Downloads, Logins, Browse, Convert, Help
@@ -617,5 +619,10 @@ class MainWindow(QMainWindow):
         self._ui.shutdown()
         for runner in self._runners:
             runner.stop()
+        # Give the jobs that are running a moment to end before the login files they may be using are
+        # deleted (they would otherwise fail on a missing file); a slow one is not waited for.
+        deadline = time.monotonic() + _CLOSE_WAIT_SECONDS
+        for runner in self._runners:
+            runner.wait_stopped(deadline - time.monotonic())
         _delete_unlocked_copies()
         super().closeEvent(event)

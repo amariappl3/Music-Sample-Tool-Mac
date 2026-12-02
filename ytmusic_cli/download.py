@@ -567,17 +567,27 @@ def _move_into_category(src: Path, dest_dir: Path, library_root: Path) -> Path:
         ) from exc
     dest_dir.mkdir(parents=True, exist_ok=True)
     target = dest_dir / src.name
-    if target.exists() and target.resolve() != src.resolve():
-        stem, suffix = target.stem, target.suffix
-        for n in range(2, 1000):
-            candidate = dest_dir / f"{stem} ({n}){suffix}"
-            if not candidate.exists():
-                target = candidate
-                break
-        else:
-            raise YTMusicWrapperError(f"Too many collisions for {target.name}")
-    shutil.move(str(src), str(target))
-    return target
+    if target.exists() and target.resolve() == src.resolve():
+        return target                                  # already in place
+    stem, suffix = target.stem, target.suffix
+    candidates = [target] + [dest_dir / f"{stem} ({n}){suffix}" for n in range(2, 1000)]
+    for candidate in candidates:
+        # The name is taken by creating the file (O_EXCL: it fails if anything is there, a link too), so
+        # two downloads of the same title that finish together get different names. Checking exists() first
+        # and moving after left a gap in which both chose the same free name and the second replaced the first.
+        try:
+            fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        try:
+            shutil.move(str(src), str(candidate))        # replaces only the empty file we just made
+        except BaseException:
+            with contextlib.suppress(OSError):
+                candidate.unlink()
+            raise
+        return candidate
+    raise YTMusicWrapperError(f"Too many collisions for {target.name}")
 
 
 def _same_text(a: Any, b: Any) -> bool:

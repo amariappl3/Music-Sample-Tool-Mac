@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""tests/test_14_review_fixes.py: the fixes of 15.0.1 (the code review's findings).
+
+Run:  python3 tests/test_14_review_fixes.py
+Every test uses throw-away folders for HOME, the runtime folder and the
+config, so your real settings, logins and library are never touched.
+
+1. S1  decrypted cookie copies never reach a disk: they go only into the
+       runtime folder (memory); a killed run's left-over copies are swept.
+2. B3  `download stop` takes the dropped questions off the job's "waiting" count.
+3. B4  a job report that cannot be saved is kept, retried, and shown by `download --status`.
+4. B5  Play queue refreshes targets without erasing an entry added at the same time.
+5. B6  `queue remove` edits mpv's playlist only when it holds exactly the queue it removed from.
+6. S5  two downloads of one title that finish together never replace each other.
+7. B7-B11  children are reaped, descriptors closed, the tracker's errors wrapped, the
+       opened-login list safe across threads, a job that raises SystemExit does not leave the window busy.
+"""
+
+import contextlib
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+PROJECT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT))
+
+SCRATCH = Path(tempfile.mkdtemp(prefix="t1501-"))
+HOME = SCRATCH / "home"
+RUN = SCRATCH / "run"
+HOME.mkdir()
+RUN.mkdir(mode=0o700)
+os.environ.update(HOME=str(HOME), XDG_RUNTIME_DIR=str(RUN), XDG_CONFIG_HOME=str(SCRATCH / "cfg"))
+os.environ.pop("MPV_YTDL_COOKIES", None)
+
+from ytmusic_cli import cookie_files, hardening  # noqa: E402
+from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
+
+FAILURES = 0
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    """Print one result line and count failures."""
+    global FAILURES
+    FAILURES += not ok
+    print(f"  {'PASS' if ok else 'FAIL'}  {name}" + (f"  ({detail})" if detail and not ok else ""))
+
+
+def dead_pid() -> int:
+    """The id of a process that has already ended."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+def refused(call) -> str:
+    """The message of the YTMusicWrapperError that `call` raises, or '' when it does not raise."""
+    try:
+        call()
+    except YTMusicWrapperError as exc:
+        return str(exc)
+    return ""
+
+
+# ---------------------------------------------------------------- 1. S1
+print("1. decrypted cookie copies stay in memory")
+SECRET = b"# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsecret\n"
+cookie_files._cookie_file_bytes = lambda src: SECRET          # stands in for the gpg step
+SAVED = ".enc" if cookie_files._is_encrypted_profile("x.enc") else ".gpg"      # a saved login is .gpg on Linux, .enc on a Mac
+profile = SCRATCH / f"work{SAVED}"
+profile.write_bytes(b"x")
+plain = SCRATCH / "cookies.txt"
+plain.write_bytes(SECRET)
+
+copy = cookie_files._private_cookie_copy(str(profile), "run-1.txt")
+check("with a runtime folder, a saved profile is copied into it", copy.is_relative_to(RUN) and copy.read_bytes() == SECRET)
+check("the copy is 0600", stat.S_IMODE(copy.stat().st_mode) == 0o600)
+copy.unlink()
+
+del os.environ["XDG_RUNTIME_DIR"]
+real_temp = getattr(hardening, "user_temp_dir", None)
+if real_temp is not None:                       # a Mac also has its private per-user temp folder: take it away too
+    hardening.user_temp_dir = lambda: None
+hardening._private_state_dir.cache_clear()
+message = refused(lambda: cookie_files._private_cookie_copy(str(profile), "run-2.txt"))
+check("without a runtime folder, a saved profile is refused with a clear message",
+      "XDG_RUNTIME_DIR" in message and "desktop session" in message, message)
+check("... and nothing was written below the cache folder",
+      not (HOME / ".cache").exists() or not any(p.is_file() for p in (HOME / ".cache").rglob("*")))
+disk_folder = HOME / ".cache" / "ytmusic-cli" / "mpv" / "ytm-abc"
+disk_folder.mkdir(parents=True, mode=0o700)
+message = refused(lambda: cookie_files._private_cookie_copy(str(profile), "mpv-cookies.txt", disk_folder))
+check("mpv's own folder on disk is refused too (the folder falls back to cache without a runtime folder)",
+      "XDG_RUNTIME_DIR" in message and not (disk_folder / "mpv-cookies.txt").exists(), message)
+copy = cookie_files._private_cookie_copy(str(plain), "run-3.txt")
+check("a plain cookies.txt (already plain text) may still be copied to cache",
+      copy.read_bytes() == SECRET and ".cache" in copy.parts)
+copy.unlink()
+os.environ["XDG_RUNTIME_DIR"] = str(RUN)
+if real_temp is not None:
+    hardening.user_temp_dir = real_temp
+hardening._private_state_dir.cache_clear()
+
+link_target = SCRATCH / "elsewhere"
+link_target.mkdir(mode=0o700)
+(RUN / "ytmusic-cli" / "mpvlink").symlink_to(link_target)
+message = refused(lambda: cookie_files._private_cookie_copy(str(profile), "x.txt", RUN / "ytmusic-cli" / "mpvlink"))
+check("a link inside the runtime folder that points out of it is not taken as memory and nothing is written through it",
+      bool(message) and not (link_target / "x.txt").exists(), message)
+
+print("   the sweep")
+folder = RUN / "ytmusic-cli" / "cookies"
+folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+gone = dead_pid()
+mine = folder / f"run-{os.getpid()}-{'a' * 16}.txt"
+stale = folder / f"run-{gone}-{'b' * 16}.txt"
+old_format_old = folder / f"run-{'c' * 16}.txt"
+old_format_new = folder / f"run-{'d' * 16}.txt"
+other_name = folder / "keep-me.txt"
+for path in (mine, stale, old_format_old, old_format_new, other_name):
+    path.write_bytes(SECRET)
+long_ago = time.time() - 7200
+os.utime(old_format_old, (long_ago, long_ago))
+planted = folder / f"run-{gone}-{'e' * 16}.txt.target"
+planted.write_bytes(b"not a cookie copy")
+linked = folder / f"run-{gone}-{'f' * 16}.txt"
+linked.symlink_to(planted)
+
+count = cookie_files._sweep_cookie_copies()
+check("a copy of a run that no longer exists is deleted", not stale.exists())
+check("a copy of a run that is still alive is kept", mine.exists())
+check("an older-format copy more than an hour old is deleted; a newer one is kept",
+      not old_format_old.exists() and old_format_new.exists())
+check("a file with another name is never touched", other_name.exists())
+check("a link is never followed or deleted", linked.is_symlink() and planted.exists())
+check("the sweep says how many it deleted", count == 2, str(count))
+check("a second sweep finds nothing", cookie_files._sweep_cookie_copies() == 0)
+
+seen: list[str] = []
+real_location = cookie_files._cookie_location
+cookie_files._cookie_location = lambda text: ("file", str(plain))
+stale2 = folder / f"run-{gone}-{'1' * 16}.txt"
+stale2.write_bytes(SECRET)
+with cookie_files._cookie_copy("whatever") as chosen:
+    path = Path(chosen[1])
+    seen.append(path.name)
+    inside = path.exists()
+check("a run makes its copy as run-<its pid>-<random>.txt and deletes it afterwards",
+      inside and seen[0].startswith(f"run-{os.getpid()}-") and not path.exists(), seen[0])
+check("starting a run also sweeps the copies of killed runs", not stale2.exists())
+cookie_files._cookie_location = real_location
+
+
+# ---------------------------------------------------------------- 2-3. B3, B4
+import errno  # noqa: E402
+import threading  # noqa: E402
+
+from ytmusic_cli import background, commands_download, commands_queue, downloader_client  # noqa: E402
+from ytmusic_cli.download import Question, TrackTask  # noqa: E402
+from ytmusic_cli.models import QueueEntry  # noqa: E402
+from ytmusic_cli.storage import PersistentQueue  # noqa: E402
+
+background.DownloaderSession._release_unlocked = lambda self, everything=False: None   # no login files here
+background.DownloaderSession._sync_attention = lambda self: None                        # no banner or notice
+background.prune_old_logs = lambda: None
+lib = SCRATCH / "library"
+lib.mkdir()
+task = TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
+                 title="Song", library_root=str(lib), number=1, total=1)
+
+
+def report_of(job: int) -> dict:
+    """The saved report of one job ({} if none)."""
+    return next((r for r in downloader_client._load_reports() if r["job"] == job), {})
+
+
+print("2. download stop and the questions that wait")
+session = background.DownloaderSession()
+session._report(7, label="song", tracks=1, ok=0, parked=1)         # the job's own report: one question waits
+session._park(7, task, Question("exists", {"path": "x"}))
+check("before the stop the job says one question waits", report_of(7).get("parked") == 1, str(report_of(7)))
+answer = session.stop()
+check("stop says one question was dropped", answer.get("discarded_questions") == 1, str(answer))
+check("... and the job no longer says it waits for an answer (before: 'waiting' until the report expired)",
+      report_of(7).get("parked") == 0, str(report_of(7)))
+check("... and the report says why the track has no result",
+      any("stopped" in f["error"] for f in report_of(7).get("failed", [])), str(report_of(7).get("failed")))
+
+print("3. a report that cannot be saved")
+session = background.DownloaderSession()
+real_write = downloader_client._atomic_write_private
+
+
+def full_disk(path, data):
+    """Stands in for a disk that refuses the write."""
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+downloader_client._atomic_write_private = full_disk
+check("_save_report says False when the disk refuses (before: it hid the failure)",
+      downloader_client._save_report({"job": 90, "label": "x", "tracks": 1, "ok": 1, "parked": 0, "answered": 0,
+                                      "auto": 0, "notes": [], "failed": [], "when": int(time.time())}) is False)
+session._report(31, label="song", tracks=1, ok=1)
+check("the session keeps the report it could not write", len(session.unsaved_reports) == 1)
+check("the status says so", session.status().get("unsaved_reports") == 1)
+lines = commands_download._status_lines({"threads": [], "questions": [], "unsaved_reports": 1})
+check("`download --status` shows a warning line", any("could not be written to disk" in line for line in lines), str(lines))
+downloader_client._atomic_write_private = real_write
+session._report(32, label="song", tracks=1, ok=1)
+check("when the disk works again, the kept report is written with the next one",
+      report_of(31).get("ok") == 1 and report_of(32).get("ok") == 1 and not session.unsaved_reports,
+      f"{report_of(31)} {report_of(32)} {session.unsaved_reports}")
+threads = []
+for n in range(40, 48):
+    threads.append(threading.Thread(target=session._report, args=(n,), kwargs={"label": "song", "tracks": 1, "ok": 1}))
+for t in threads:
+    t.start()
+for t in threads:
+    t.join(20)
+check("many reports at once all arrive (none lost to the retry list)",
+      all(report_of(n).get("ok") == 1 for n in range(40, 48)))
+
+# ---------------------------------------------------------------- 4. B5
+print("4. Play queue and an entry added at the same time")
+root = SCRATCH / "queue-root"
+root.mkdir()
+
+
+def remote(n: int) -> QueueEntry:
+    """A remote queue entry for track n."""
+    video = f"Trk{n:08d}"
+    return QueueEntry(video_id=video, title=f"Song {n}", artist="Band",
+                      target=f"https://music.youtube.com/watch?v={video}", source="remote")
+
+
+def local_of(entry: QueueEntry, base: Path) -> QueueEntry:
+    """The same track after it was downloaded (a real file inside the library folder `base`)."""
+    file = base / f"{entry.video_id}.m4a"
+    file.write_bytes(b"x")
+    return QueueEntry(video_id=entry.video_id, title=entry.title, artist=entry.artist, album=entry.album,
+                      target=str(file), source="local")
+
+
+queue = PersistentQueue(root)
+queue.add([remote(1), remote(2)])
+seen = queue.entries()
+PersistentQueue(root).add([remote(3)])                                   # another terminal, meanwhile
+changed = queue.refresh_targets([(seen[0], local_of(seen[0], root))])
+now = PersistentQueue(root).entries()
+check("the refreshed entry changed", changed == 1 and now[0].source == "local" and now[0].target.endswith(".m4a"))
+check("an entry added meanwhile is still there (before: erased by replace_all)",
+      [e.video_id for e in now] == [e.video_id for e in (remote(1), remote(2), remote(3))],
+      str([e.video_id for e in now]))
+PersistentQueue(root).remove(2)                                          # removed meanwhile
+check("an entry removed meanwhile is simply skipped",
+      queue.refresh_targets([(seen[1], local_of(seen[1], root))]) == 0)
+check("the other entries are untouched", [e.video_id for e in PersistentQueue(root).entries()]
+      == [remote(1).video_id, remote(3).video_id])
+
+root2 = SCRATCH / "queue-root2"
+root2.mkdir()
+q2 = PersistentQueue(root2)
+q2.add([remote(1), remote(2)])
+real_replace_all, real_refresh = PersistentQueue.replace_all, commands_queue._refresh_targets
+
+
+def refresh_then_race(entries, library):
+    """The library search: meanwhile another command adds track 3."""
+    PersistentQueue(root2).add([remote(3)])
+    return [local_of(entries[0], root2), entries[1]], True
+
+
+class StubSession:
+    """Stands in for mpv: stops queue_start right after the stored queue was refreshed."""
+
+    @classmethod
+    def refresh(cls, **kw):
+        """Never starts mpv."""
+        raise YTMusicWrapperError("stub: mpv not started")
+
+    @classmethod
+    def reconnect(cls):
+        """No mpv is running."""
+        return None
+
+
+PersistentQueue.replace_all = lambda *a, **k: (_ for _ in ()).throw(AssertionError("queue_start must not replace the whole queue"))
+commands_queue._refresh_targets = refresh_then_race
+real_mpv = commands_queue.MpvSession
+commands_queue.MpvSession = StubSession
+try:
+    message = refused(lambda: commands_queue.queue_start(root2))
+finally:
+    commands_queue.MpvSession = real_mpv
+    commands_queue._refresh_targets = real_refresh
+    PersistentQueue.replace_all = real_replace_all
+final = PersistentQueue(root2).entries()
+check("queue_start went on to start mpv (the stub's refusal reached us)", "stub: mpv not started" in message, message)
+check("queue_start keeps the entry added while it refreshed (3 tracks, the first one now a file)",
+      [e.video_id for e in final] == [remote(n).video_id for n in (1, 2, 3)] and final[0].source == "local",
+      str([(e.video_id, e.source) for e in final]))
+
+# ---------------------------------------------------------------- 5. B6
+print("5. queue remove and mpv's playlist")
+root3 = SCRATCH / "queue-root3"
+root3.mkdir()
+q3 = PersistentQueue(root3)
+q3.add([remote(1), remote(2), remote(3)])
+gone, before = q3.remove(2)
+check("remove returns the entry and the IDs of the queue it removed from",
+      gone.video_id == remote(2).video_id and before == [remote(n).video_id for n in (1, 2, 3)], str(before))
+message = refused(lambda: q3.remove(1, expected_video_id=remote(9).video_id))
+check("a window that saw another track as entry 1 gets 'changed in the meantime', and nothing is removed",
+      "changed in the meantime" in message and len(PersistentQueue(root3).entries()) == 2, message)
+gone, _ = q3.remove(1, expected_video_id=remote(1).video_id)
+check("with the right track it removes", gone.video_id == remote(1).video_id)
+
+
+class FakeMpv:
+    """An mpv whose playlist is the given links; records what was removed."""
+
+    def __init__(self, links):
+        self.links = links
+        self.removed = []
+
+    def playlist_targets(self):
+        """The playlist."""
+        return list(self.links)
+
+    def remove_index(self, index0):
+        """Remember the removal."""
+        self.removed.append(index0)
+
+    def close(self):
+        """Nothing to close."""
+
+
+def link(n: int) -> str:
+    """The link mpv holds for track n."""
+    return remote(n).target
+
+
+def run_remove(links, number=2):
+    """Queue of tracks 1-3, remove `number` with an mpv holding `links`; returns (result, fake)."""
+    root = SCRATCH / f"rm-{secrets_token()}"
+    root.mkdir()
+    PersistentQueue(root).add([remote(1), remote(2), remote(3)])
+    fake = FakeMpv(links)
+    real = commands_queue.MpvSession.reconnect
+    commands_queue.MpvSession.reconnect = classmethod(lambda cls: fake)
+    try:
+        return commands_queue.queue_remove(root, number), fake
+    finally:
+        commands_queue.MpvSession.reconnect = real
+
+
+def secrets_token() -> str:
+    """A short random name for a scratch folder."""
+    import secrets
+    return secrets.token_hex(4)
+
+
+result, fake = run_remove([link(1), link(2), link(3)])
+check("mpv holds exactly the queue: its entry is removed too", result.synced and fake.removed == [1])
+result, fake = run_remove([link(3), link(2), link(1)])
+check("mpv holds the same tracks in another order (same length): NOT touched (before: the wrong track was removed)",
+      not result.synced and fake.removed == [], str(fake.removed))
+result, fake = run_remove([link(1), link(2)])
+check("mpv holds fewer tracks: not touched", not result.synced and fake.removed == [])
+result, fake = run_remove([link(1), link(2), "https://music.youtube.com/watch?v=Other000001"])
+check("mpv holds another track in place of one: not touched", not result.synced and fake.removed == [])
+check("the stored queue is changed in every case", result.total == 2)
+
+
+# ---------------------------------------------------------------- 6. S5
+print("6. two downloads of the same title at the same moment")
+from ytmusic_cli import download  # noqa: E402
+
+library = SCRATCH / "dl-library"
+(library / "Artist" / "Album").mkdir(parents=True)
+results: list = []
+errors: list = []
+barrier = threading.Barrier(12)
+
+
+def finish(n: int) -> None:
+    """One download finishing: its file waits in its own staging folder, then moves into the album folder."""
+    stage = SCRATCH / f"stage-{n}"
+    stage.mkdir()
+    src = stage / "Song.m4a"
+    src.write_bytes(f"track {n}".encode())
+    barrier.wait()
+    try:
+        results.append(download._move_into_category(src, library / "Artist" / "Album", library))
+    except Exception as exc:  # noqa: BLE001 - the test reports it
+        errors.append(exc)
+
+
+threads = [threading.Thread(target=finish, args=(n,)) for n in range(12)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join(60)
+files = sorted((library / "Artist" / "Album").iterdir())
+check("12 downloads of the same title at once: no error", not errors, str(errors[:1]))
+check("... 12 different files (before: some replaced others)", len(files) == 12 and len(set(results)) == 12,
+      f"{len(files)} files, {len(set(results))} names")
+check("... and every download's own content is there", sorted(f.read_bytes() for f in files)
+      == sorted(f"track {n}".encode() for n in range(12)))
+check("... no empty placeholder is left", all(f.stat().st_size > 0 for f in files))
+lone = SCRATCH / "lone"
+lone.mkdir()
+(lone / "Song.m4a").write_bytes(b"x")
+there = download._move_into_category(lone / "Song.m4a", library / "Artist" / "Album2", library)
+check("a first download keeps its plain name", there.name == "Song.m4a" and there.read_bytes() == b"x")
+
+# ---------------------------------------------------------------- 7. B7-B11
+print("7. reaping, descriptors, the tracker, the opened-login list, SystemExit in a job")
+import socket  # noqa: E402
+
+from ytmusic_cli import keyring_logins, storage, ytmusic_api  # noqa: E402
+from ytmusic_cli.playback import MpvSession  # noqa: E402
+
+child = subprocess.Popen([sys.executable, "-c", "pass"])
+hardening._reap_child(child)
+deadline = time.monotonic() + 15
+while child.returncode is None and time.monotonic() < deadline:     # the reaper thread's wait() sets it
+    time.sleep(0.05)
+check("B7 a child nobody waits for is collected by the reaper (no <defunct> left)",
+      child.returncode == 0)
+
+read_end, write_end = os.pipe()
+pipe = os.fdopen(read_end, "rb")
+os.close(write_end)
+session = MpvSession(None, None, pipe)
+session.close()
+check("B8 closing an mpv session also closes mpv's stderr pipe (before: one descriptor leaked per mpv)",
+      pipe.closed and session._stderr_pipe is None)
+
+closed_by_us: list[bool] = []
+real_socket = socket.socket
+
+
+class Watching(real_socket):
+    """A socket that notes whether it was closed on purpose."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.flag = False
+        closed_by_us.append(False)
+        self.slot = len(closed_by_us) - 1
+
+    def close(self):
+        """Close and remember."""
+        closed_by_us[self.slot] = True
+        super().close()
+
+
+root4 = SCRATCH / "queue-root4"
+root4.mkdir()
+q4 = PersistentQueue(root4)
+q4.add([remote(1)])
+q4.set_session_id("old-session")
+real_last = storage._read_last_socket
+storage._read_last_socket = lambda: SCRATCH / "no-such-mpv.sock"
+socket.socket = Watching
+try:
+    q4.reconcile_on_startup()
+finally:
+    socket.socket = real_socket
+    storage._read_last_socket = real_last
+check("B8 the probe socket for a dead mpv is closed even though connect failed",
+      closed_by_us == [True] and q4.session_id() is None, str(closed_by_us))
+
+
+class FakeTracker:
+    """A tracker whose bookkeeping breaks in an unexpected way."""
+
+    class SafetyBufferBreachedException(Exception):
+        """Never raised here."""
+
+    class QuotaExceededException(Exception):
+        """Never raised here."""
+
+    aborted = 0
+
+    @staticmethod
+    def record_endpoint_call(key):
+        """The tracker's database cannot be written."""
+        raise OSError(errno.EIO, "I/O error")
+
+    @classmethod
+    def abort_endpoint_call(cls, key):
+        """Counts aborts."""
+        cls.aborted += 1
+
+
+client = object.__new__(ytmusic_api.YouTubeMusic)
+client._yt_tracker = FakeTracker
+client._use_tracker = True
+message = refused(lambda: client._call(lambda: "never called", "search.list"))
+check("B9 an unexpected tracker error comes out as a YTMusicWrapperError that names the cause and the way out",
+      "OSError" in message and "--no-tracker" in message and "call not made" in message, message)
+check("... and nothing is aborted that was never reserved", FakeTracker.aborted == 0)
+
+from ytmusic_cli import constants  # noqa: E402
+
+real_here = constants._HERE
+broken = SCRATCH / "broken-project"
+(broken / "Subprocesses").mkdir(parents=True, mode=0o755)
+(broken / "Subprocesses" / "yt_tracker.py").write_text("def record_endpoint_call(key): pass\n", encoding="utf-8")
+constants._HERE = broken
+try:
+    constants._tracker.cache_clear()
+    loaded = constants._load_tracker()
+finally:
+    constants._HERE = real_here
+    constants._tracker.cache_clear()
+    sys.modules.pop("yt_tracker", None)
+check("B9 a tracker file without the names the client uses is not loaded (untracked, with a warning)", loaded is None)
+
+# B10: many threads add and delete opened-login files at the same moment
+unlocked = keyring_logins._unlocked_dir()
+failures: list = []
+
+
+def churn(n: int) -> None:
+    """Open and delete login files, and sweep, from one thread."""
+    try:
+        for i in range(25):
+            path = unlocked / f"use-{n:04x}{i:012x}.txt"
+            path.write_bytes(b"x")
+            keyring_logins._track_unlocked(path)
+            if i % 3 == 0:
+                keyring_logins._delete_unlocked_copy(str(path))
+            elif i % 5 == 0:
+                keyring_logins._delete_unlocked_copies()
+    except BaseException as exc:  # noqa: BLE001 - the test reports it
+        failures.append(repr(exc))
+
+
+threads = [threading.Thread(target=churn, args=(n,)) for n in range(10)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join(60)
+keyring_logins._delete_unlocked_copies()
+check("B10 ten threads opening and deleting login files together: no error", not failures, str(failures[:2]))
+check("... and nothing is left in the list or on disk",
+      not keyring_logins._UNLOCKED_COPIES and not [p for p in unlocked.iterdir() if p.name.startswith("use-")])
+
+# B11: a job that raises SystemExit must not leave the window busy
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+try:
+    from PySide6.QtCore import QCoreApplication
+    from ytmusic_gui.workers import JobRunner
+except ImportError:
+    print("  SKIP  B11 (PySide6 is not installed)")
+else:
+    app = QCoreApplication.instance() or QCoreApplication([])
+    runner = JobRunner("test")
+    outcomes: list = []
+    problems: list = []
+    runner.problem.connect(lambda text, bug: problems.append((text, bug)))
+
+    def exits():
+        """A shared helper that calls sys.exit()."""
+        raise SystemExit(3)
+
+    runner.submit(exits, lambda v: outcomes.append(("done", v)), lambda m, bug: outcomes.append(("error", m, bug)), "Exits")
+    runner.submit(lambda: "second", lambda v: outcomes.append(("done", v)), None, "Next")
+    end = time.monotonic() + 15
+    while (runner.busy or len(outcomes) < 2) and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    check("B11 a job that raises SystemExit is reported as a bug, and the next job still runs",
+          len(outcomes) == 2 and outcomes[0][0] == "error" and outcomes[0][2] is True and outcomes[1] == ("done", "second"),
+          str(outcomes))
+    check("... and the window is not left busy", not runner.busy)
+    runner.stop()
+    check("B10 wait_stopped: the thread ends after stop()", runner.wait_stopped(5.0) is True)
+
+print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
+with contextlib.suppress(OSError):
+    import shutil
+    shutil.rmtree(SCRATCH, ignore_errors=True)
+sys.exit(1 if FAILURES else 0)

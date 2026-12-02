@@ -652,6 +652,9 @@ def _status_lines(reply: Optional[dict[str, Any]]) -> list[str]:
                  + (f"; {queued} answered and queued" if queued else ""))
     if reply.get("held"):
         lines.append(f"  {reply['held']} track(s) waiting for a free spot")
+    if reply.get("unsaved_reports"):
+        lines.append(f"  WARNING: {reply['unsaved_reports']} job result(s) could not be written to disk "
+                     "(is the disk full?). They are kept and written when the disk allows.")
     for rule in reply.get("saved_answers") or []:
         if isinstance(rule, dict):
             lines.append(f"  Saved answer: {_clamp_text(str(rule.get('answer')), 20)} for every "

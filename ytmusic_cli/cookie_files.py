@@ -7,7 +7,10 @@ Overview: Beginner Guide, chapter "ytmusic_cli/cookie_files.py".
 import contextlib
 import json
 import os
+import re
 import secrets
+import stat
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -19,7 +22,8 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _ensure_private_dir, _expand_user, _private_state_dir, _read_small_file, _strip_control, _trace,
+    _clamp_text, _ensure_private_dir, _expand_user, _private_ram_dir, _private_state_dir, _read_small_file,
+    _strip_control, _trace,
 )
 from .secret_files import _validate_private_file, sanitize_and_validate_auth_path
 from .ui import get_ui
@@ -579,6 +583,33 @@ def _contexts_for(choice: str) -> tuple[str, ...]:
     return _COOKIE_CONTEXTS if choice == "both" else (choice,)
 
 
+_RUN_COPY_RE = re.compile(r"^run-(?:(\d{1,10})-)?[0-9a-f]{16}\.txt$")   # run-<pid>-<hex>.txt (older: run-<hex>.txt)
+_OLD_COPY_SECONDS = 3600                     # an older-format copy has no pid: it is stale after an hour
+
+
+def _is_encrypted_profile(src: str) -> bool:
+    """True when `src` is a saved, encrypted profile (.enc): reading it yields decrypted cookies.
+
+    Called by: _private_cookie_copy(), _cookie_file_bytes().
+    """
+    return Path(src).suffix == ".enc"
+
+
+def _in_private_ram_dir(folder: Path) -> bool:
+    """True when `folder` is inside the in-memory private folder (_private_ram_dir), resolved so a link cannot fake it.
+
+    Called by: _private_cookie_copy().
+    """
+    ram = _private_ram_dir()
+    if ram is None:
+        return False
+    try:
+        folder.resolve(strict=True).relative_to(ram.resolve(strict=True))
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> Path:
     """Copy a checked cookie file into a private folder; return the copy's path.
 
@@ -586,18 +617,91 @@ def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> 
              private state folder (the runtime folder, or cache/ytmusic-cli).
     The copy is 0600 inside a 0700 folder. The source is read again through
     an owner-checked handle, so it cannot be swapped during the copy.
+    A saved profile (.enc) is decrypted into the copy, and a decrypted copy
+    must never reach a disk: it goes only into $XDG_RUNTIME_DIR (a folder
+    in memory) and the call refuses anywhere else, like an opened keyring
+    login. Without that folder (ssh, cron) a killed run would leave your
+    full YouTube session in plain text on disk for any backup to pick up.
+    A plain cookies.txt is already plain text, so its copy may use cache.
     Called by: _cookie_copy() (no folder) and _mpv_cookie_entry() (mpv's
     private ytm-* folder).
     """
+    encrypted = _is_encrypted_profile(src)
     if folder is None:
-        base = _private_state_dir()
+        base = _private_ram_dir() if encrypted else _private_state_dir()
         if base is None:
-            raise YTMusicWrapperError("No private folder is available for a cookie copy.")
+            raise YTMusicWrapperError(_NO_RAM_DIR_MESSAGE if encrypted
+                                      else "No private folder is available for a cookie copy.")
         folder = _ensure_private_dir(base / "cookies")
+    elif encrypted and not _in_private_ram_dir(folder):
+        raise YTMusicWrapperError(_NO_RAM_DIR_MESSAGE)
     data = _cookie_file_bytes(src)
     dest = folder / name
     _atomic_write_private(dest, data)
     return dest
+
+
+_NO_RAM_DIR_MESSAGE = (
+    "A saved login is only opened into your in-memory runtime folder, and "
+    "$XDG_RUNTIME_DIR is not set here (ssh or cron, for example). Run this in your "
+    "desktop session, or use a plain cookies file or a browser login.")
+
+
+def _pid_is_gone(pid: int) -> bool:
+    """True when no process has this id (a process of another account counts as alive).
+
+    Called by: _sweep_cookie_copies().
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:                              # PermissionError: it exists
+        return False
+    return False
+
+
+def _sweep_cookie_copies() -> int:
+    """Delete run-*.txt cookie copies that a killed run left behind; return how many.
+
+    A copy is left behind only when its run died without cleaning up (SIGKILL,
+    the out-of-memory killer, power loss). Its name holds the id of the run that
+    made it: it is deleted when that run is gone. An older-format name has no id,
+    so it goes after an hour. A file that is not a plain file of ours is left alone.
+    Called by: _cookie_copy(), signin._clear_all_logins().
+    """
+    removed = 0
+    now = time.time()
+    folders: dict[Path, None] = {}
+    for base in (_private_ram_dir(), _private_state_dir()):
+        if base is not None:
+            folders[base / "cookies"] = None
+    for folder in folders:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for entry in names:
+            match = _RUN_COPY_RE.match(entry)
+            if match is None:
+                continue
+            path = folder / entry
+            try:
+                st = path.lstat()
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+                    continue
+                if match.group(1) is not None:
+                    stale = _pid_is_gone(int(match.group(1)))
+                else:
+                    stale = now - st.st_mtime > _OLD_COPY_SECONDS
+                if stale:
+                    path.unlink()
+                    removed += 1
+            except OSError as exc:
+                _trace("_sweep_cookie_copies", f"could not remove {entry}: {type(exc).__name__}")
+    if removed:
+        _trace("_sweep_cookie_copies", f"removed {removed} left-over cookie copy file(s)")
+    return removed
 
 
 def _cookie_file_bytes(src: str) -> bytes:
@@ -615,7 +719,7 @@ def _cookie_file_bytes(src: str) -> bytes:
     data = _read_small_file(path, _COOKIE_MAX_BYTES * 2, require_owner=True)
     if data is None:
         raise YTMusicWrapperError("The cookie file could not be read (missing, not yours, or too big).")
-    if path.suffix == ".enc":
+    if _is_encrypted_profile(src):
         from .keyring_logins import _open_cookie_profile
         return _open_cookie_profile(data, path.stem)
     if len(data) > _COOKIE_MAX_BYTES:
@@ -637,7 +741,8 @@ def _cookie_copy(text: Optional[str]):
     if location is None or location[0] == "browser":
         yield location
         return
-    copy = _private_cookie_copy(location[1], f"run-{secrets.token_hex(8)}.txt")
+    _sweep_cookie_copies()
+    copy = _private_cookie_copy(location[1], f"run-{os.getpid()}-{secrets.token_hex(8)}.txt")
     try:
         yield ("file", str(copy))
     finally:

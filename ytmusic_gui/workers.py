@@ -100,6 +100,16 @@ class JobRunner(QObject):
         self._stopped = True
         self._jobs.put(None)
 
+    def wait_stopped(self, timeout: float) -> bool:
+        """Wait up to `timeout` seconds for the thread to end after stop(); True when it has ended.
+
+        A job that is still running (a slow network answer) is not waited for beyond the time given:
+        the window must close. Called by: MainWindow.closeEvent().
+        """
+        if threading.current_thread() is not self._thread and self._thread.is_alive():
+            self._thread.join(max(0.0, timeout))
+        return not self._thread.is_alive()
+
     def _loop(self) -> None:
         """The background thread: take a job, run it, send the outcome back. Runs until stop()."""
         while True:
@@ -118,7 +128,9 @@ class JobRunner(QObject):
             except YTMusicWrapperError as exc:
                 outcome = ("error", _clamp_text(str(exc), 600) or "failed")
                 callback = on_error
-            except Exception as exc:  # noqa: BLE001 - a bug: shown to the user AND printed in full, never hidden
+            # BaseException, not only Exception: a SystemExit raised inside a shared helper would end this
+            # thread and leave the window "busy" for ever. It is a bug like any other: shown and printed.
+            except BaseException as exc:  # noqa: BLE001 - shown to the user AND printed in full, never hidden
                 traceback.print_exc(file=sys.stderr)
                 outcome = ("bug", f"{label or 'That'} failed unexpectedly "
                                   f"({type(exc).__name__}: {_clamp_text(str(exc), 300)}). "

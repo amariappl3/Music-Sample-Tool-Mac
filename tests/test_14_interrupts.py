@@ -18,6 +18,7 @@ Run: python tests/test_14_interrupts.py   (as your normal account; prints PASS/F
 """
 import importlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -100,12 +101,14 @@ retag_dir = ROOT / "retag"
 retag_dir.mkdir()
 song = retag_dir / "Song.m4a"
 song.write_bytes(b"OLD")
-temp = retag_dir / "Song.retag.m4a"
+temps = lambda: sorted(retag_dir.glob("Song.*.retag.m4a"))      # the temporary copy has a random name
+seen: list = []
 
 
 def ffmpeg_then(exc):
     """A fake ffmpeg that writes the temporary copy and then fails with `exc`."""
     def run(cmd, **kwargs):
+        seen.append(cmd)
         Path(cmd[-1]).write_bytes(b"partial")
         raise exc
     return run
@@ -124,9 +127,12 @@ with patched(tagging, _resolve_tool=lambda *a, **k: "/bin/true"):
         ok, msg = tagging._retag_existing(song, "A", "B", "C", 1, None)
     finally:
         subprocess.run = real_run
-check("retag cut short by Ctrl-C: the temporary copy is removed", interrupted and not temp.exists())
+check("retag cut short by Ctrl-C: the temporary copy is removed", interrupted and not temps())
 check("retag timed out: reported as a failure, temporary copy removed",
-      ok is False and "retag failed" in msg and not temp.exists(), f"{ok!r} {msg!r}")
+      ok is False and "retag failed" in msg and not temps(), f"{ok!r} {msg!r}")
+check("the temporary copy had an unpredictable name, and ffmpeg was told never to overwrite (-n, not -y)",
+      len(seen) == 2 and seen[0][-1] != seen[1][-1] and "-n" in seen[0] and "-y" not in seen[0]
+      and re.fullmatch(r"Song\.[0-9a-f]{12}\.retag\.m4a", Path(seen[0][-1]).name) is not None, str(seen))
 check("a retag that did not finish leaves the song as it was", song.read_bytes() == b"OLD")
 
 # ---- 2. Ctrl-C at the prompt after a fresh download -------------------------

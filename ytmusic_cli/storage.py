@@ -991,9 +991,16 @@ class PersistentQueue:
             self._save_locked()
             return at + 1, len(self._entries)
 
-    def remove(self, index_1based: int) -> QueueEntry:
-        """Remove entry N (1-based) and return it. Raises if N is out of range.
+    def remove(self, index_1based: int,
+               expected_video_id: Optional[str] = None) -> tuple[QueueEntry, list[str]]:
+        """Remove entry N (1-based). Returns (the entry, the video IDs of the whole queue BEFORE the removal).
 
+        The IDs come from the same locked read as the removal, so a caller
+        that also edits mpv's playlist compares it with exactly the queue
+        this removed from. `expected_video_id`: the track the caller saw as
+        entry N (a window that drew the list earlier). If another command
+        changed the queue so N is another track now, nothing is removed and
+        YTMusicWrapperError says so. Raises too when N is out of range.
         Called by: queue_remove().
         """
         with self._lock, _file_lock(self.lock_path):
@@ -1002,9 +1009,45 @@ class PersistentQueue:
                 raise YTMusicWrapperError(
                     f"Queue has {len(self._entries)} entries; index {index_1based} is out of range."
                 )
+            if expected_video_id is not None and self._entries[index_1based - 1].video_id != expected_video_id:
+                raise YTMusicWrapperError("The queue changed in the meantime; nothing was removed. "
+                                          "Select the track again.")
+            before = [e.video_id for e in self._entries]
             removed = self._entries.pop(index_1based - 1)
             self._save_locked()
-            return removed
+            return removed, before
+
+    def refresh_targets(self, changes: list[tuple[QueueEntry, QueueEntry]]) -> int:
+        """Point entries at their new target (a downloaded file, or the link again) without touching anything else.
+
+        `changes` holds (the entry as the caller read it, the same track with
+        its new target and source). Each is matched in the CURRENT queue (and
+        in the order saved before a shuffle) by track, target and source, so
+        an entry another command added or removed since the caller read the
+        queue stays exactly as it is. Replacing the whole queue with the
+        caller's older copy erased such an entry without a word. Returns how
+        many entries of the current queue changed.
+        Called by: queue_start().
+        """
+        with self._lock, _file_lock(self.lock_path):
+            self._reload_from_disk_locked()
+            current = 0
+            for group_number, group in enumerate((self._entries, self._before_shuffle or [])):
+                taken: set[int] = set()
+                for old, new in changes:
+                    for at, entry in enumerate(group):
+                        if (at not in taken and entry.video_id == old.video_id
+                                and entry.target == old.target and entry.source == old.source):
+                            group[at] = QueueEntry(video_id=entry.video_id, title=entry.title,
+                                                   artist=entry.artist, album=entry.album,
+                                                   target=new.target, source=new.source)
+                            taken.add(at)
+                            break
+                if group_number == 0:
+                    current = len(taken)
+            if current or self._before_shuffle:
+                self._save_locked()
+            return current
 
     def replace_all(self, new_entries: list[QueueEntry],
                     session_id: Optional[str] = None) -> None:
@@ -1148,10 +1191,9 @@ class PersistentQueue:
             alive = False
             if sock_path is not None:
                 try:
-                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    s.settimeout(0.5)
-                    s.connect(str(sock_path))
-                    s.close()
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:   # closed even when connect fails
+                        s.settimeout(0.5)
+                        s.connect(str(sock_path))
                     alive = True
                 except OSError:
                     alive = False

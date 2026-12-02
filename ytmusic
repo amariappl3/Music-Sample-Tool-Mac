@@ -48,7 +48,7 @@ fi
 # must belong to you and must not be writable by others (the program checks
 # its own files too, but only after this launcher has started Python).
 ME=$(id -u)
-for P in "$DIR" "$DIR/.venv" "$ENTRY"; do
+for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
     if [ -e "$P" ] && [ -n "$(find "$P" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) 2>/dev/null)" ]; then
         echo "ytmusic: $P belongs to another account or can be changed by others; not running it." >&2
         echo "         Fix its owner or permissions (chown / chmod o-w), then try again." >&2
@@ -79,4 +79,7 @@ if [ "${1:-}" = "selfcheck" ]; then
 fi
 
 # exec replaces this shell with the program, so its exit code is the result.
-exec "$PY" "$ENTRY" "$@"
+# -P: do not put the program's folder first on Python's search path. Python would otherwise import
+# a file such as pathlib.py planted beside the entry file before the entry file can check anything.
+# (The entry file adds the folder itself, at the END of the path, once the checks have passed.)
+exec "$PY" -P "$ENTRY" "$@"

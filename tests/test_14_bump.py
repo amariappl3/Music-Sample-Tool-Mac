@@ -38,6 +38,16 @@ ENV = dict(os.environ, GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.in
            GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
+def must(condition: object, message: object = "") -> None:
+    """Fail loudly when `condition` is false. Unlike `assert`, this still runs under `python -O`.
+
+    A security check written with `assert` is skipped when Python runs with -O and then
+    passes without having checked anything; this one cannot be switched off.
+    """
+    if not condition:
+        raise AssertionError(message)
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     """Print PASS or FAIL for one check and remember failures for the exit code."""
     if ok:
@@ -116,7 +126,7 @@ def entry_of(folder: Path) -> tuple[str, str]:
     """(version, platform) from the folder's one entry file."""
     names = [p.name for p in folder.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+_(Linux|Mac)\.py", p.name)]
     match = re.fullmatch(r"(\d+\.\d+\.\d+)_(Linux|Mac)\.py", names[0])
-    assert len(names) == 1 and match is not None
+    must(len(names) == 1 and match is not None)
     return match.group(1), match.group(2)
 
 

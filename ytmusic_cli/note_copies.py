@@ -12,7 +12,7 @@ from typing import Optional
 
 from .constants import _FFMPEG_TIMEOUT, _TRUSTED_FFMPEG, YTMusicWrapperError
 from .cookie_files import _atomic_write_private, _load_cookie_config, _save_cookie_config
-from .hardening import _clamp_text, _ensure_not_symlink, _resolve_tool, _trace, song_url
+from .hardening import _clamp_text, _ensure_not_symlink, _resolve_tool, _trace, _unpredictable_sibling, song_url
 from .notes import Note, NotesStore
 from .storage import LibraryIndex
 
@@ -100,12 +100,12 @@ def _write_comment(audio: Path, video_id: str, note: Optional[Note]) -> str:
     # ffmpeg inside the one argument "comment=...", so it can never be read as an option.
     comment = f"{note.text}\n\n{song_url(video_id)}" if note else song_url(video_id)
     ffmpeg = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
-    tmp = audio.with_name(f"{audio.stem}.notetag{audio.suffix}")
+    tmp = _unpredictable_sibling(audio, "notetag")
     _ensure_not_symlink(tmp, "tag temp file")
     _ensure_not_symlink(audio, "track")
     # For Ogg (opus) the comment belongs to the audio stream; elsewhere to the file.
     target = ["-metadata:s:a:0"] if audio.suffix.lower() == ".opus" else ["-metadata"]
-    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(audio),
+    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-i", str(audio),
            "-map", "0", "-c", "copy", "-map_metadata", "0", *target, f"comment={comment}", str(tmp)]
     try:
         subprocess.run(cmd, check=True, capture_output=True, shell=False,  # nosec B603

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ytmusic_cli import services
-from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS, YTMusicWrapperError
+from ytmusic_cli.constants import _MAX_LIMIT, QUEUE_KINDS
 
 from . import copy_menu
 from .common import DeferredRefresh, HintList, OptionsSection, ask_yes_no, clean, number_box, plain_label, primary, text_box
@@ -266,11 +266,8 @@ class QueuePanel(QWidget, DeferredRefresh):
             return
 
         def work() -> services.QueueRemoveResult:
-            entries = services.queue_state(root).entries
-            if number > len(entries) or entries[number - 1].video_id != expected:
-                raise YTMusicWrapperError("The queue changed in the meantime; nothing was removed. "
-                                          "Select the track again.")
-            return services.queue_remove(root, number)
+            # The check that N is still `expected` happens inside the queue's lock (queue_remove).
+            return services.queue_remove(root, number, expected_video_id=expected)
 
         def done(result: object) -> None:
             if not isinstance(result, services.QueueRemoveResult):   # a real check (python -O drops asserts)

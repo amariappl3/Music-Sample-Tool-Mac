@@ -222,9 +222,10 @@ check("yt-dlp loads the Netscape profile", {"SID", "SAPISID"} <= names, str(name
 check("saved profile unchanged after yt-dlp use", profile("work").read_bytes() == before)
 check("write-back went to the copy only", mode(profile("work")) == 0o600)
 
-# 7. mpv option string: the copy goes into the given private folder.
+# 7. mpv option string: the copy goes into the given private folder. As in real use, that folder is
+#    made inside the runtime folder (memory): a decrypted copy is refused anywhere else (15.0.1).
 import tempfile as _tf
-private = Path(_tf.mkdtemp(prefix="ytm-", dir=str(ROOT)))
+private = Path(_tf.mkdtemp(prefix="ytm-", dir=str(ROOT / "run")))
 os.environ["MPV_YTDL_COOKIES"] = "work"
 opt = m._ytdl_options_arg(private)
 mpv_copy = private / "mpv-cookies.txt"

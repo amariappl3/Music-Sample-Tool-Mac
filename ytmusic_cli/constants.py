@@ -243,6 +243,11 @@ def _others_can_write(st: os.stat_result) -> bool:
         return True
 
 
+# What the client uses from the tracker file; a file without any of them is not used (it would fail later, mid-call).
+_TRACKER_NAMES = ("record_endpoint_call", "commit_endpoint_call", "abort_endpoint_call", "get_current_usage",
+                  "SafetyBufferBreachedException", "QuotaExceededException")
+
+
 def _load_tracker() -> Any:
     """Load the optional yt_tracker.py by explicit path; None if absent.
 
@@ -269,6 +274,12 @@ def _load_tracker() -> Any:
             module = importlib.util.module_from_spec(spec)
             sys.modules["yt_tracker"] = module
             spec.loader.exec_module(module)
+            missing = [name for name in _TRACKER_NAMES if not hasattr(module, name)]
+            if missing:
+                sys.modules.pop("yt_tracker", None)
+                _ui().say(f"Warning: not using {candidate}: it has no {', '.join(missing)}. "
+                          "Running untracked.", error=True)
+                continue
             return module
         except Exception as exc:  # noqa: BLE001 - your own helper file may fail in any way; a warning is shown
             sys.modules.pop("yt_tracker", None)
@@ -827,6 +838,7 @@ _DL_REPORTS_NAME = "download-reports.json"
 _DL_TRACE_NAME = "downloader.trace"            # the session's trace (YTMUSIC_TRACE=1 only)
 _DL_IDLE_EXIT = 600.0          # seconds with nothing to do before the session quits
 _DL_QUESTION_MAX_AGE = 21600.0 # an unanswered question is dropped after 6 hours
+_DL_MAX_UNSAVED_REPORTS = 50   # job reports kept in memory while the disk refuses them
 _DL_REQUEST_MAX = 4 * 1024 * 1024
 _DL_MAX_TRACKS = 1000
 _DL_MAX_QUESTIONS = 200

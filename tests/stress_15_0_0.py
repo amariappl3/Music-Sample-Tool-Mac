@@ -89,7 +89,12 @@ SECTIONS (each result line starts with its letter and number)
        test_14_bump.py); the answer words of download questions
        (test_14_answers.py), Ctrl-C and interrupts (test_14_interrupts.py),
        job logs (test_14_job_logs.py), notes (test_14_notes.py) and the
-       15.0.0 checks that need a real gpg (tests/test_15_0_0.py);
+       15.0.0 checks that need a real gpg (tests/test_15_0_0.py); the fixes
+       of the code review (tests/test_14_review_fixes.py: cookie copies only
+       in memory, stop with waiting questions, an unsaved job report, Play
+       queue next to an added entry, queue remove and mpv, the installer's
+       Python and CPU rules, two downloads of one title, unpredictable
+       temporary names, reaping, descriptors, the tracker's errors, threads);
        `gui` without a desktop; the window's code checked at start; the
        command line never loads the window
 
@@ -232,6 +237,16 @@ def result(kind: str, label: str, why: str = "", seconds: float | None = None) -
             out(f"                {piece}", "DIM" if kind != "FAIL" else "")
     if kind == "FAIL":
         FAILED.append(f"{tag} {label}: {why}"[:300])
+
+
+def must(condition: object, message: object = "") -> None:
+    """Fail loudly when `condition` is false. Unlike `assert`, this still runs under `python -O`.
+
+    A security check written with `assert` is skipped when Python runs with -O and then
+    passes without having checked anything; this one cannot be switched off.
+    """
+    if not condition:
+        raise AssertionError(message)
 
 
 def check(label: str, ok: bool, why: str = "", seconds: float | None = None) -> bool:
@@ -1065,8 +1080,8 @@ try:
             with timed(f"keep off: asked every time ({REPS['unlocks'] // 3} unlocks)"):
                 asked.clear()
                 for _ in range(REPS["unlocks"] // 3):
-                    assert logins._unlock_keyring_login("youtube").read_bytes() == cookies
-                assert len(asked) == REPS["unlocks"] // 3, f"asked {len(asked)} times"
+                    must(logins._unlock_keyring_login("youtube").read_bytes() == cookies)
+                must(len(asked) == REPS["unlocks"] // 3, f"asked {len(asked)} times")
             set_keep(True)
             logins._forget_kept_passwords()
             times = []
@@ -1074,9 +1089,9 @@ try:
                 asked.clear()
                 for _ in range(REPS["unlocks"]):
                     t = time.monotonic()
-                    assert logins._unlock_keyring_login("youtube").read_bytes() == cookies
+                    must(logins._unlock_keyring_login("youtube").read_bytes() == cookies)
                     times.append(time.monotonic() - t)
-                assert len(asked) == 1, f"asked {len(asked)} times"
+                must(len(asked) == 1, f"asked {len(asked)} times")
             if len(times) > 2:
                 out(f"                first unlock {times[0]:.2f}s, held-password unlock median "
                     f"{statistics.median(times[1:]):.2f}s", "DIM")
@@ -1096,18 +1111,18 @@ try:
                     t.start()
                 for t in threads:
                     t.join(120)
-                assert not errors, errors[:2]
-                assert contents == [cookies] * REPS["threads"], "wrong or missing content"
+                must(not errors, errors[:2])
+                must(contents == [cookies] * REPS["threads"], "wrong or missing content")
                 asked.clear()
                 logins._unlock_keyring_login("youtube")
-                assert not asked, "asked again after the parallel unlocks"
+                must(not asked, "asked again after the parallel unlocks")
             with timed("wrong, wrong, right password: asked 3 times, then opens"):
                 logins._forget_kept_passwords()
                 asked.clear()
                 answers["queue"] = ["bad1", "bad2"]
                 with contextlib.redirect_stderr(io.StringIO()):
                     logins._unlock_keyring_login("youtube")
-                assert len(asked) == 3, f"asked {len(asked)} times"
+                must(len(asked) == 3, f"asked {len(asked)} times")
             with timed("three wrong passwords: stays locked with a clean error"):
                 logins._forget_kept_passwords()
                 answers["queue"] = ["x1", "x2", "x3"]
@@ -1120,32 +1135,32 @@ try:
             with timed("opened logins are deleted at the end of a command"):
                 copies = [logins._unlock_keyring_login("youtube") for _ in range(3)]
                 logins._delete_unlocked_copies()
-                assert not any(p.exists() for p in copies), "a copy is still there"
+                must(not any(p.exists() for p in copies), "a copy is still there")
             with timed("a left-over 12.2.1 keep-*.txt file is deleted"):
                 old = logins._unlocked_dir() / "keep-youtube.txt"
                 old.write_bytes(cookies)
                 old.chmod(0o600)
                 logins._remove_old_kept_files()
-                assert not old.exists()
+                must(not old.exists())
             with timed("gpg folder 0700 and gpg-agent.conf 0600 with the 15-minute limit"):
                 home = logins._tool_gnupg_home()
                 conf = home / "gpg-agent.conf"
-                assert home.stat().st_mode & 0o777 == 0o700, oct(home.stat().st_mode)
-                assert conf.stat().st_mode & 0o777 == 0o600, oct(conf.stat().st_mode)
+                must(home.stat().st_mode & 0o777 == 0o700, oct(home.stat().st_mode))
+                must(conf.stat().st_mode & 0o777 == 0o600, oct(conf.stat().st_mode))
                 text = conf.read_text()
-                assert "default-cache-ttl 900" in text and "max-cache-ttl 900" in text
+                must("default-cache-ttl 900" in text and "max-cache-ttl 900" in text)
             with timed("a tampered gpg-agent.conf is rewritten"):
                 conf.write_text("default-cache-ttl 999999\nmax-cache-ttl 999999\n")
                 logins._tool_gnupg_home()
-                assert "max-cache-ttl 900" in conf.read_text()
+                must("max-cache-ttl 900" in conf.read_text())
             with timed("`cookies keep off` makes gpg-agent forget at once"):
                 logins._unlock_keyring_login("youtube")
                 code, text, _ = cli("cookies", "keep", "off")
-                assert code == 0, text
+                must(code == 0, text)
                 set_keep(True)
                 asked.clear()
                 logins._unlock_keyring_login("youtube")
-                assert len(asked) == 1, "the password was still held"
+                must(len(asked) == 1, "the password was still held")
             logins._stop_tool_agent(logins._tool_gnupg_home())
             code, text, secs = cli("cookies", "keep", "test", timeout=120)
             check("`cookies keep test` (built-in self-test) passes", code == 0,
@@ -1753,7 +1768,7 @@ try:
                             ("test_14_play_queue.py", 300),
                             ("test_14_answers.py", 120), ("test_14_interrupts.py", 300),
                             ("test_14_job_logs.py", 120), ("test_14_notes.py", 300),
-                            ("test_15_0_0.py", 600)):
+                            ("test_15_0_0.py", 600), ("test_14_review_fixes.py", 300)):
             run_test_file(name, limit)
 
         # U5: `gui` without a desktop session: one clear line, no Qt crash.

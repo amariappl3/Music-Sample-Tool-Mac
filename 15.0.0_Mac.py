@@ -145,6 +145,6 @@ if __name__ == "__main__":
     _check_package()
     _check_libraries()
     if str(_PROJECT) not in sys.path:
-        sys.path.insert(0, str(_PROJECT))
+        sys.path.append(str(_PROJECT))
     from ytmusic_cli.cli import main
     sys.exit(main())

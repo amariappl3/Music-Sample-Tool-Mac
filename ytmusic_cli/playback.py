@@ -25,7 +25,7 @@ from .constants import (
     _PREFETCH_AHEAD, _PREFETCH_POLL, _TRUSTED_MPV, _yt_dlp, PROG, YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _env_flag, _mpv_parent_dir, _peer_credentials_ok, _resolve_tool, _resolve_ytdlp,
+    _clamp_text, _env_flag, _mpv_parent_dir, _peer_credentials_ok, _reap_child, _resolve_tool, _resolve_ytdlp,
     _safe_remote_url, _safe_socket_path, _ToolMessage, _trace, _validate_host,
 )
 from .tool_commands import (
@@ -382,6 +382,7 @@ class MpvSession:
                 time.sleep(0.05)
             else:
                 raise YTMusicWrapperError("Timed out waiting for mpv IPC socket.")
+            _reap_child(proc)
             session = cls._connect(sock_path, proc.stderr)
             session._pid = proc.pid
         except BaseException:
@@ -452,6 +453,12 @@ class MpvSession:
             with contextlib.suppress(OSError):
                 self._sock.close()
             self._sock = None
+        if self._stderr_pipe is not None:
+            # The read end of mpv's stderr pipe: a command ending closes it anyway, and mpv goes on
+            # (it ignores SIGPIPE). The window never ends, so each mpv it started left one descriptor open.
+            with contextlib.suppress(OSError, ValueError):
+                self._stderr_pipe.close()
+            self._stderr_pipe = None
 
     def shutdown(self) -> None:
         """Quit mpv, close the connection and remove its private folder.
@@ -584,7 +591,7 @@ class MpvSession:
     def playlist_count(self) -> int:
         """How many entries mpv's playlist has.
 
-        Called by: MpvSession._entry_index(), queue_remove().
+        Called by: MpvSession._entry_index().
         """
         count = self._get("playlist-count")
         return count if isinstance(count, int) else 0
@@ -600,7 +607,7 @@ class MpvSession:
         """Every playlist entry's link or file, in mpv's order (one question to mpv).
 
         An entry mpv describes oddly becomes "" (it then matches no queue entry).
-        Called by: queue_shuffle().
+        Called by: queue_shuffle(), queue_remove().
         """
         items = self._get("playlist")
         if not isinstance(items, list):
@@ -922,12 +929,12 @@ def _spawn_prefetcher(sock_path: Path, ytdl_bin: Optional[str]) -> None:
     if ytdl_bin != str(launcher):
         return
     with contextlib.suppress(OSError):
-        subprocess.Popen(
-            [sys.executable, str(_entry_script()), "_prefetch", str(sock_path)],
+        _reap_child(subprocess.Popen(
+            [sys.executable, "-P", str(_entry_script()), "_prefetch", str(sock_path)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, cwd=str(sock_path.parent),
             start_new_session=True,
-        )
+        ))
 
 
 def _prefetch_loop(sock_path: Path) -> int:

@@ -142,9 +142,12 @@ def main() -> int:
     bad = readme + "\nTo upgrade, run `pip install -U yt-dlp`.\n"
     check("8a an upgrade-by-hand command is reported",
           mentions(problems_for(checker, facts, "README.md", bad), "stale wording"))
-    bad = replaced("8b", quick, "Python 3.14 or newer.", "Python 3.14 or newer. A different version is refused.")
-    check("8b the old Python refusal wording is reported",
-          mentions(problems_for(checker, facts, "QUICK START.md", bad), "Python 3.14 or newer is accepted"))
+    bad = replaced("8b", quick, "**Python 3.14.**", "**Python 3.14 or newer.**")
+    check("8b 'or newer' after the Python version is reported (only the locked version is accepted)",
+          mentions(problems_for(checker, facts, "QUICK START.md", bad), "only the Python the lock file was built for"))
+    bad = replaced("8c", quick, "5. installs", "5. upgrade pip, then installs")
+    check("8c an installer step that upgrades pip is reported",
+          mentions(problems_for(checker, facts, "QUICK START.md", bad), "does not upgrade pip"))
 
     # 9. A history document keeps its old version numbers without a report.
     bad = versioning + "\nThe 14.4.4 release was the first with a Mac name.\n"

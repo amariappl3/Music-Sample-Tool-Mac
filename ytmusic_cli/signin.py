@@ -26,7 +26,7 @@ from .ui import get_ui
 from .hardening import _clamp_text, _ensure_private_dir, _read_small_file, _trace
 from . import macos
 from .cookie_files import (
-    _atomic_write_private, _check_cookie_text, _cookie_default, _cookie_defaults,
+    _sweep_cookie_copies, _atomic_write_private, _check_cookie_text, _cookie_default, _cookie_defaults,
     _cookie_folder, _cookie_question, _keyring_names, _KEYRING_PREFIX, _list_profiles,
     _load_cookie_config, _login_kind, _parse_cookie_source, _save_cookie_config,
     _store_cookie_default,
@@ -605,6 +605,9 @@ def _clear_all_logins() -> list[str]:
             failed.append(f"an opened login ({exc.strerror or type(exc).__name__})")
     if count:
         removed.append(f"{count} opened login(s)")
+    leftovers = _sweep_cookie_copies()
+    if leftovers:
+        removed.append(f"{leftovers} cookie copy file(s) left by a run that was killed")
     for base in _all_signin_profile_bases():
         if base.is_dir() and not base.is_symlink():
             for entry in base.glob("profile-*"):
