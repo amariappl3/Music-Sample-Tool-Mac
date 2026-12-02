@@ -182,7 +182,8 @@ check("launcher refuses an answer nested deeper than 50 levels (before: passed)"
       proc.returncode == 1 and b"nests deeper than 50 levels" in proc.stderr, (proc.returncode, proc.stderr[:120]))
 proc = fresh_run("[" * 100000 + "]" * 100000)
 check("launcher refuses an answer too deep for the JSON reader (before: passed; fail closed)",
-      proc.returncode == 1 and b"nests too deeply" in proc.stderr, (proc.returncode, proc.stderr[:120]))
+      proc.returncode == 1 and (b"nests too deeply" in proc.stderr or b"nests deeper than 50 levels" in proc.stderr),
+      (proc.returncode, proc.stderr[:120]))      # which message depends on the Python build; both refuse
 
 # 14.4.3: a refused answer is never kept or played (see fake_launcher above).
 BAD_ANSWER = json.dumps({"entries": ["https://a" + NL + "file:///etc/passwd"]})

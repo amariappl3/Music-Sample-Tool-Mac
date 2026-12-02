@@ -815,7 +815,7 @@ yt, rep = commands_album._album_report(FakeYT(), "album")
 check("signed-out gaps + an auth file: asked, naming how many tracks are hidden",
       len(rec.asked) == 1 and "hides 9 track(s)" in rec.asked[0], str(rec.asked))
 check("... Yes: looked up again signed in, and that result (and client) is used",
-      len(rep.rows) == 10 and yt._authed and FakeYT.made[-1] == str(auth_file), str(FakeYT.made))
+      len(rep.rows) == 10 and yt._authed and os.path.realpath(FakeYT.made[-1]) == os.path.realpath(auth_file), str(FakeYT.made))
 rec = Recorder(choices=[1])
 set_ui(rec)
 yt, rep = commands_album._album_report(FakeYT(), "album")

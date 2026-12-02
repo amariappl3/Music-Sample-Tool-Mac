@@ -97,6 +97,36 @@ jobs:
             printf '%-8s' "$tool"; command -v "$tool"
           done
           mpv --version | head -1
+          echo "--- the encoders the converter needs:"
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -E " (libmp3lame|libopus|aac|flac|pcm_s16le|pcm_s24le) " || true
+
+      # How long does a first start of mpv take here? The tool waits for mpv's control socket, and the
+      # last run timed out. This prints the time (or mpv's own error), so a slow start can be told from a broken one.
+      - name: Time a start of mpv
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          python3.14 - <<'PY'
+          import os, subprocess, tempfile, time
+          folder = tempfile.mkdtemp(prefix="m-", dir="/private/tmp")
+          sock = os.path.join(folder, "s")
+          for attempt in (1, 2):
+              if os.path.exists(sock):
+                  os.unlink(sock)
+              begin = time.monotonic()
+              proc = subprocess.Popen(["mpv", "--idle=yes", "--no-terminal", f"--input-ipc-server={sock}"],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+              while time.monotonic() - begin < 60 and not os.path.exists(sock) and proc.poll() is None:
+                  time.sleep(0.05)
+              took = time.monotonic() - begin
+              print(f"start {attempt}: socket {'there' if os.path.exists(sock) else 'MISSING'} after {took:.1f}s,"
+                    f" mpv exit code {proc.poll()}")
+              if proc.poll() is not None:
+                  print(proc.stderr.read().decode(errors="replace")[:800])
+              else:
+                  proc.terminate()
+                  proc.wait(10)
+          PY
 
       # shell: bash makes a pipeline fail when its FIRST command fails (pipefail), so `| tee` keeps a
       # copy of the output in the report folder without hiding a failure.
@@ -122,6 +152,18 @@ jobs:
           .venv/bin/python tests/stress_15_0_1.py --offline --no-color $quick \
             --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
             | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
+
+      # If a test file hangs inside the stress test (it prints nothing then), this runs the two that did
+      # and, after 100 seconds, prints where each one is stuck.
+      - name: Show where a hanging test is stuck
+        if: failure()
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          for t in test_14_macos test_14_app; do
+            echo "=== $t"
+            QT_QPA_PLATFORM=offscreen .venv/bin/python -u -c "import faulthandler, runpy, sys; faulthandler.dump_traceback_later(100, exit=True); sys.argv=['tests/$t.py']; runpy.run_path('tests/$t.py', run_name='__main__')" 2>&1 | tail -60 || true
+          done 2>&1 | tee "$RUNNER_TEMP/report/hang-diagnosis.txt"
 
       - name: Keep the full report
         if: always()

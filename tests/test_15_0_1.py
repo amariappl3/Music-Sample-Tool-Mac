@@ -184,7 +184,8 @@ try:
                           "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--output", "-"],
                          cookies, "pw-for-test").stdout
     logins._secret_tool = lambda args, data=b"": subprocess.CompletedProcess(
-        args, 0, sealed if args[0] == "lookup" else b"", b"")       # a fake keyring
+        args, 0, sealed if args[0] == "lookup" else b"", b"")       # a fake keyring (Linux: secret-tool)
+    logins._keyring_lookup = lambda name: sealed                    # ... and on a Mac: the Keychain call
     asked = []
     answers = iter([])
     logins._ask_password = lambda prompt: (asked.append(prompt), next(answers, "pw-for-test"))[1]

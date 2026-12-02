@@ -213,12 +213,12 @@ def main() -> int:
     fake_python(pkg / ".venv" / "bin" / "python")
     done = run(["sh", str(pkg / "ytmusic"), "search", "daft punk"], pkg)
     check("7a commands reach the environment's Python with the entry file (and -P: the folder is not put first on the search path)",
-          f"PY -P {pkg / entry_name} search daft punk" in done.stdout, done.stdout + done.stderr)
+          f"PY -P {pkg.resolve() / entry_name} search daft punk" in done.stdout, done.stdout + done.stderr)
     check("7b hints show ./ytmusic", "PROG=./ytmusic" in done.stdout, done.stdout)
     outside = make_temp_folder("ytm-elsewhere-")
     done = run(["sh", str(pkg / "ytmusic"), "queue", "list"], outside)
     check("7c the launcher runs from any folder and keeps the caller's folder",
-          done.returncode == 0 and f"PY -P {pkg / entry_name} queue list" in done.stdout, done.stderr)
+          done.returncode == 0 and f"PY -P {pkg.resolve() / entry_name} queue list" in done.stdout, done.stderr)
     done = run(["sh", str(pkg / "ytmusic"), "--version"], pkg)
     check("7d arguments with spaces and dashes pass through unchanged",
           "PY " in done.stdout and done.stdout.count("--version") == 1, done.stdout)

@@ -364,7 +364,9 @@ class MpvSession:
                 )
             except OSError as exc:
                 raise YTMusicWrapperError(f"Failed to launch mpv: {exc}") from exc
-            deadline = time.monotonic() + 5.0
+            # The first start of mpv on a Mac can take several seconds (it loads many libraries and builds
+            # font caches); the loop below ends at once when the socket appears, so a long limit costs nothing.
+            deadline = time.monotonic() + 20.0
             while time.monotonic() < deadline:
                 if sock_path.exists():
                     break

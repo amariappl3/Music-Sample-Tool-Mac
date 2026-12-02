@@ -170,7 +170,14 @@ def main() -> int:
         # 10. The program shows a message and exits 1 when its launcher has gone.
         code = install.write_app_bundle(home, "macos")
         shutil.rmtree(package)
-        run = subprocess.run(["sh", str(script)], capture_output=True, text=True)
+        # The program would show a window ("display alert") that waits for a click: with nobody at the
+        # screen (a test runner) it waits for ever. A stand-in osascript, first on PATH, only records it.
+        fake_bin = scratch / "fakebin"
+        fake_bin.mkdir()
+        (fake_bin / "osascript").write_text('#!/bin/sh\necho "osascript $*" >&2\n', encoding="utf-8")
+        (fake_bin / "osascript").chmod(0o755)
+        run = subprocess.run(["sh", str(script)], capture_output=True, text=True, timeout=60,
+                             env={**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"})
         check("10a the program exits 1 when the package is gone", run.returncode == 1, f"exit {run.returncode}")
         check("10b the program says why, on its error output", "could not start" in run.stderr.lower(), run.stderr)
         package = make_package(scratch)

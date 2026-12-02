@@ -109,7 +109,10 @@ def plant(name: str, old: bool = True) -> Path:
 
 stale = plant(".0123456789ab.converting.mp3")
 fresh_one = plant(".fedcba987654.converting.flac", old=False)
-decoys = [plant(n) for n in (".0123456789ab.converting.exe", ".0123456789a.converting.mp3", ".0123456789AB.converting.mp3",
+# A default Mac disk ignores letter case, so ".0123456789AB..." would BE the stale file above, not a look-alike.
+CASE_BLIND = (folder / ".0123456789AB.converting.mp3").exists()
+decoys = [plant(n) for n in (".0123456789ab.converting.exe", ".0123456789a.converting.mp3",
+                              *([] if CASE_BLIND else [".0123456789AB.converting.mp3"]),
                               "0123456789ab.converting.mp3", ".0123456789ab.converting.mp3.bak", "song.mp3",
                               ".0123456789ab.convertingXmp3")]
 link_target = plant("target.dat", old=False)
