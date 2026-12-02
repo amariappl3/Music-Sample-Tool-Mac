@@ -289,13 +289,13 @@ def main() -> int:
         if os.geteuid() != 0:
             version_tests = subprocess.run([sys.executable, "-I", f"tests/test_{new_under}.py"], cwd=work,
                                            capture_output=True, text=True, env=ENV, timeout=900, check=False)
-            failed_after = sorted(line.strip() for line in version_tests.stdout.splitlines() if "[FAIL]" in line)
+            failed_after = sorted(line.strip() for line in version_tests.stdout.splitlines() if line.strip().startswith(("FAIL", "[FAIL]")))
             if version_tests.returncode != 0:
                 # Some checks depend on where the copy lives (a folder under /tmp is world-writable). So
                 # the bump is judged by whether it ADDS failures: run the same test on the unbumped copy.
                 before = subprocess.run([sys.executable, "-I", f"tests/test_{under}.py"], cwd=base,
                                         capture_output=True, text=True, env=ENV, timeout=900, check=False)
-                failed_before = sorted(line.strip() for line in before.stdout.splitlines() if "[FAIL]" in line)
+                failed_before = sorted(line.strip() for line in before.stdout.splitlines() if line.strip().startswith(("FAIL", "[FAIL]")))
             else:
                 failed_before = []
             check("4m the renamed version test fails nothing the unbumped copy passes",
