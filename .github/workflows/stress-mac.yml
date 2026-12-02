@@ -157,6 +157,27 @@ jobs:
           security list-keychains -d user -s "$kc"
           security default-keychain -d user
 
+      # Only a report: does the Keychain answer here, through the `security` program and through keyring?
+      - name: Show whether the Keychain answers
+        timeout-minutes: 3
+        continue-on-error: true
+        shell: bash
+        run: |
+          security list-keychains -d user
+          python3 - <<'PY'
+          import subprocess
+          steps = (["add-generic-password", "-a", "ci", "-s", "ytm-ci-probe", "-w", "x", "-U"],
+                   ["find-generic-password", "-a", "ci", "-s", "ytm-ci-probe", "-w"],
+                   ["delete-generic-password", "-a", "ci", "-s", "ytm-ci-probe"])
+          for args in steps:
+              try:
+                  r = subprocess.run(["security", *args], capture_output=True, text=True, timeout=20)
+                  print(f"security {args[0]}: exit {r.returncode} {r.stderr.strip()[:200]}")
+              except subprocess.TimeoutExpired:
+                  print(f"security {args[0]}: NO ANSWER in 20 s")
+          PY
+          .venv/bin/python -c "import faulthandler, keyring; faulthandler.dump_traceback_later(25, exit=True); keyring.set_password('ytm-ci-probe', 'ci', 'x'); print('keyring set: answered'); keyring.delete_password('ytm-ci-probe', 'ci'); print('keyring delete: answered')"
+
       # The console output is kept as it is printed, so even a crash before the stress test writes its own
       # --log file leaves a readable report.
       - name: Run the stress test

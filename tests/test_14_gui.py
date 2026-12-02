@@ -1171,6 +1171,8 @@ q = win.queue
 q.show_state(services.QueueState(list(many), 3))
 app.processEvents()
 first_item = q.entries.item(0)
+win.resize(1000, 700)                            # a Mac's offscreen window may start with no size
+wait_until(lambda: q.entries.verticalScrollBar().maximum() > 0, 3.0)   # the list is laid out
 q.entries.verticalScrollBar().setValue(q.entries.verticalScrollBar().maximum() // 2)
 middle = q.entries.verticalScrollBar().value()
 q.show_state(services.QueueState(list(many), 3))
