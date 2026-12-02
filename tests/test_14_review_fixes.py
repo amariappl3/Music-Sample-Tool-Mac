@@ -637,6 +637,79 @@ check("S3 re-tagging: only the file protocol, input and output named with 'file:
 check("S3 a note written into the tags: only the file protocol, input and output named with 'file:'",
       _s3_ok(_s3_nc), str(_s3_nc))
 
+print("15.0.2 S2. a typed password lives for one unlock or one seal, not for the whole process")
+from ytmusic_cli import ui as _ui_module  # noqa: E402
+
+
+class _PasswordUI(_ui_module.TerminalUI):
+    """A terminal stand-in that hands out typed passwords from a list and records each prompt."""
+
+    def __init__(self, typed):
+        self.typed, self.prompts = list(typed), []
+
+    def interactive(self):
+        return True
+
+    def say(self, text="", *, error=False):
+        pass
+
+    def ask_secret(self, prompt):
+        self.prompts.append(prompt)
+        return self.typed.pop(0)
+
+
+_s2_saved_ui = _ui_module.get_ui()
+try:
+    keyring_logins._clear_session_password()
+    # a) two unlocks one after the other: the second is asked too (no hidden cache between them)
+    _s2_ui = _PasswordUI(["first-password-1", "second-password-2"])
+    _ui_module.set_ui(_s2_ui)
+    _s2_a = (keyring_logins._ask_password("one: "), keyring_logins._ask_password("two: "))
+    check("S2 a second unlock asks again; the first password is not silently reused",
+          _s2_a == ("first-password-1", "second-password-2") and len(_s2_ui.prompts) == 2, str(_s2_a))
+    check("... and nothing is left in the process after the unlocks", not keyring_logins._SESSION_PASSWORD)
+    keyring_logins._clear_session_password()
+    # b) a NEW password is typed twice, whatever was typed before
+    _s2_ui = _PasswordUI(["old-unlock-pw-1", "brand-new-pass-9", "brand-new-pass-9"])
+    _ui_module.set_ui(_s2_ui)
+    keyring_logins._ask_password("unlock: ")
+    _s2_new = keyring_logins._ask_new_password()
+    check("S2 a new password is typed twice, never taken from an earlier unlock",
+          _s2_new == "brand-new-pass-9" and len(_s2_ui.prompts) == 3
+          and _s2_ui.prompts[1].startswith("New password") and _s2_ui.prompts[2].startswith("Type it again"),
+          f"{_s2_new!r} {_s2_ui.prompts}")
+    keyring_logins._clear_session_password()
+    # c) one seal and its check-open (cookies encrypt-old): one new password, no third question, then wiped
+    _s2_hold = getattr(keyring_logins, "_hold_typed_password", None)
+    _s2_ui = _PasswordUI(["batch-secret-77", "batch-secret-77", "must-not-be-asked"])
+    _ui_module.set_ui(_s2_ui)
+    _s2_ok = False
+    if _s2_hold is not None:
+        with _s2_hold():
+            keyring_logins._ask_new_password()
+            _s2_open = keyring_logins._ask_password("check: ")
+        _s2_ok = (_s2_open == "batch-secret-77" and len(_s2_ui.prompts) == 2
+                  and not keyring_logins._SESSION_PASSWORD)
+    check("S2 inside one seal-and-check the password is asked once (twice to confirm), and wiped after it",
+          _s2_ok, str(_s2_ui.prompts))
+    keyring_logins._clear_session_password()
+    # d) `cookies keep off` / log out: forgetting the kept passwords also wipes this process's copy
+    _s2_ui = _PasswordUI(["held-password-33", "held-password-33"])
+    _ui_module.set_ui(_s2_ui)
+    if _s2_hold is not None:
+        with _s2_hold():
+            keyring_logins._ask_new_password()
+            with mock.patch.object(keyring_logins, "_tool_gnupg_home", side_effect=YTMusicWrapperError("none")), \
+                    mock.patch.object(keyring_logins, "_remove_old_kept_files", lambda: None):
+                keyring_logins._forget_kept_passwords()
+            _s2_wiped = not keyring_logins._SESSION_PASSWORD
+    else:
+        _s2_wiped = False
+    check("S2 forgetting the kept passwords wipes the password held in this process too", _s2_wiped)
+finally:
+    _ui_module.set_ui(_s2_saved_ui)
+    keyring_logins._clear_session_password()
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Optional
 
 from .constants import (
@@ -64,14 +65,18 @@ _UNLOCKED_LOCK = threading.RLock()   # the window's jobs and its closing all cha
 _OWNER_LIST_RE = re.compile(r"^\.owner-(\d{1,10})\.list$")
 _OPENED_NAME_RE = re.compile(r"^use-[0-9a-f]{16}\.txt$")
 _COOKIE_PROFILE_MAGIC = b"YTMCOOKIE1"
+# A typed password is kept in this process ONLY inside _hold_typed_password(): one seal and its check-open
+# (`cookies encrypt-old`). Everywhere else it is used once and forgotten, so a window that stays open for hours
+# never holds one, and a new password is never taken from an earlier unlock.
 _SESSION_PASSWORD: bytearray = bytearray()
+_HELD = threading.local()                  # .depth > 0 while this thread is inside _hold_typed_password()
 
 
 def _clear_session_password() -> None:
-    """Overwrite the in-process password cache when the app exits or it is wrong.
+    """Overwrite the in-process password copy (when a block ends, the password is wrong, or the app exits).
 
-    Called by: atexit, _ask_new_password(), _open_cookie_profile(),
-    _unlock_keyring_login().
+    Called by: atexit, _hold_typed_password(), _ask_new_password(), _open_cookie_profile(),
+    _unlock_keyring_login(), _forget_kept_passwords().
     """
     for index in range(len(_SESSION_PASSWORD)):
         _SESSION_PASSWORD[index] = 0
@@ -79,6 +84,23 @@ def _clear_session_password() -> None:
 
 
 atexit.register(_clear_session_password)
+
+
+@contextlib.contextmanager
+def _hold_typed_password() -> Iterator[None]:
+    """Keep the password typed inside the block for the steps inside it; wipe it when the block ends.
+
+    Used where one password serves two steps in a row: a profile is sealed, then opened again to prove
+    it works (`cookies encrypt-old`), and the person types the new password once (twice to confirm),
+    not a third time. Outside such a block, nothing typed is kept.
+    Called by: cookies_command._encrypt_old_profile().
+    """
+    _HELD.depth = getattr(_HELD, "depth", 0) + 1
+    try:
+        yield
+    finally:
+        _HELD.depth -= 1
+        _clear_session_password()
 
 
 def _unlocked_dir() -> Path:
@@ -355,10 +377,23 @@ def _take_once_login() -> Optional[str]:
 def _ask_password(prompt: str) -> str:
     """Read one password without showing it. Needs a terminal.
 
-    Called by: _ask_new_password(), _unlock_keyring_login().
+    Normally it asks every time. Inside _hold_typed_password() a password already
+    typed in the block is handed back instead, and a newly typed one is kept for the block.
+    Called by: _unlock_keyring_login(), _open_cookie_profile().
     """
     if _SESSION_PASSWORD:
         return _SESSION_PASSWORD.decode("utf-8")
+    password = _read_secret(prompt)
+    if getattr(_HELD, "depth", 0) > 0:
+        _SESSION_PASSWORD.extend(password.encode("utf-8"))
+    return password
+
+
+def _read_secret(prompt: str) -> str:
+    """Ask the terminal (or the window) for one password: no copy is kept. Needs someone to answer.
+
+    Called by: _ask_password(), _ask_new_password().
+    """
     if not get_ui().interactive():
         raise YTMusicWrapperError(
             "Your password is needed (for a saved login or a saved cookie profile), and "
@@ -371,29 +406,28 @@ def _ask_password(prompt: str) -> str:
         raise YTMusicWrapperError("No password given; nothing was changed.") from None
     if len(password) > _PASSWORD_MAX:
         raise YTMusicWrapperError("That password is too long.")
-    _SESSION_PASSWORD.extend(password.encode("utf-8"))
     return password
 
 
 def _ask_new_password() -> str:
     """Ask for a new password twice: at least _PASSWORD_MIN characters, both the same.
 
-    Called by: _save_keyring_login().
+    Always asked, whatever was typed before (an earlier unlock never becomes a new password).
+    Inside _hold_typed_password() the confirmed password is kept for the block.
+    Called by: _save_keyring_login(), _seal_cookie_profile().
     """
-    if _SESSION_PASSWORD:
-        return _SESSION_PASSWORD.decode("utf-8")
+    _clear_session_password()
     for _ in range(_PASSWORD_TRIES):
-        first = _ask_password(f"New password (at least {_PASSWORD_MIN} characters): ")
+        first = _read_secret(f"New password (at least {_PASSWORD_MIN} characters): ")
         if len(first) < _PASSWORD_MIN:
             get_ui().say(f"Too short: use at least {_PASSWORD_MIN} characters.")
-            _clear_session_password()
             continue
-        _clear_session_password()
-        second = _ask_password("Type it again: ")
+        second = _read_secret("Type it again: ")
         if second != first:
             get_ui().say("The two passwords are different.")
-            _clear_session_password()
             continue
+        if getattr(_HELD, "depth", 0) > 0:
+            _SESSION_PASSWORD.extend(first.encode("utf-8"))
         return first
     raise YTMusicWrapperError("No usable password was given; nothing was saved.")
 
@@ -683,8 +717,10 @@ def _forget_kept_passwords() -> None:
 
     If stopping the agent fails, say so with the command that does it by
     hand (the password would otherwise stay up to 15 minutes).
+    The password typed in this process, if one is still held, is wiped too.
     Called by: _delete_keyring_login(), _clear_all_logins(), _cookies_keep().
     """
+    _clear_session_password()
     _remove_old_kept_files()
     try:
         home = _tool_gnupg_home()

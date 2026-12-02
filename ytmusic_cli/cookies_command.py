@@ -196,16 +196,19 @@ def _encrypt_old_profile(folder: Path, name: str) -> None:
     if data is None:
         raise YTMusicWrapperError("it could not be read")
     from .keyring_logins import (
-        _cookie_profile_key_id, _discard_cookie_profile_key, _open_cookie_profile, _seal_cookie_profile)
-    sealed = _seal_cookie_profile(data, name)
-    key_id = _cookie_profile_key_id(sealed)
-    try:
-        if _open_cookie_profile(sealed, name) != data:
-            raise YTMusicWrapperError("the encrypted copy did not open to the same cookies")
-        _atomic_write_private(dest, sealed)
-    except Exception:
-        _discard_cookie_profile_key(name, key_id)
-        raise
+        _cookie_profile_key_id, _discard_cookie_profile_key, _hold_typed_password, _open_cookie_profile,
+        _seal_cookie_profile)
+    # One password for this profile's seal and its check-open; each profile asks for its own, and none is kept.
+    with _hold_typed_password():
+        sealed = _seal_cookie_profile(data, name)
+        key_id = _cookie_profile_key_id(sealed)
+        try:
+            if _open_cookie_profile(sealed, name) != data:
+                raise YTMusicWrapperError("the encrypted copy did not open to the same cookies")
+            _atomic_write_private(dest, sealed)
+        except Exception:
+            _discard_cookie_profile_key(name, key_id)
+            raise
     _wipe_and_delete(plain)
 
 
