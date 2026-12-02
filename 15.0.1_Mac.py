@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """15.0.1_Mac.py — starts the YouTube Music CLI.
 
+Before anything is imported it (1) takes its own folder off the import path, so a file planted
+beside it cannot stand in for a standard module, (2) refuses to start if another account could
+change the project folder, the program's code or the libraries, and only then (3) adds its folder
+back at the END of the path and hands over to ytmusic_cli.cli.main().
+
 Overview: Beginner Guide, chapter "15.0.1_Mac.py".
 """
 import os

@@ -14,6 +14,17 @@ config, so your real settings, logins and library are never touched.
 6. S5  two downloads of one title that finish together never replace each other.
 7. B7-B11  children are reaped, descriptors closed, the tracker's errors wrapped, the
        opened-login list safe across threads, a job that raises SystemExit does not leave the window busy.
+
+15.0.2 (each section is named "15.0.2 <item>" in the output):
+   B5  test files exit 0 or 1, never a failure count;   S3  every ffmpeg call opens plain files only
+   S2  a typed password lives for one unlock or one seal, never the whole process
+   B4  a stopping downloader never runs a video another thread owns
+   B2  a playlist that lists a video twice downloads it once
+   B3  a private mpv is ended on Ctrl-C and on errors
+   B6  report and banner files are written outside the session lock
+   B7  no sys.exit at import, non-UTF-8 yt-dlp text, over-long mpv lines, partial `queue add`
+   S1  the entry file drops its own folder from the import path and checks the project folder
+   notes  what `cookies status` and `help cookies` say matches what the code does
 """
 
 import contextlib
@@ -1015,6 +1026,20 @@ check("S1 a project folder anyone can write to is refused, naming the folder",
       _s1_bad.returncode != 0 and "Refusing to start" in _s1_bad.stderr and str(_s1_project) in _s1_bad.stderr,
       (_s1_bad.stdout + _s1_bad.stderr)[-200:])
 _s1_project.chmod(0o755)
+
+print("15.0.2 notes. what the program tells you matches what it does")
+_notes_status = (PROJECT / "ytmusic_cli" / "cookies_command.py").read_text(encoding="utf-8")
+check("notes `cookies status` no longer says the password is held until the window closes",
+      "held in GUI memory until the window closes" not in _notes_status)
+_notes_help = (PROJECT / "ytmusic_cli" / "help_text.py").read_text(encoding="utf-8")
+check("notes `help cookies` says each encrypt-old profile asks for its own new password",
+      "its own new password" in _notes_help)
+
+for _notes_name in ("ytmusic_cli/help_text.py", "QUICK START.md", "README.md"):
+    _notes_text = " ".join((PROJECT / _notes_name).read_text(encoding="utf-8").split())
+    check(f"notes {_notes_name} no longer says the macOS parts were never run on a real Mac",
+          "by simulating macOS" not in _notes_text and "not been run on a real Mac" not in _notes_text
+          and "checked on Linux only" not in _notes_text)
 
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):

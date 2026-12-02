@@ -10,6 +10,7 @@ guard against the checker itself going blind:
   6. an install.py option that does not exist is reported;
   7. a wrong Python version in a venv command is reported;
   8. a stale phrase (an upgrade-by-hand command, a refused Python) is reported;
+  8e. pyproject.toml naming another Python, or listing a folder that is gone, is reported;
   9. a history document keeps its old version numbers without a report;
  10. the command line exits 2 for a folder that does not exist.
 

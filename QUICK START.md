@@ -9,9 +9,10 @@ In this guide `./ytmusic` is the launcher in the package folder. Commands that
 start with `python` run the program directly, without the launcher. Run
 everything in Terminal (Applications > Utilities > Terminal).
 
-Note: this copy was built and checked on Linux by simulating macOS. Its
-macOS-only parts (Keychain, signatures, the private folder) have not yet been
-run on a real Mac. Run the self-check (step 4) and report any `FAIL` line.
+Note: this copy is built on Linux, and its tests have also been run on a real
+macOS machine (GitHub's hosted Apple Silicon Mac). Not covered there: the
+Keychain's "allow access" question (it needs a person to click) and Intel Macs.
+Run the self-check (step 4) and report any `FAIL` line.
 
 ## The short version
 

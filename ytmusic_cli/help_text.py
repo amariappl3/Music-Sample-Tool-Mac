@@ -971,10 +971,10 @@ ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
     you, another program, or an administrator (root) account. (Someone
     with root access can still watch what you type, so only trusted
     people should have admin rights on this computer.) An opened login
-    lives only in your in-memory runtime folder and is deleted when its
-    command (or its background download) is done.
-    Needs gpg (part of Ubuntu) and secret-tool:
-        sudo apt install libsecret-tools
+    lives only in your private temporary folder (see ON A MAC below) and is
+    deleted when its command (or its background download) is done.
+    Needs gpg (brew install gnupg); the saved login itself stays in the
+    macOS Keychain.
 
         {prog} cookies status                what is used where
         {prog} cookies use keyring:NAME      use a saved login (add --for)
@@ -1036,6 +1036,8 @@ THE COOKIE FOLDER
     then overwrites and deletes the plain copy (one that fails is named and
     left as it was):
         {prog} cookies encrypt-old
+    Each profile gets its own new password, typed twice to confirm; nothing
+    is kept in memory afterwards.
     Saved profiles and logins need GPG (with Homebrew: brew install gnupg);
     the rest of the tool works without it.
 
@@ -1143,10 +1145,12 @@ QUICK SETTINGS
     "mac": """\
 ON A MAC (15.0.1_Mac; program version 15.0.1)
 
-This Mac package was built and checked on Linux by simulating macOS. It
-has not been run on a real Mac yet. On your Mac, `python3 tests/stress_15_0_1.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
-there it checks macOS itself (Keychain, signatures, the private folder)
-instead of a simulation. Report anything it says failed.
+This Mac package is built on Linux, and its tests have also been run on a
+real macOS machine (GitHub's hosted Apple Silicon Mac). Not covered there:
+the Keychain's "allow access" question (it needs a person to click) and
+Intel Macs. On your Mac, `python3 tests/stress_15_0_1.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
+it checks macOS itself (Keychain, signatures, the private folder).
+Report anything it says failed.
 
 SET UP (one time)
     Set up the private environment as shown under FIRST START, then see

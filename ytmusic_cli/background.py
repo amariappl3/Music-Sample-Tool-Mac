@@ -241,6 +241,9 @@ class DownloaderSession:
         resolving              the question thread 3 is carrying out now
         unsaved_reports        job reports that could not be written to disk yet;
                                each later report retries them (at most _DL_MAX_UNSAVED_REPORTS)
+        _banner_lock           the one thread writing the banner file; files and desktop
+                               notices are written OUTSIDE self.cond, so a slow disk
+                               never makes `status` or a new command wait
 
     Made by: _downloader_main().
     """
@@ -528,7 +531,8 @@ class DownloaderSession:
         """Add what a command (or one answered question) did to its job's report.
 
         The numbers are ADDED to the job's report (_save_report): parked=-1
-        means "one question of this job is no longer waiting".
+        means "one question of this job is no longer waiting". The file is
+        written without holding self.cond (callers must not hold it either).
         Called by: DownloaderSession._report_batch(),
         DownloaderSession._resolve_question(),
         DownloaderSession._next_answered_question(), DownloaderSession.stop().
@@ -701,7 +705,8 @@ class DownloaderSession:
         """Wait for the first ANSWERED question in thread 3's queue and return it.
 
         Unanswered questions are skipped, not waited for. Returns None
-        when the session is stopping.
+        when the session is stopping. Expired questions are taken off the
+        queue under the lock; their reports and the banner are written after it.
         Called by: DownloaderSession._question_thread().
         """
         while True:

@@ -51,5 +51,7 @@ Prefer to do it by hand? QUICK START.md has the manual setup as option 1.
 ## Notes
 
 - Do not run the tool or the install script with `sudo`. It refuses to run as root.
-- The Mac package has been checked on Linux only. Please report any problem
-  from `./ytmusic selfcheck` on a real Mac.
+- The Mac package is built on Linux and has been tested on a real macOS machine
+  (Apple Silicon, GitHub's hosted Mac), but not on Intel Macs or with a person
+  answering the Keychain's "allow access" question. Please report any problem
+  from `./ytmusic selfcheck` on your Mac.

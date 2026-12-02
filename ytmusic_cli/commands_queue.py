@@ -655,7 +655,8 @@ def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bo
         video          show video (only when mpv has to be started)
         no_clear       add to mpv's running playlist instead of replacing it
         block          start a private mpv the caller waits for (--no-keep-alive);
-                       the result then holds the open session
+                       the result then holds the open session. If starting fails or
+                       is interrupted (Ctrl-C), that private mpv is ended here, not left playing
         cookies_given  a login was chosen: the kept-alive mpv is restarted so it applies
 
     Steps: 1. refresh each entry's target (local file or link)  2. get an

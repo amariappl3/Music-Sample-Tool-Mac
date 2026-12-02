@@ -86,7 +86,9 @@ class MpvSession:
         """Send one command to mpv and wait (up to 5 s) for its matching reply.
 
         Every other method goes through here. Replies are matched by
-        request_id; unrelated event lines from mpv are skipped.
+        request_id; unrelated event lines from mpv are skipped. A line longer
+        than 1 MiB is not a reply: it is thrown away up to its end
+        (_skipping_line), and the reply after it is still found.
 
         Called by: 11 functions, e.g. MpvSession._get(), MpvSession._set(),
         MpvSession.append().
@@ -1245,7 +1247,9 @@ def _probe_stream_error(url: str) -> str:
 
     Used only to explain a playback failure to the user. It uses the same
     login as mpv (MPV_YTDL_COOKIES), through a private copy that is deleted
-    afterwards. Called by: the playback failure path.
+    afterwards. yt-dlp's text is read as UTF-8 with bad bytes replaced, so
+    one stray byte can never crash the failure path.
+    Called by: the playback failure path.
     """
     if not url.startswith(("http://", "https://")):
         return ""
