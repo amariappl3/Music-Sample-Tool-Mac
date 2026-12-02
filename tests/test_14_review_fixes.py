@@ -164,6 +164,7 @@ from ytmusic_cli.models import QueueEntry  # noqa: E402
 from ytmusic_cli.storage import PersistentQueue  # noqa: E402
 
 background.DownloaderSession._release_unlocked = lambda self, everything=False: None   # no login files here
+_REAL_SYNC_ATTENTION = background.DownloaderSession._sync_attention                       # B6 tests the real one
 background.DownloaderSession._sync_attention = lambda self: None                        # no banner or notice
 background.prune_old_logs = lambda: None
 lib = SCRATCH / "library"
@@ -836,6 +837,69 @@ finally:
      commands_queue._login_after_sign_in_error, commands_queue.queue_start,
      commands_queue._stream_login, commands_queue._print_play_result,
      commands_queue.start_queue_with_login) = _b3_saved
+
+print("15.0.2 B6. file writes and desktop notices happen outside the session lock")
+
+
+def _b6_status_is_quick(session) -> bool:
+    """True when status() answers within 2 seconds although a file write is stuck."""
+    done = threading.Event()
+    threading.Thread(target=lambda: (session.status(), done.set()), daemon=True).start()
+    return done.wait(2.0)
+
+
+_b6_gate, _b6_entered = threading.Event(), threading.Event()
+_b6_real_save, _b6_real_notice = background._save_report, background._notice_set
+
+
+def _b6_slow_save(entry):
+    """A report write stuck on a slow disk until the test lets it go."""
+    _b6_entered.set()
+    _b6_gate.wait(10)
+    return True
+
+
+def _b6_slow_notice(name, on):
+    """A banner file write stuck on a slow disk until the test lets it go."""
+    _b6_entered.set()
+    _b6_gate.wait(10)
+
+
+try:
+    # a) an expired question is dropped: its report is written while the lock is free
+    _b6 = background.DownloaderSession()
+    _b6_item = background._ParkedItem(id=1, job_id=7, task=task, question=Question("failed", {"error": "x"}))
+    _b6_item.created = time.monotonic() - background._DL_QUESTION_MAX_AGE - 5
+    _b6.questions.append(_b6_item)
+    background._save_report = _b6_slow_save
+    _b6_thread = threading.Thread(target=_b6._next_answered_question, daemon=True)
+    _b6_thread.start()
+    check("B6 the expired question's report starts being written", _b6_entered.wait(3))
+    check("B6 ... and status() still answers while that write is stuck", _b6_status_is_quick(_b6))
+    with _b6.cond:
+        _b6.stopping = True
+        _b6.cond.notify_all()
+    _b6_gate.set()
+    _b6_thread.join(5)
+    background._save_report = _b6_real_save
+
+    # b) the banner file is written outside the lock too
+    _b6_gate.clear()
+    _b6_entered.clear()
+    _b6b = background.DownloaderSession()
+    _b6b.questions.append(background._ParkedItem(id=2, job_id=8, task=task, question=Question("failed", {"error": "x"})))
+    background._notice_set = _b6_slow_notice
+    real_notice_sender, background._desktop_notice = background._desktop_notice, lambda: None
+    _b6_sync = threading.Thread(target=lambda: _REAL_SYNC_ATTENTION(_b6b), daemon=True)
+    _b6_sync.start()
+    check("B6 the banner file starts being written", _b6_entered.wait(3))
+    check("B6 ... and status() still answers while that write is stuck", _b6_status_is_quick(_b6b))
+    _b6_gate.set()
+    _b6_sync.join(5)
+    background._desktop_notice = real_notice_sender
+finally:
+    _b6_gate.set()
+    background._save_report, background._notice_set = _b6_real_save, _b6_real_notice
 
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):

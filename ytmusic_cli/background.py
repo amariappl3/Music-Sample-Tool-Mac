@@ -249,6 +249,7 @@ class DownloaderSession:
         """Set up empty queues. The threads start in start_threads().
         """
         self.cond = threading.Condition()
+        self._banner_lock = threading.Lock()       # only one thread writes the banner file at a time (not self.cond)
         self.queues: list[list[tuple[_Batch, TrackTask]]] = [[] for _ in range(_DL_NORMAL_THREADS)]
         self.running: list[Optional[tuple[_Batch, TrackTask]]] = [None] * _DL_NORMAL_THREADS
         self.held: list[tuple[_Batch, TrackTask]] = []
@@ -530,7 +531,7 @@ class DownloaderSession:
         means "one question of this job is no longer waiting".
         Called by: DownloaderSession._report_batch(),
         DownloaderSession._resolve_question(),
-        DownloaderSession._drop_old_questions_locked().
+        DownloaderSession._next_answered_question(), DownloaderSession.stop().
         """
         now = int(time.time())
         entry = {
@@ -600,17 +601,20 @@ class DownloaderSession:
         or tampered banner file is repaired at the next change. The desktop
         notice is sent only on the change from "nothing waiting" to
         "something waiting", so a batch of questions causes ONE notice. The
-        check and the write happen under self.cond, so two threads can never
-        leave the file in the wrong state.
+        check happens under self.cond; the file write happens outside it (a
+        slow disk must not freeze `status`) under _banner_lock, and writes
+        whatever banner_on says at that moment, so the last writer always
+        leaves the file matching the latest state.
         Called by: DownloaderSession._park(), answer_question(), stop(),
-        _question_thread(), _drop_old_questions_locked().
+        _question_thread(), _next_answered_question().
         """
         with self.cond:
             waiting = any(self._needs_you_locked(item) for item in self.questions)
             send_notice = waiting and not self.banner_on
             self.banner_on = waiting
+        with self._banner_lock:
             with contextlib.suppress(YTMusicWrapperError, OSError):
-                _notice_set("questions", waiting)
+                _notice_set("questions", self.banner_on)
         if send_notice:
             _desktop_notice()
 
@@ -678,10 +682,11 @@ class DownloaderSession:
         self._sync_attention()
         return {"ok": True, "saved": bool(apply_all and key is not None)}
 
-    def _drop_old_questions_locked(self) -> None:
-        """Remove questions nobody answered within _DL_QUESTION_MAX_AGE, and say so in the reports.
+    def _drop_old_questions_locked(self) -> list["_ParkedItem"]:
+        """Remove questions nobody answered within _DL_QUESTION_MAX_AGE and return them.
 
-        The caller holds self.cond.
+        The caller holds self.cond, so nothing is written here; the caller
+        reports the returned questions after letting go of the lock.
         Called by: DownloaderSession._next_answered_question().
         """
         now = time.monotonic()
@@ -690,10 +695,7 @@ class DownloaderSession:
         for item in expired:
             self.questions.remove(item)
             _trace("_drop_old_questions_locked", f"question {item.id} expired unanswered")
-            self._report(item.job_id, parked=-1,
-                         failed=[(_clamp_text(item.task.title, 120), "no answer within 6 hours; dropped")])
-        if expired:
-            self._sync_attention()
+        return expired
 
     def _next_answered_question(self) -> Optional[_ParkedItem]:
         """Wait for the first ANSWERED question in thread 3's queue and return it.
@@ -702,17 +704,27 @@ class DownloaderSession:
         when the session is stopping.
         Called by: DownloaderSession._question_thread().
         """
-        with self.cond:
-            while not self.stopping:
-                self._drop_old_questions_locked()
-                if self._apply_saved_answers_locked():
-                    self._sync_attention()
+        while True:
+            with self.cond:
+                if self.stopping:
+                    return None
+                expired = self._drop_old_questions_locked()
+                filled = self._apply_saved_answers_locked()
                 for item in self.questions:
                     if item.answer is not None:
                         self.resolving = item
-                        return item
-                self.cond.wait(timeout=30.0)
-        return None
+                        break
+                else:
+                    item = None
+                    if not expired and not filled:
+                        self.cond.wait(timeout=30.0)
+            for old in expired:                      # file writes and notices: outside the lock
+                self._report(old.job_id, parked=-1,
+                             failed=[(_clamp_text(old.task.title, 120), "no answer within 6 hours; dropped")])
+            if expired or filled:
+                self._sync_attention()
+            if item is not None:
+                return item
 
     def _apply_saved_answers_locked(self) -> bool:
         """Fill in your saved answer for every unanswered question about the same problem.
