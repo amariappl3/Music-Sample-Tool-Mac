@@ -245,6 +245,55 @@ def main() -> int:
     permission_case("7h a world-writable .venv/pyvenv.cfg (it names the Python the environment starts) is refused",
                     ".venv/pyvenv.cfg", 0o666)
 
+    # 7h2-7h6. a GROUP-writable package: fine when you are alone in the group (Ubuntu's private group,
+    # umask 002), refused when anyone else is in it, and refused when that cannot be found out.
+    def group_case(label: str, getent_body: str | None, runs: bool, only_tools: bool = False) -> None:
+        """Make a group-writable package; `getent_body` is the shell body of a fake getent (None: no getent).
+
+        runs=True: the launcher must reach the (fake) Python. runs=False: it must refuse, naming the group.
+        """
+        case = make_folder({
+            "ytmusic": launcher_src,
+            entry_name: "print('entry')\n",
+            ".venv/bin/python": "",
+            ".venv/pyvenv.cfg": "home = /usr/bin\n",
+        })
+        (case / "ytmusic").chmod(0o755)
+        fake_python(case / ".venv" / "bin" / "python")
+        for path in (case, case / ".venv", case / ".venv" / "pyvenv.cfg", case / entry_name):
+            path.chmod(0o775 if path.is_dir() else 0o664)
+        shim = make_temp_folder("ytm-getent-")
+        env = {}
+        if only_tools:                                  # a PATH holding only what the launcher needs, no getent
+            for tool in ("id", "find", "ls", "awk", "cut", "tr", "grep", "uname", "dirname", "sh"):
+                found = shutil.which(tool)
+                if found:
+                    (shim / tool).symlink_to(found)
+            env["PATH"] = str(shim)
+        elif getent_body is not None:
+            (shim / "getent").write_text("#!/bin/sh\n" + getent_body, encoding="utf-8")
+            (shim / "getent").chmod(0o755)
+            env["PATH"] = f"{shim}{os.pathsep}{os.environ.get('PATH', '')}"
+        done = run(["sh", str(case / "ytmusic"), "gui"], case, env)
+        if runs:
+            check(label, done.returncode == 0 and "PY -P" in done.stdout, f"exit {done.returncode}: {done.stderr.strip()[:160]}")
+        else:
+            check(label, done.returncode == 1 and "group that has other members" in done.stderr
+                  and "PY " not in done.stdout, f"exit {done.returncode}: {done.stderr.strip()[:160]}")
+
+    my_name = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+    # The fake getent answers `getent group GID` and `getent passwd`; the files' group is your main group.
+    alone = (f'G=$(id -g); if [ "$1" = group ]; then echo "g:x:$2:{my_name}"; else echo "{my_name}:x:1:$G::/:/bin/sh"; fi\n')
+    group_case("7h2 group-writable, and you are the only member of the group: runs", alone, True)
+    group_case("7h3 group-writable, and another account is on the group's member list: refused",
+               f'G=$(id -g); if [ "$1" = group ]; then echo "g:x:$2:{my_name},mallory"; else echo "{my_name}:x:1:$G::/:/bin/sh"; fi\n',
+               False)
+    group_case("7h4 group-writable, and another account has it as its main group: refused",
+               f'G=$(id -g); if [ "$1" = group ]; then echo "g:x:$2:"; else echo "{my_name}:x:1:$G::/:/bin/sh"; echo "mallory:x:2:$G::/:/bin/sh"; fi\n',
+               False)
+    group_case("7h5 group-writable, and the group is unknown to getent: refused (fails closed)", "exit 2\n", False)
+    group_case("7h6 group-writable, and there is no getent at all (a Mac): refused (fails closed)", None, False, only_tools=True)
+
     # 7i. a file planted beside the entry file is never imported by the launcher's Python (-P)
     plant = make_folder({"ytmusic": launcher_src})
     shutil.copytree(PROJECT / "ytmusic_cli", plant / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))

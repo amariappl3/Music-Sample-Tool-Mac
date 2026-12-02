@@ -66,6 +66,8 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       deleted before a new copy is made and by `cookies logout`.
 - SEC  The launcher starts Python with -P and checks .venv/pyvenv.cfg like the other files it runs; the entry file
       adds its folder to the END of sys.path, so a file planted in the current folder is never imported first.
+      The launcher also refuses a package that a GROUP with other members can write to (your own private group,
+      which Ubuntu gives every user, is fine); with no `getent` to find out (a Mac) a group-writable file is refused.
 - SEC  The temporary files ffmpeg writes (retag, note tags) get unpredictable names and ffmpeg is told never to
       overwrite (-n), so a link planted at a guessable name is never written through.
 - SEC  Two downloads of one title that finish together can no longer replace each other: the target name is

@@ -47,12 +47,55 @@ fi
 # starts .venv's Python and the entry file, so the folders and files on the way
 # must belong to you and must not be writable by others (the program checks
 # its own files too, but only after this launcher has started Python).
+#
+# "Others" has two parts. Anyone at all (the world-write bit) is always refused.
+# The file's GROUP may write only when you are its only member: Ubuntu gives
+# every user a private group and a umask of 002, so your own files are
+# group-writable and that is harmless. A group with a second member (staff,
+# developers, a shared project folder) is the same as a stranger and is refused.
 ME=$(id -u)
+MYNAME=$(id -un)
+
+# group_is_only_me GID: succeeds only when the group exists and nobody but you is in it,
+# either on its member list or by having it as their main group. Fails closed: with no
+# `getent` (a Mac has none) or no such group, the answer is "not only me". The answer
+# for the last group asked about is kept, so a package of many files asks once.
+LAST_GID=""
+LAST_ANSWER=1
+group_is_only_me() {
+    if [ "$1" = "$LAST_GID" ]; then
+        return "$LAST_ANSWER"
+    fi
+    LAST_GID=$1
+    LAST_ANSWER=1
+    command -v getent >/dev/null 2>&1 || return 1
+    ENTRY_LINE=$(getent group "$1" 2>/dev/null) || return 1
+    [ -n "$ENTRY_LINE" ] || return 1
+    # Field 4 of a group line is its comma-separated member list.
+    LISTED=$(printf '%s\n' "$ENTRY_LINE" | cut -d: -f4 | tr ',' '\n' | grep -v -x -e "$MYNAME" -e '' || true)
+    [ -z "$LISTED" ] || return 1
+    # Accounts that have this group as their MAIN group are not on the member list.
+    OTHERS=$(getent passwd 2>/dev/null | awk -F: -v g="$1" -v me="$MYNAME" '$4 == g && $1 != me { print $1 }')
+    [ -z "$OTHERS" ] || return 1
+    LAST_ANSWER=0
+    return 0
+}
+
 for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
-    if [ -e "$P" ] && [ -n "$(find "$P" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) 2>/dev/null)" ]; then
+    [ -e "$P" ] || continue
+    if [ -n "$(find "$P" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) 2>/dev/null)" ]; then
         echo "ytmusic: $P belongs to another account or can be changed by others; not running it." >&2
         echo "         Fix its owner or permissions (chown / chmod o-w), then try again." >&2
         exit 1
+    fi
+    if [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ]; then
+        # ls -n prints the group as a number (field 4), so no name lookup is needed.
+        GID=$(ls -ldn "$P" 2>/dev/null | awk '{ print $4 }')
+        if ! group_is_only_me "$GID"; then
+            echo "ytmusic: $P can be changed by a group that has other members; not running it." >&2
+            echo "         Fix its permissions (chmod g-w), then try again." >&2
+            exit 1
+        fi
     fi
 done
 
