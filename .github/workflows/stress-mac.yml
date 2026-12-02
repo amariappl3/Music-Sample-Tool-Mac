@@ -49,7 +49,7 @@ jobs:
   stress:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 50                # a whole run takes about 15; this only ends one that is stuck
     strategy:
       fail-fast: false            # one kind of Mac failing must not hide the result of the other
       matrix:
@@ -81,11 +81,14 @@ jobs:
 
       # The runner image's Homebrew can be weeks old (an Intel image had mpv 0.41, the tool needs 0.42),
       # so: update the list of formulae, install what is missing, then upgrade what is old.
+      # --force-bottle: use the ready-made package or stop. Without it, a missing bottle (Homebrew is
+      # winding down Intel Macs) makes Homebrew COMPILE mpv, ffmpeg and their libraries, which takes hours.
       - name: Install the programs the tool uses (Homebrew)
+        timeout-minutes: 20
         run: |
           brew update --quiet
-          brew install mpv ffmpeg chromaprint gnupg
-          brew upgrade mpv ffmpeg chromaprint gnupg
+          brew install --force-bottle --verbose mpv ffmpeg chromaprint gnupg
+          brew upgrade --force-bottle --verbose mpv ffmpeg chromaprint gnupg
 
       - name: Show what was installed
         run: |
@@ -99,10 +102,12 @@ jobs:
       # shell: bash makes a pipeline fail when its FIRST command fails (pipefail), so `| tee` keeps a
       # copy of the output in the report folder without hiding a failure.
       - name: Build the private environment (install.py, hash-checked)
+        timeout-minutes: 10
         shell: bash
         run: python3.14 install.py 2>&1 | tee "$RUNNER_TEMP/report/install-${{ matrix.runner }}.txt"
 
       - name: Install the developer tools (ruff, mypy, pip-audit), hash-checked
+        timeout-minutes: 10
         run: |
           .venv/bin/python tools/lock_dev_tools.py "$RUNNER_TEMP/devlock" --family macos
           .venv/bin/python -m pip install --require-hashes -r "$RUNNER_TEMP/devlock/dev-macos.txt"
@@ -110,6 +115,7 @@ jobs:
       # The console output is kept as it is printed, so even a crash before the stress test writes its own
       # --log file leaves a readable report.
       - name: Run the stress test
+        timeout-minutes: 30
         shell: bash
         run: |
           quick=""
