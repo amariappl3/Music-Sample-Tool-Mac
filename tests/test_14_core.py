@@ -1553,4 +1553,4 @@ check("only the terminal questions of `download --wait` / `--status` read the te
       not others, ", ".join(others))
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
-sys.exit(FAILURES)
+sys.exit(1 if FAILURES else 0)

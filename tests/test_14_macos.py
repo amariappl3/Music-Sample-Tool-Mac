@@ -681,4 +681,4 @@ else:
 
 set_ui(TerminalUI())
 print("all passed" if not FAILURES else f"{FAILURES} failed")
-sys.exit(FAILURES)
+sys.exit(1 if FAILURES else 0)

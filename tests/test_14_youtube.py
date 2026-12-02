@@ -1105,4 +1105,4 @@ if any(FINDINGS.values()):
         for text in sorted(set(found_crashes))[:4]:
             print(f"    {where}: {text}")
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
-sys.exit(FAILURES)
+sys.exit(1 if FAILURES else 0)

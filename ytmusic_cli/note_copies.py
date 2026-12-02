@@ -105,8 +105,9 @@ def _write_comment(audio: Path, video_id: str, note: Optional[Note]) -> str:
     _ensure_not_symlink(audio, "track")
     # For Ogg (opus) the comment belongs to the audio stream; elsewhere to the file.
     target = ["-metadata:s:a:0"] if audio.suffix.lower() == ".opus" else ["-metadata"]
-    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-n", "-i", str(audio),
-           "-map", "0", "-c", "copy", "-map_metadata", "0", *target, f"comment={comment}", str(tmp)]
+    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-n",
+           "-i", f"file:{audio}", "-map", "0", "-c", "copy", "-map_metadata", "0", *target,
+           f"comment={comment}", f"file:{tmp}"]
     try:
         subprocess.run(cmd, check=True, capture_output=True, shell=False,  # nosec B603
                        timeout=_FFMPEG_TIMEOUT)

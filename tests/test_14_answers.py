@@ -129,4 +129,4 @@ check("replace downloads the track again", seen and seen[-1][0] == "replace", re
 
 print()
 print("all passed" if FAILURES == 0 else f"{FAILURES} failed")
-sys.exit(FAILURES)
+sys.exit(1 if FAILURES else 0)

@@ -109,7 +109,7 @@ def ffmpeg_then(exc):
     """A fake ffmpeg that writes the temporary copy and then fails with `exc`."""
     def run(cmd, **kwargs):
         seen.append(cmd)
-        Path(cmd[-1]).write_bytes(b"partial")
+        Path(cmd[-1].removeprefix("file:")).write_bytes(b"partial")
         raise exc
     return run
 

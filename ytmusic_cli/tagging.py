@@ -412,15 +412,15 @@ def _retag_existing(path: Path, artist: str, album: str, title: str,
     tmp = _unpredictable_sibling(path, "retag")
     _ensure_not_symlink(tmp, "retag temp file")
     cmd = [
-        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-        "-n", "-i", str(path),
+        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+        "-n", "-i", f"file:{path}",
         "-metadata", f"artist={artist}",
         "-metadata", f"album={album}",
         "-metadata", f"title={title}",
     ]
     if track_value:
         cmd += ["-metadata", f"track={track_value}"]
-    cmd += ["-c", "copy", str(tmp)]
+    cmd += ["-c", "copy", f"file:{tmp}"]
     try:
         subprocess.run(cmd, check=True, capture_output=True, shell=False,
                        timeout=_FFMPEG_TIMEOUT)

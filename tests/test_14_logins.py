@@ -1036,4 +1036,4 @@ for text_ in ("ERROR: unable to parse message from server",
     check(f"advice NOT shown (word only inside another word): {text_[-40:]}", not advice_shown(text_))
 
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
-sys.exit(FAILURES)
+sys.exit(1 if FAILURES else 0)

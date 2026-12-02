@@ -583,6 +583,60 @@ else:
     runner.stop()
     check("B10 wait_stopped: the thread ends after stop()", runner.wait_stopped(5.0) is True)
 
+# ---- 15.0.2 ------------------------------------------------------------------------------------------------
+print("15.0.2 B5. a test file's exit code is 0 or 1, never the count of failures")
+import re  # noqa: E402
+
+_bad_exit = []
+for _test_file in sorted((PROJECT / "tests").glob("*.py")):
+    for _line_no, _line in enumerate(_test_file.read_text(encoding="utf-8").splitlines(), 1):
+        if re.fullmatch(r"\s*sys\.exit\((FAILURES|fails|failed)\)\s*", _line):
+            _bad_exit.append(f"{_test_file.name}:{_line_no}")
+check("B5 no test file ends with sys.exit(<count>) (256 failures would exit 0, a pass)",
+      not _bad_exit, ", ".join(_bad_exit))
+
+print("15.0.2 S3. every ffmpeg call reads and writes plain files only")
+from unittest import mock  # noqa: E402
+
+from ytmusic_cli import download as _dl, note_copies as _nc, tagging as _tg  # noqa: E402
+
+_s3_src = SCRATCH / "s3-source.m4a"
+_s3_src.write_bytes(b"not audio")
+
+
+def _s3_record(call):
+    """Run `call` with subprocess.run replaced by a recorder; return the ffmpeg command it built."""
+    seen: list[list[str]] = []
+
+    def fake_run(cmd, *_args, **_kwargs):
+        seen.append([str(part) for part in cmd])
+        raise subprocess.CalledProcessError(1, cmd, stderr=b"")
+
+    with mock.patch.object(subprocess, "run", fake_run), contextlib.suppress(YTMusicWrapperError):
+        call()
+    return seen[0] if seen else []
+
+
+def _s3_ok(cmd):
+    """True when the command allows only the file protocol before -i, and names its files with 'file:'."""
+    if not cmd or "-i" not in cmd or "-protocol_whitelist" not in cmd:
+        return False
+    at = cmd.index("-protocol_whitelist")
+    return (cmd[at + 1] == "file" and at < cmd.index("-i")
+            and cmd[cmd.index("-i") + 1].startswith("file:") and cmd[-1].startswith("file:"))
+
+
+with mock.patch.object(_dl, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
+    _s3_dl = _s3_record(lambda: _dl._reencode(_s3_src, "opus", ("-c:a", "libopus", "-b:a", "96k")))
+with mock.patch.object(_tg, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
+    _s3_tg = _s3_record(lambda: _tg._retag_existing(_s3_src, "a", "b", "c", 1, 2))
+with mock.patch.object(_nc, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
+    _s3_nc = _s3_record(lambda: _nc._write_comment(_s3_src, "AAAAAAAAAAA", None))
+check("S3 download's re-encode: only the file protocol, input and output named with 'file:'", _s3_ok(_s3_dl), str(_s3_dl))
+check("S3 re-tagging: only the file protocol, input and output named with 'file:'", _s3_ok(_s3_tg), str(_s3_tg))
+check("S3 a note written into the tags: only the file protocol, input and output named with 'file:'",
+      _s3_ok(_s3_nc), str(_s3_nc))
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

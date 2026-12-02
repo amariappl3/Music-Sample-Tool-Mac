@@ -272,8 +272,10 @@ def _reencode(source: Path, audio_format: str, args: tuple[str, ...]) -> Path:
     tmp = source.with_name(f"{source.stem}.encoding.{audio_format}")
     _ensure_not_symlink(tmp, "encoding temp file")
     _ensure_not_symlink(final, "encoded file")
-    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
-           "-map", "0:a:0", "-map_metadata", "0", "-vn", *args, str(tmp)]
+    # "-protocol_whitelist file" and the "file:" names: ffmpeg opens plain files only, never a network
+    # address or a protocol a file's contents (or an odd file name) could name. Same as convert.py.
+    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-y",
+           "-i", f"file:{source}", "-map", "0:a:0", "-map_metadata", "0", "-vn", *args, f"file:{tmp}"]
     try:
         subprocess.run(cmd, check=True, capture_output=True, shell=False, timeout=_FFMPEG_TIMEOUT)
     except subprocess.CalledProcessError as exc:

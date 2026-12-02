@@ -1488,4 +1488,4 @@ if SIMULATED:
     from PySide6.QtCore import USED
     print("\n  (simulated Qt; Qt names used: " + ", ".join(sorted(USED)) + ")")
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
-sys.exit(FAILURES)
+sys.exit(1 if FAILURES else 0)
