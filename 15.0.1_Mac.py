@@ -4,9 +4,16 @@
 Overview: Beginner Guide, chapter "15.0.1_Mac.py".
 """
 import os
-import stat
 import sys
-from pathlib import Path
+
+# FIRST, before any other import: Python puts this file's own folder at the front of the search path, so a
+# file named like a standard module (pathlib.py, say) planted beside this one would be run by the next import.
+# The folder is removed here and added again, at the END, once it has been checked (bottom of this file).
+_HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path[:] = [entry for entry in sys.path if os.path.realpath(entry or os.getcwd()) != _HERE]
+
+import stat  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 _PROJECT = Path(__file__).resolve().parent
 _PACKAGE = _PROJECT / "ytmusic_cli"
@@ -46,7 +53,7 @@ def _problem(path: Path, me: int) -> str:
 
     Safe: a real file or folder (not a symlink), owned by you or root, and
     not writable by any other account (_others_can_write).
-    Called by: _check_folder(), _check_libraries().
+    Called by: _check_folder(), _check_libraries(), _check_package().
     """
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
@@ -128,9 +135,16 @@ def _check_package() -> None:
 
     ytmusic_cli must be there; ytmusic_gui (the window) is checked whenever
     it is there, even for commands that never open the window, because any
-    command could import it.
+    command could import it. The project folder itself is checked first (not
+    its contents): someone who can write to it could add files anywhere in it.
     Called by: the start of this file, before anything is imported from either folder.
     """
+    try:
+        problem = _problem(_PROJECT, os.getuid())
+    except OSError as exc:
+        sys.exit(f"Refusing to start: cannot check {_PROJECT}: {exc.strerror or exc}")
+    if problem:
+        _refuse(_PROJECT, problem)
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
                  "Keep the ytmusic_cli folder next to 15.0.1_Mac.py.")

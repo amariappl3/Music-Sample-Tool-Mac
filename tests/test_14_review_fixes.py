@@ -982,6 +982,40 @@ try:
 finally:
     commands_queue._resolve_queue_target, commands_queue.MpvSession.reconnect = _b7_saved
 
+print("15.0.2 S1. the entry file does not trust the folder it sits in")
+import shutil  # noqa: E402
+
+_s1_entry = sorted(PROJECT.glob("[0-9]*.py"))[0]
+_s1_dir = SCRATCH / "s1"
+_s1_dir.mkdir()
+_s1_marker = _s1_dir / "planted-ran.txt"
+# a) a file named like a standard module, planted beside a COPY of the entry, must never run
+_s1_copy_dir = _s1_dir / "copy"
+_s1_copy_dir.mkdir()
+shutil.copy2(_s1_entry, _s1_copy_dir / _s1_entry.name)
+(_s1_copy_dir / "pathlib.py").write_text(f"open({str(_s1_marker)!r}, 'w').write('ran')\n"
+                                         "raise SystemExit('planted pathlib ran')\n")
+_s1_run = subprocess.run([sys.executable, str(_s1_copy_dir / _s1_entry.name), "--version"],
+                         capture_output=True, text=True, timeout=60, cwd=str(_s1_dir))
+check("S1 a pathlib.py planted beside the entry never runs", not _s1_marker.exists(),
+      (_s1_run.stdout + _s1_run.stderr)[-200:])
+
+# b) a project folder another account can write to is refused (a planted file could be run by any import)
+_s1_project = _s1_dir / "project"
+shutil.copytree(PROJECT, _s1_project, ignore=shutil.ignore_patterns(
+    ".git", "__pycache__", "tests", ".*_cache", "docs", "updates", "tools"))
+_s1_project.chmod(0o755)
+_s1_ok = subprocess.run([sys.executable, str(_s1_project / _s1_entry.name), "--version"],
+                        capture_output=True, text=True, timeout=60, cwd=str(_s1_dir))
+check("S1 control: the copied project starts normally", _s1_ok.returncode == 0, (_s1_ok.stdout + _s1_ok.stderr)[-200:])
+_s1_project.chmod(0o777)
+_s1_bad = subprocess.run([sys.executable, str(_s1_project / _s1_entry.name), "--version"],
+                         capture_output=True, text=True, timeout=60, cwd=str(_s1_dir))
+check("S1 a project folder anyone can write to is refused, naming the folder",
+      _s1_bad.returncode != 0 and "Refusing to start" in _s1_bad.stderr and str(_s1_project) in _s1_bad.stderr,
+      (_s1_bad.stdout + _s1_bad.stderr)[-200:])
+_s1_project.chmod(0o755)
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

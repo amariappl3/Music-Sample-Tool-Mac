@@ -320,8 +320,9 @@ def main() -> int:
             check("7i with -P a pathlib.py planted beside the entry file is not imported, and --version works",
                   not marker.exists() and done.returncode == 0, f"{marker.exists()} exit {done.returncode} {done.stderr[-200:]}")
         else:
-            check("7j (the proof it matters) without -P the same planted file IS imported",
-                  marker.exists() or done.returncode != 0, "the planted file was not used; the test proves nothing")
+            check("7j even without -P the entry file keeps the planted pathlib.py out (15.0.2 S1: it drops its own folder first)",
+                  not marker.exists() and done.returncode == 0,
+                  f"{marker.exists()} exit {done.returncode} {done.stderr[-200:]}")
     entry_source = real_entry.read_text(encoding="utf-8")
     check("7k the entry file adds its folder at the END of the search path, never first",
           "sys.path.append(str(_PROJECT))" in entry_source and "sys.path.insert(0, str(_PROJECT))" not in entry_source)
