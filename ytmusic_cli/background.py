@@ -412,13 +412,18 @@ class DownloaderSession:
 
         If the same video is already being downloaded by another thread, this
         waits for it first (then the library check sees the finished file),
-        so one track is never downloaded twice at the same time.
+        so one track is never downloaded twice at the same time. If the session
+        is stopping while it waits, it gives up without running the track.
         Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question().
         """
         vid = task.video_id
         with self.cond:
             while vid in self.active_ids and not self.stopping:
                 self.cond.wait()
+            if vid in self.active_ids:
+                # Stopping while another thread still owns this video: do not run it, and do not touch
+                # the owner's claim (the finally below would release it too early).
+                return False, "stopped before this track was downloaded", None
             self.active_ids.add(vid)
         staging: Optional[Path] = None
         try:

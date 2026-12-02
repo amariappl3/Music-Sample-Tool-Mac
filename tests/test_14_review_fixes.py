@@ -710,6 +710,30 @@ finally:
     _ui_module.set_ui(_s2_saved_ui)
     keyring_logins._clear_session_password()
 
+print("15.0.2 B4. a stopping downloader never runs a video another thread owns")
+_b4 = background.DownloaderSession()
+_b4_ran = []
+_b4_real_safely = background._download_track_safely
+background._download_track_safely = lambda *a, **k: (_b4_ran.append(1), ("u", True, "ok", None))[1]
+try:
+    with _b4.cond:
+        _b4.active_ids.add("AAAAAAAAAAA")             # another thread owns this video
+    _b4_result = []
+    _b4_thread = threading.Thread(target=lambda: _b4_result.append(_b4._run_track(task, "normal")))
+    _b4_thread.start()
+    time.sleep(0.2)                                     # let it reach the wait
+    with _b4.cond:
+        _b4.stopping = True
+        _b4.cond.notify_all()
+    _b4_thread.join(5)
+    check("B4 the waiting thread gives up with 'stopped' and runs nothing",
+          not _b4_thread.is_alive() and not _b4_ran
+          and _b4_result and _b4_result[0][0] is False and "stopped" in _b4_result[0][1], str(_b4_result))
+    check("B4 ... and the owner's claim on the video is still there",
+          "AAAAAAAAAAA" in _b4.active_ids, str(_b4.active_ids))
+finally:
+    background._download_track_safely = _b4_real_safely
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil
