@@ -74,6 +74,7 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "tests/test_14_core.py": "Mac stand-ins for the Keychain; .enc profile names instead of .gpg",
     "tests/test_14_fixes.py": "the stray-mpv checks are Linux-only (the Mac checks run in test_14_macos.py)",
     "install.py": "the macOS application bundle (--app, --remove-app); the Linux copy has the menu entry (--desktop) instead",
+    "REVIEW.md": "each copy has its own code review (the Mac copy has a placeholder until its review is done)",
     "README.md": "the Linux copy has an uninstall section (the Mac copy has none yet)",
     "QUICK START.md": "each copy has its own setup steps (lock file, system programs, commands)",
     "CHANGELOG.md": "each copy records its own platform changes",
