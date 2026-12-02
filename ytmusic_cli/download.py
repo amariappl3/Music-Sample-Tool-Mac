@@ -939,7 +939,7 @@ def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
 # still running in another terminal is never touched.
 _LEFTOVER_AGE_SECONDS = 6 * 60 * 60
 _BACKUP_NAME_RE = re.compile(r"^\.(.+)\.[0-9a-f]{8}\.old$")   # .<file name>.<8 hex digits>.old
-_RETAG_NAME_RE = re.compile(r"\.retag\.[A-Za-z0-9]+$")          # <stem>.retag.<extension>
+_TAG_TEMP_NAME_RE = re.compile(r"\.(?:retag|notetag)\.[A-Za-z0-9]+$")  # <stem>.<hex>.retag.<ext> or <stem>.<hex>.notetag.<ext>
 
 
 @dataclass
@@ -1055,7 +1055,7 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
 
     Only items older than _LEFTOVER_AGE_SECONDS are touched:
       * .yt-staging-* folders (a download that never finished) are deleted;
-      * *.retag.<ext> files (a retag that was cut short) are deleted;
+      * *.retag.<ext> and *.notetag.<ext> files (a retag or note-tag copy cut short) are deleted;
       * .<hex>.converting.<format> files (a `convert` that was cut short) you own are deleted;
       * .<name>.<hex>.old backups (a replaced file moved aside): if the original name is
         free, the backup is put back; if it is in use, the new file is there and the
@@ -1096,7 +1096,7 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
         for name in filenames:
             path = here / name
             backup = _BACKUP_NAME_RE.match(name)
-            if not (backup or _RETAG_NAME_RE.search(name) or _is_convert_leftover(path)) or not old_enough(path):
+            if not (backup or _TAG_TEMP_NAME_RE.search(name) or _is_convert_leftover(path)) or not old_enough(path):
                 continue
             if path.is_symlink():
                 note(f"  [cleanup] left {path}: it is a link, not a file the tool made")

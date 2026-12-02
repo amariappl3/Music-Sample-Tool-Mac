@@ -431,6 +431,7 @@ def _safe_script_interpreter(first_line: bytes) -> bool:
     `/usr/bin/env python` is intentionally rejected: it searches PATH, which
     would let an environment variable select code outside this check. A tool
     script must name one absolute interpreter and no interpreter arguments.
+    A bare `env` is refused for the same reason.
     Called by: _resolve_tool().
     """
     shebang = first_line[2:].strip()
@@ -440,7 +441,12 @@ def _safe_script_interpreter(first_line: bytes) -> bool:
         words = shebang.decode("utf-8", "strict").split()
     except UnicodeDecodeError:
         return False
-    return len(words) == 1 and _safe_executable(Path(words[0]))
+    if len(words) != 1:
+        return False
+    program = Path(words[0])
+    if program.name == "env":
+        return False           # env searches PATH, so it is not an interpreter we can trust
+    return _safe_executable(program)
 
 
 def _resolve_tool(name: str, allowlist: tuple[str, ...],
@@ -448,8 +454,9 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
     """Find a program (mpv, ffmpeg, yt-dlp, fpcalc) we are willing to run.
 
     Looks in `prefer`, then `allowlist`, then PATH. A candidate is accepted
-    only if it is a regular file owned by root or by us and not writable by
-    others. Raises YTMusicWrapperError when nothing passes. The answer is
+    only if _safe_executable() passes (the owner and permission rules are there; it also
+    accepts Homebrew-style links to safe programs) and, for a script,
+    _safe_script_interpreter() passes. Raises YTMusicWrapperError when nothing passes. The answer is
     remembered in _RESOLVED_TOOLS.
 
     Called by: 7 functions, e.g. MpvSession._open_persistent_now(),
@@ -593,7 +600,7 @@ def _unpredictable_sibling(path: Path, tag: str) -> Path:
     into a shared library plant a link under that name and have ffmpeg follow
     it. Nobody can plant a link at a name that is only chosen at this moment.
     The name still ends in .<tag>.<extension>, so the start-up sweep that deletes
-    unfinished copies (*.retag.*) still finds a leftover.
+    unfinished copies (*.retag.* and *.notetag.*) still finds a leftover.
     Called by: tagging._retag_existing(), note_copies._write_comment().
     """
     return path.with_name(f"{path.stem}.{secrets.token_hex(6)}.{tag}{path.suffix}")
@@ -753,8 +760,8 @@ def _private_state_dir() -> Optional[Path]:
 
     Tries $XDG_RUNTIME_DIR/ytmusic-cli (Linux), then on a Mac the private
     per-user temp folder (macos.user_temp_dir, 14.1.3_Mac), then
-    ~/.cache/ytmusic-cli. The last is on disk in the home folder, so nothing
-    secret may go there: see _private_ram_dir().
+    ~/.cache/ytmusic-cli. The last is on disk in the home folder, so only data that is already plain text may go there (a plain cookies.txt
+    copy); secrets and encrypted profiles never do: see _private_ram_dir().
 
     Called by: _last_socket_file(), _private_cookie_copy().
     """

@@ -1088,6 +1088,52 @@ for _notes_name in ("ytmusic_cli/help_text.py", "QUICK START.md", "README.md"):
           "by simulating macOS" not in _notes_text and "not been run on a real Mac" not in _notes_text
           and "checked on Linux only" not in _notes_text)
 
+# ---------------------------------------------------------------- 15.0.2 deeper read (batch)
+# Found by reading hardening.py and keyring_logins.py closely. Each check fails on the code as it
+# was before this batch and passes after it.
+from ytmusic_cli import download as _deep_download  # noqa: E402
+from ytmusic_cli import keyring_logins as _deep_keyring  # noqa: E402
+
+
+def _deep_doc(obj) -> str:
+    """The docstring of `obj` with every run of whitespace (line breaks included) made one space."""
+    return " ".join((obj.__doc__ or "").split())
+
+
+check("15.0.2 deeper read: _private_state_dir no longer says nothing secret may go to ~/.cache (plain cookie copies do)",
+      "nothing secret may go there" not in _deep_doc(hardening._private_state_dir)
+      and "plain text" in _deep_doc(hardening._private_state_dir))
+check("15.0.2 deeper read: _resolve_tool states its real rule (_safe_executable and the script check)",
+      "_safe_executable()" in _deep_doc(hardening._resolve_tool)
+      and "only if it is a regular file" not in _deep_doc(hardening._resolve_tool))
+check("15.0.2 deeper read: a shebang naming bare env is refused (env is not an interpreter)",
+      not hardening._safe_script_interpreter(b"#!/usr/bin/env\n")
+      and not hardening._safe_script_interpreter(b"#!/bin/env\n"))
+check("15.0.2 deeper read: _seal_cookie_profile lists _encrypt_old_profile() as a caller",
+      "_encrypt_old_profile()" in _deep_doc(_deep_keyring._seal_cookie_profile))
+check("15.0.2 deeper read: _gpg lists its callers _seal_cookie_profile() and _open_cookie_profile()",
+      all(name in _deep_doc(_deep_keyring._gpg) for name in ("_seal_cookie_profile()", "_open_cookie_profile()")))
+check("15.0.2 deeper read: _agent_hold_password says it returns False on failure, not that it is never hidden",
+      "returns False" in _deep_doc(_deep_keyring._agent_hold_password)
+      and "never hidden" not in _deep_doc(_deep_keyring._agent_hold_password))
+
+_deep_lib = SCRATCH / "deep-library"
+_deep_lib.mkdir(parents=True, exist_ok=True)
+_deep_track = _deep_lib / "Song.m4a"
+_deep_track.write_bytes(b"finished track")
+_deep_notetag = hardening._unpredictable_sibling(_deep_track, "notetag")
+_deep_notetag.write_bytes(b"note copy cut short by a crash")
+_deep_retag = hardening._unpredictable_sibling(_deep_track, "retag")
+_deep_retag.write_bytes(b"retag cut short by a crash")
+_deep_download.sweep_leftovers(_deep_lib, now=time.time() + 86400)
+check("15.0.2 deeper read: a note-tag copy cut short by a crash is swept, as a retag copy is",
+      not _deep_notetag.exists())
+check("15.0.2 deeper read: the sweep still removes a retag copy cut short by a crash", not _deep_retag.exists())
+check("15.0.2 deeper read: the sweep never deletes a finished track", _deep_track.exists())
+check("15.0.2 deeper read: the sweep and the temp-name rule both name *.notetag.* copies",
+      "notetag" in _deep_doc(_deep_download.sweep_leftovers)
+      and "*.notetag.*" in _deep_doc(hardening._unpredictable_sibling))
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil
