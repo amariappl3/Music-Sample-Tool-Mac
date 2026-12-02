@@ -679,6 +679,30 @@ else:
                 folder.chmod(0o755)
         shutil.rmtree(brew, ignore_errors=True)
 
+# ---- 15.0.2 security read: the backend name is matched exactly; a planted link is not a system tool
+print("13. 15.0.2: exact Keychain backend, and no planted link as a system tool")
+_saved_keyring = sys.modules.get("keyring"), sys.modules.get("keyring.errors")
+try:
+    install_fake_keyring("keyring.backends.macOSevil")
+    check("a backend module that only STARTS with keyring.backends.macOS is refused",
+          macos.keychain_backend_ok()[0] is False)
+    install_fake_keyring("keyring.backends.macOS")
+    check("the real macOS backend module is still accepted", macos.keychain_backend_ok()[0] is True)
+finally:
+    for _name, _module in zip(("keyring", "keyring.errors"), _saved_keyring):
+        if _module is None:
+            sys.modules.pop(_name, None)
+        else:
+            sys.modules[_name] = _module
+_planted = _home / "planted-link"
+_planted.symlink_to("/bin/sh")
+if os.getuid() == 0:
+    os.lchown(_planted, 65534, 65534)           # a link some other account made
+check("a link made by another account is not accepted as a system tool, even when it points at one",
+      macos._system_tool(str(_planted)) is None)
+check("a link made by root to a root-owned program is still accepted (as on a Mac, where /bin/sh is a file)",
+      macos._system_tool("/bin/sh") == "/bin/sh")
+
 set_ui(TerminalUI())
 print("all passed" if not FAILURES else f"{FAILURES} failed")
 sys.exit(1 if FAILURES else 0)

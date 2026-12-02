@@ -938,8 +938,8 @@ def _download_to_staging(task: TrackTask, staging: Path, names: _TrackNames, *,
 # A leftover from an interrupted run is removed only once it is this old, so a download
 # still running in another terminal is never touched.
 _LEFTOVER_AGE_SECONDS = 6 * 60 * 60
-_BACKUP_NAME_RE = re.compile(r"^\.(.+)\.[0-9a-f]{8}\.old$")   # .<file name>.<8 hex digits>.old
-_TAG_TEMP_NAME_RE = re.compile(r"\.(?:retag|notetag)\.[A-Za-z0-9]+$")  # <stem>.<hex>.retag.<ext> or <stem>.<hex>.notetag.<ext>
+_BACKUP_NAME_RE = re.compile(r"^\.(.+)\.[0-9a-f]{8}\.old\Z")   # .<file name>.<8 hex digits>.old
+_TAG_TEMP_NAME_RE = re.compile(r"\.(?:retag|notetag)\.[A-Za-z0-9]+\Z")  # <stem>.<hex>.retag.<ext> or <stem>.<hex>.notetag.<ext>
 
 
 @dataclass

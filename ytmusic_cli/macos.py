@@ -64,11 +64,16 @@ def _system_tool(path: str) -> Optional[str]:
     """`path` if it is one of macOS's own tools we may run, else None.
 
     It must be a regular file owned by root that no other account can
-    change. Called by: app_signature_ok(), filevault_on(), desktop_notice().
+    change. If `path` is a link, the link itself must be root's too, so a link
+    another account made cannot point us at a program of its choosing.
+    Called by: app_signature_ok(), filevault_on(), desktop_notice().
     """
     try:
+        made_by = os.lstat(path)
         st = os.stat(path)
     except OSError:
+        return None
+    if stat.S_ISLNK(made_by.st_mode) and made_by.st_uid != 0:
         return None
     if not stat.S_ISREG(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
         return None
@@ -145,7 +150,7 @@ def keychain_backend_ok() -> tuple[bool, str]:
 
     Otherwise (False, what to do). keyring picks the "best" backend it can
     find; another installed library could add one that keeps passwords in a
-    plain file, so the active backend's module is checked by name.
+    plain file, so the active backend's module is checked by its exact name.
     Called by: _keychain().
     """
     try:
@@ -155,7 +160,7 @@ def keychain_backend_ok() -> tuple[bool, str]:
                        "it in your .venv: pip install keyring  (see requirements.in)")
     backend = keyring.get_keyring()
     module = type(backend).__module__
-    if not module.startswith("keyring.backends.macOS"):
+    if module != "keyring.backends.macOS":
         return False, (f"keyring would use '{type(backend).__name__}' ({module}), not the macOS "
                        "Keychain; refusing to store a login there. Remove the library that "
                        "adds it, or set PYTHON_KEYRING_BACKEND=keyring.backends.macOS.Keyring")

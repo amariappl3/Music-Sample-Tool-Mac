@@ -446,7 +446,7 @@ def _mpv_common_args(ytdl_bin: Optional[str], audio_only: bool,
         args.append("--no-video")
     audio_device = os.environ.get("MPV_AUDIO_DEVICE", "").strip()
     if audio_device:
-        if re.match(r"^[A-Za-z0-9_./:@+-]{1,256}$", audio_device):
+        if re.match(r"^[A-Za-z0-9_./:@+-]{1,256}\Z", audio_device):
             args.append(f"--audio-device={audio_device}")
         else:
             _ui().say(f"Warning: MPV_AUDIO_DEVICE={audio_device!r} contains "

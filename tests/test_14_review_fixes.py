@@ -1134,6 +1134,125 @@ check("15.0.2 deeper read: the sweep and the temp-name rule both name *.notetag.
       "notetag" in _deep_doc(_deep_download.sweep_leftovers)
       and "*.notetag.*" in _deep_doc(hardening._unpredictable_sibling))
 
+# ---------------------------------------------------------------- 15.0.2 security read: files and names
+import ast as _sec_ast  # noqa: E402
+import glob as _sec_glob  # noqa: E402
+
+from ytmusic_cli import constants as _sec_constants  # noqa: E402
+from ytmusic_cli import secret_files as _sec_secret_files  # noqa: E402
+from ytmusic_cli import signin as _sec_signin  # noqa: E402
+from ytmusic_cli import storage as _sec_storage  # noqa: E402
+
+# 1) a name that ends in a line break must fail every pattern that guards a name, id or key
+_sec_hex16, _sec_hex8 = "0123456789abcdef", "01234567"
+_sec_patterns = {
+    "_PROFILE_NAME_RE": (_sec_constants._PROFILE_NAME_RE, "work"),
+    "_RAW_ID_RE": (_sec_constants._RAW_ID_RE, "abcdef12345"),
+    "_SAFE_KEY_RE": (_sec_constants._SAFE_KEY_RE, "abcdefgh12"),
+    "_YTDL_ARG_VALUE_RE": (_sec_constants._YTDL_ARG_VALUE_RE, "a=b"),
+    "_COOKIE_NAME_RE": (_sec_signin._COOKIE_NAME_RE, "SID"),
+    "_COOKIE_VALUE_RE": (_sec_signin._COOKIE_VALUE_RE, "abc123"),
+    "_OWNER_LIST_RE": (keyring_logins._OWNER_LIST_RE, ".owner-12.list"),
+    "_OPENED_NAME_RE": (keyring_logins._OPENED_NAME_RE, f"use-{_sec_hex16}.txt"),
+    "_RUN_COPY_RE": (cookie_files._RUN_COPY_RE, f"run-12-{_sec_hex16}.txt"),
+    "_BACKUP_NAME_RE": (_deep_download._BACKUP_NAME_RE, f".song.m4a.{_sec_hex8}.old"),
+}
+if hasattr(_sec_storage, "_ONCE_A_DAY_KEY_RE"):          # the Mac tree only
+    _sec_patterns["_ONCE_A_DAY_KEY_RE"] = (_sec_storage._ONCE_A_DAY_KEY_RE, "update-note")
+_sec_wrong = [name for name, (rx, good) in _sec_patterns.items()
+              if not rx.match(good) or rx.match(good + "\n")]
+check("15.0.2 security: every name, id and key pattern accepts a good value and refuses one ending in a line break",
+      not _sec_wrong, ", ".join(_sec_wrong))
+
+_sec_dollar = []
+for _sec_file in sorted(_sec_glob.glob(str(PROJECT / "ytmusic_cli" / "*.py"))
+                        + _sec_glob.glob(str(PROJECT / "ytmusic_gui" / "*.py"))):
+    for _sec_node in _sec_ast.walk(_sec_ast.parse(Path(_sec_file).read_text(encoding="utf-8"))):
+        if (isinstance(_sec_node, _sec_ast.Call) and isinstance(_sec_node.func, _sec_ast.Attribute)
+                and _sec_node.func.attr in {"compile", "match", "search", "fullmatch", "sub", "findall"}
+                and isinstance(_sec_node.func.value, _sec_ast.Name) and _sec_node.func.value.id == "re"
+                and _sec_node.args and isinstance(_sec_node.args[0], _sec_ast.Constant)
+                and isinstance(_sec_node.args[0].value, str)):
+            _sec_pattern = _sec_node.args[0].value
+            if _sec_pattern.endswith("$") and not _sec_pattern.endswith("\\$"):
+                _sec_dollar.append(f"{Path(_sec_file).name}:{_sec_node.lineno}")
+check("15.0.2 security: no regular expression in the program ends in a bare $ (it would allow a trailing line break)",
+      not _sec_dollar, ", ".join(_sec_dollar))
+
+# 2) a leftover cookie copy whose name holds an impossible process id is removed, not a crash
+try:
+    _sec_gone = [cookie_files._pid_is_gone(9999999999), cookie_files._pid_is_gone(0)]
+except Exception as exc:  # noqa: BLE001 - the test reports whatever it was
+    _sec_gone = [type(exc).__name__]
+check("15.0.2 security: a process id too large to exist, or 0, counts as gone (no OverflowError)",
+      _sec_gone == [True, True], str(_sec_gone))
+_sec_ram = hardening._private_state_dir()
+_sec_cookies = hardening._ensure_private_dir(_sec_ram / "cookies")
+_sec_planted = _sec_cookies / f"run-9999999999-{_sec_hex16}.txt"
+_sec_planted.write_bytes(b"x")
+try:
+    _sec_removed = cookie_files._sweep_cookie_copies()
+    _sec_error = ""
+except Exception as exc:  # noqa: BLE001 - the test reports whatever it was
+    _sec_removed, _sec_error = -1, type(exc).__name__
+check("15.0.2 security: sweeping cookie copies survives a planted impossible process id and removes that copy",
+      not _sec_planted.exists() and _sec_removed >= 1, _sec_error)
+_sec_planted.unlink(missing_ok=True)
+
+# 3) a plain cookie file over 1 MB is refused where it is checked, not later where it is used
+HOME.mkdir(parents=True, exist_ok=True)
+
+
+def _sec_cookie_file(name: str, lines: int) -> Path:
+    """Write a valid Netscape cookie file of `lines` cookies into the test home; mode 0600."""
+    target = HOME / name
+    row = "\t".join([".youtube.com", "TRUE", "/", "TRUE", "0", "NAME{}", "v" * 100])
+    target.write_text("\n".join(row.format(i) for i in range(lines)) + "\n", encoding="utf-8")
+    target.chmod(0o600)
+    return target
+
+
+_sec_small = _sec_cookie_file("small-cookies.txt", 300)
+_sec_big = _sec_cookie_file("big-cookies.txt", 11000)
+check("15.0.2 security: test cookie files have the sizes intended (small < 1 MB < big < 2 MB)",
+      _sec_small.stat().st_size < 1048576 < _sec_big.stat().st_size < 2097152)
+check("15.0.2 security: a plain cookie file under 1 MB is accepted",
+      cookie_files._checked_cookie_file(str(_sec_small), "Cookie file")[1] == 300)
+check("15.0.2 security: a plain cookie file over 1 MB is refused when it is checked",
+      "1 MB" in refused(lambda: cookie_files._checked_cookie_file(str(_sec_big), "Cookie file")))
+
+# 5) the permission fix goes through one opened file, so a link swapped in cannot redirect it
+_sec_victim = HOME / "victim.txt"
+_sec_victim.write_text("not a secret\n")
+_sec_victim.chmod(0o644)
+_sec_target = HOME / "secret-key.txt"
+_sec_target.write_text("abcdefgh12\n")
+_sec_target.chmod(0o644)
+_sec_real_roots = _sec_secret_files._secret_roots
+
+
+def _sec_swap_then_roots():
+    """Called between the file being found and its permissions being changed: swap in a link."""
+    _sec_target.unlink()
+    _sec_target.symlink_to(_sec_victim)
+    return _sec_real_roots()
+
+
+_sec_secret_files._secret_roots = _sec_swap_then_roots
+try:
+    _sec_message = refused(lambda: _sec_secret_files._validate_private_file(str(_sec_target), "AcoustID key"))
+finally:
+    _sec_secret_files._secret_roots = _sec_real_roots
+check("15.0.2 security: a link swapped in after the check cannot make us change another file's permissions",
+      stat.S_IMODE(_sec_victim.stat().st_mode) == 0o644, oct(stat.S_IMODE(_sec_victim.stat().st_mode)))
+check("15.0.2 security: ... and the swapped-in link is refused with a message", bool(_sec_message))
+_sec_plain = HOME / "plain-key.txt"
+_sec_plain.write_text("abcdefgh12\n")
+_sec_plain.chmod(0o644)
+_sec_secret_files._validate_private_file(str(_sec_plain), "AcoustID key")
+check("15.0.2 security: a normal file with loose permissions is still tightened to 0600",
+      stat.S_IMODE(_sec_plain.stat().st_mode) == 0o600)
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

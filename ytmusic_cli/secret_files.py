@@ -154,7 +154,8 @@ def _validate_private_file(path_str: str, what: str = "Auth") -> str:
          (_secret_roots); checked BEFORE anything is changed, so a file
          elsewhere is never touched;
       4. you own it;
-      5. its permissions are tightened to 0600 (only you can read it).
+      5. its permissions are tightened to 0600 (only you can read it), through
+         one opened file, so a link swapped in meanwhile is refused.
     Called by: sanitize_and_validate_auth_path(), _resolve_acoustid_key(),
     _checked_cookie_file().
     """
@@ -184,19 +185,31 @@ def _validate_private_file(path_str: str, what: str = "Auth") -> str:
             "Move it there and try again."
         )
     if os.name == "posix":
+        # One opened file does the owner check AND the permission change, so a link swapped in
+        # after the checks above cannot send the change to another file (O_NOFOLLOW refuses it).
         try:
-            st = resolved.stat()
+            fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0))
+        except OSError as exc:
+            raise YTMusicWrapperError(
+                f"{what} file could not be opened to check it (a link, or it changed): {resolved.name}"
+            ) from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise YTMusicWrapperError(f"{what} path is not a regular file: {resolved.name}")
             if st.st_uid != os.getuid():
                 raise YTMusicWrapperError(
                     f"{what} file is owned by another user: {resolved.name}"
                 )
             if st.st_mode & 0o077:
-                resolved.chmod(0o600)
-                st = resolved.stat()
+                os.fchmod(fd, 0o600)
+                st = os.fstat(fd)
         except OSError as exc:
             raise YTMusicWrapperError(
                 f"{what} file permissions could not be tightened: {resolved.name}"
             ) from exc
+        finally:
+            os.close(fd)
         if st.st_mode & 0o077:
             raise YTMusicWrapperError(
                 f"{what} file remains group/other-readable: {resolved}"

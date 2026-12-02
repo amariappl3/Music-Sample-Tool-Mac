@@ -118,7 +118,7 @@ def _checked_cookie_file(path_str: str, what: str) -> tuple[str, int, int]:
 
     First the secret-file checks of _validate_private_file() (home or
     private runtime folder, regular file, not a symlink, yours, made 0600),
-    then the size limit (1 MB) and the cookies.txt format checks.
+    then the size limit (1 MB, after decrypting a saved profile) and the cookies.txt format checks.
     Called by: _cookie_location(), cookies_command._cookies_import(),
     cookies_command._encrypt_old_profile().
     """
@@ -130,6 +130,8 @@ def _checked_cookie_file(path_str: str, what: str) -> tuple[str, int, int]:
     if path.suffix == ".enc":
         from .keyring_logins import _open_cookie_profile
         data = _open_cookie_profile(data, path.stem)
+    if len(data) > _COOKIE_MAX_BYTES:
+        raise YTMusicWrapperError(f"{what} is larger than 1 MB.")
     total, ours = _check_cookie_text(data, what)
     return checked, total, ours
 
@@ -583,7 +585,7 @@ def _contexts_for(choice: str) -> tuple[str, ...]:
     return _COOKIE_CONTEXTS if choice == "both" else (choice,)
 
 
-_RUN_COPY_RE = re.compile(r"^run-(?:(\d{1,10})-)?[0-9a-f]{16}\.txt$")   # run-<pid>-<hex>.txt (older: run-<hex>.txt)
+_RUN_COPY_RE = re.compile(r"^run-(?:(\d{1,10})-)?[0-9a-f]{16}\.txt\Z")   # run-<pid>-<hex>.txt (older: run-<hex>.txt)
 _OLD_COPY_SECONDS = 3600                     # an older-format copy has no pid: it is stale after an hour
 
 
@@ -650,11 +652,15 @@ _NO_RAM_DIR_MESSAGE = (
 def _pid_is_gone(pid: int) -> bool:
     """True when no process has this id (a process of another account counts as alive).
 
+    An id that cannot exist (0, or too large for the system to accept) counts as
+    gone, so a copy with such a name is removed instead of crashing the sweep.
     Called by: _sweep_cookie_copies().
     """
+    if pid <= 0:
+        return True                              # os.kill(0, 0) would signal our own group
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
         return True
     except OSError:                              # PermissionError: it exists
         return False

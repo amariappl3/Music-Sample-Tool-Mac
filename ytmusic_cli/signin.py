@@ -835,8 +835,8 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
 # Cookie names and values that may go into a request header: no spaces,
 # quotes, semicolons, commas, backslashes or control characters, so a
 # damaged cookie file cannot add a header line of its own.
-_COOKIE_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
-_COOKIE_VALUE_RE = re.compile(r"^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{0,4096}$")
+_COOKIE_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}\Z")
+_COOKIE_VALUE_RE = re.compile(r"^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]{0,4096}\Z")
 _YTM_ORIGIN = "https://music.youtube.com"
 # The browser ytmusicapi's requests say they come from (YouTube Music
 # refuses requests without one). A plain, current desktop Firefox.

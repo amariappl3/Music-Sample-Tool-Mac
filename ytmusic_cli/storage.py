@@ -196,7 +196,7 @@ def _write_last_socket(sock_path: Path) -> None:
             os.unlink(tmp)
 
 
-_ONCE_A_DAY_KEY_RE = re.compile(r"^[a-z][a-z-]{0,30}$")
+_ONCE_A_DAY_KEY_RE = re.compile(r"^[a-z][a-z-]{0,30}\Z")
 
 
 def _say_once_a_day(key: str, message: str) -> None:

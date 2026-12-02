@@ -519,11 +519,11 @@ _COOKIE_CONFIG_MAX_BYTES = 64 * 1024
 _COOKIE_MAX_BYTES = 1024 * 1024
 _COOKIE_CONTEXTS = ("download", "mpv")
 _COOKIE_DOMAINS = ("youtube.com", "google.com")
-_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}\Z")
 _MPV_COOKIE_COPY = "mpv-cookies.txt"
 
-_RAW_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,128}$")
-_SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
+_RAW_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,128}\Z")
+_SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9]{8,64}\Z")
 _UNSAFE_FS_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _JSON_UNSAFE_RE = re.compile(
@@ -549,7 +549,7 @@ _YTDL_EXTRACTOR_ARG_KEYS = frozenset({
     "visitor_data", "data_sync_id", "player_js_variant", "fetch_pot",
     "pot_trace", "playback_wait", "webpage_skip",
 })
-_YTDL_ARG_VALUE_RE = re.compile(r"^[A-Za-z0-9_.+%,=-]{0,512}$")
+_YTDL_ARG_VALUE_RE = re.compile(r"^[A-Za-z0-9_.+%,=-]{0,512}\Z")
 # A one-line Python program that runs yt-dlp. It first removes the
 # current folder from Python's search path, so a file named yt_dlp.py
 # lying in that folder can never be loaded instead of the real one.
