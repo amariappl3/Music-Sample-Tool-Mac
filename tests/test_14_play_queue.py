@@ -40,7 +40,7 @@ from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
 from ytmusic_cli.models import QueueEntry, SearchResult  # noqa: E402
 from ytmusic_cli.storage import LibraryIndex, PersistentQueue  # noqa: E402
 
-ENTRY_SCRIPT = next(PROJECT.glob("15.0.0_*.py"))
+ENTRY_SCRIPT = next(PROJECT.glob("[0-9]*.[0-9]*.[0-9]*_*.py"))
 FAILURES = 0
 
 

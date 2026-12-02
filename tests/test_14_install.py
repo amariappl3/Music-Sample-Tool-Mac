@@ -250,7 +250,7 @@ def main() -> int:
     shutil.copytree(PROJECT / "ytmusic_cli", plant / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))
     if (PROJECT / "ytmusic_gui").is_dir():
         shutil.copytree(PROJECT / "ytmusic_gui", plant / "ytmusic_gui", ignore=shutil.ignore_patterns("__pycache__"))
-    real_entry = next(PROJECT.glob("15.0.0_*.py"))        # this tree's own entry file, whichever system runs the test
+    real_entry = next(PROJECT.glob("[0-9]*.[0-9]*.[0-9]*_*.py"))        # this tree's own entry file, whichever system runs the test
     planted_entry = plant / real_entry.name
     shutil.copy2(real_entry, planted_entry)
     marker = plant / "planted-ran.txt"

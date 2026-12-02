@@ -41,7 +41,7 @@ os.environ["HOME"] = str(SCRATCH / "home")
 from ytmusic_cli import convert, download  # noqa: E402
 from ytmusic_cli.constants import CONVERT_TEMP_RE, YTMusicWrapperError  # noqa: E402
 
-ENTRY = next(PROJECT.glob("15.0.0_*.py"))
+ENTRY = next(PROJECT.glob("[0-9]*.[0-9]*.[0-9]*_*.py"))
 FAILURES = 0
 FOLDERS = 0
 RNG = random.Random(20261201)
