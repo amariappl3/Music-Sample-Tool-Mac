@@ -78,6 +78,7 @@ class MpvSession:
         self._stderr_buf = bytearray()
         self._trace_offset = 0           # how far the launcher's trace lines have been forwarded
         self._rbuf = bytearray()
+        self._skipping_line = False      # inside a reply line longer than 1 MiB: its rest is thrown away
         self._next_id = 0
         self._pid: Optional[int] = None
 
@@ -124,9 +125,16 @@ class MpvSession:
                 raise YTMusicWrapperError(f"Failed to read from mpv: {exc}") from exc
             if not chunk:
                 raise YTMusicWrapperError("mpv closed the IPC connection.")
+            if self._skipping_line:
+                # Still inside the over-long line: drop everything up to and including its end.
+                end = chunk.find(b"\n")
+                if end < 0:
+                    continue
+                chunk, self._skipping_line = chunk[end + 1:], False
             self._rbuf.extend(chunk)
-            if len(self._rbuf) > (1 << 20):
-                self._rbuf.clear()
+            if len(self._rbuf) > (1 << 20) and b"\n" not in self._rbuf:
+                self._rbuf.clear()               # one line over 1 MiB is not a reply: skip it to its end
+                self._skipping_line = True
 
     def _get(self, prop: str) -> Any:
         """Read one mpv property, e.g. "pause" or "playlist-pos".
@@ -1255,7 +1263,8 @@ def _probe_stream_error(url: str) -> str:
                 if option is not None:
                     cmd += ["--extractor-args", option[1]]
             cmd += ["--", _mpv_safe_url(url)]
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=60.0)
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                    errors="replace", timeout=60.0)
         if result.returncode == 0:
             return ""
         err = [ln for ln in (result.stderr or "").splitlines() if ln.strip()]

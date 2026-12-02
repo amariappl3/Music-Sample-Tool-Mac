@@ -478,8 +478,10 @@ def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", ind
             for entry in new_entries:
                 session.append(entry.target)
                 appended_live += 1
-        except YTMusicWrapperError:
-            appended_live = 0
+        except YTMusicWrapperError as exc:
+            # mpv stopped answering part way: the tracks it already took stay counted (they ARE in its playlist).
+            _trace("queue_add", f"mpv took {appended_live} of {len(new_entries)} track(s) before it failed: "
+                                f"{type(exc).__name__}")
         finally:
             session.close()
     return QueueAddResult(new_entries, total, appended_live)

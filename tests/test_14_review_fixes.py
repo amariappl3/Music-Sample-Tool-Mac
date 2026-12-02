@@ -901,6 +901,87 @@ finally:
     _b6_gate.set()
     background._save_report, background._notice_set = _b6_real_save, _b6_real_notice
 
+print("15.0.2 B7. small fixes")
+# a) a system without fcntl: a clear error from the tool, not sys.exit() at import
+_b7_run = subprocess.run(
+    [sys.executable, "-I", "-c",
+     "import sys; sys.path.insert(0, sys.argv[1]); sys.modules['fcntl'] = None\n"
+     "from ytmusic_cli import storage", str(PROJECT)],
+    capture_output=True, text=True, timeout=60, cwd=str(SCRATCH))
+check("B7 no fcntl: the import raises YTMusicWrapperError (not SystemExit)",
+      "YTMusicWrapperError" in _b7_run.stderr and "SystemExit" not in _b7_run.stderr, _b7_run.stderr[-300:])
+
+# b) yt-dlp's explanation with bytes that are not UTF-8 does not crash the failure path
+from ytmusic_cli import playback as _b7_playback  # noqa: E402
+_b7_saved_cmd = _b7_playback._ytdlp_command
+_b7_playback._ytdlp_command = lambda: [
+    sys.executable, "-I", "-c", "import sys; sys.stderr.buffer.write(b'ERROR: bad \\xff byte\\n'); sys.exit(1)"]
+try:
+    _b7_text = _b7_playback._probe_stream_error("https://music.youtube.com/watch?v=AAAAAAAAAAA")
+    check("B7 yt-dlp output that is not UTF-8 is read with replacement characters",
+          "bad" in _b7_text and "byte" in _b7_text, repr(_b7_text))
+except Exception as exc:  # noqa: BLE001 - this is the failure being tested
+    check("B7 yt-dlp output that is not UTF-8 is read with replacement characters", False, repr(exc))
+finally:
+    _b7_playback._ytdlp_command = _b7_saved_cmd
+
+# c) a mpv line longer than 1 MiB is skipped to its end; the reply after it is still found
+class _B7Sock:
+    """A socket that hands out the given chunks, then times out."""
+
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def sendall(self, data):
+        """Accept what is sent."""
+
+    def recv(self, size):
+        """The next chunk."""
+        if not self.chunks:
+            raise socket.timeout
+        return self.chunks.pop(0)
+
+
+_b7_big = [b"x" * 65536] * 17 + [b"tail-of-the-long-line\n" + b'{"request_id": 1, "data": 42}\n']
+_b7_mpv = _b7_playback.MpvSession(_B7Sock(_b7_big))
+try:
+    _b7_reply = _b7_mpv._send(["get_property", "pause"])
+    check("B7 the reply after an over-long line is still found", _b7_reply.get("data") == 42, str(_b7_reply))
+except YTMusicWrapperError as exc:
+    check("B7 the reply after an over-long line is still found", False, str(exc))
+
+# d) queue add: tracks that reached mpv before it failed are counted
+_b7_entries = [remote(n) for n in (1, 2, 3)]
+_b7_root = SCRATCH / "b7-root"
+_b7_root.mkdir()
+
+
+class _B7Mpv:
+    """An mpv that takes two tracks, then fails."""
+
+    def __init__(self):
+        self.taken = []
+
+    def append(self, target):
+        """Take two, then fail."""
+        if len(self.taken) == 2:
+            raise YTMusicWrapperError("mpv stopped answering")
+        self.taken.append(target)
+
+    def close(self):
+        """Nothing to close."""
+
+
+_b7_saved = (commands_queue._resolve_queue_target, commands_queue.MpvSession.__dict__["reconnect"])
+commands_queue._resolve_queue_target = lambda *a, **k: _b7_entries
+commands_queue.MpvSession.reconnect = classmethod(lambda cls: _B7Mpv())
+try:
+    _b7_added = commands_queue.queue_add(None, _b7_root, "anything")
+    check("B7 queue add counts the 2 tracks mpv took before it failed", _b7_added.appended_live == 2,
+          str(_b7_added.appended_live))
+finally:
+    commands_queue._resolve_queue_target, commands_queue.MpvSession.reconnect = _b7_saved
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil
