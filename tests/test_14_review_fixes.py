@@ -734,6 +734,27 @@ try:
 finally:
     background._download_track_safely = _b4_real_safely
 
+print("15.0.2 B2. a playlist that lists one video twice downloads it once")
+from ytmusic_cli import download as _b2_dl  # noqa: E402
+_b2_calls = []
+_b2_real = _b2_dl._download_track_safely
+_b2_dl._download_track_safely = lambda t, *a, **k: (_b2_calls.append(t.video_id), (t.url, True, "downloaded", None))[1]
+try:
+    _b2_tracks = [("AAAAAAAAAAA", "https://music.youtube.com/watch?v=AAAAAAAAAAA", "One"),
+                  ("BBBBBBBBBBB", "https://music.youtube.com/watch?v=BBBBBBBBBBB", "Two"),
+                  ("AAAAAAAAAAA", "https://music.youtube.com/watch?v=AAAAAAAAAAA", "One again")]
+    for _b2_parallel in (1, 3):
+        _b2_calls.clear()
+        _b2_out = _b2_dl.download_tracks(_b2_tracks, lib, "m4a", parallel=_b2_parallel, assume_yes=True,
+                                         show_progress=False)
+        check(f"B2 (parallel {_b2_parallel}) the repeated video is downloaded once",
+              sorted(_b2_calls) == ["AAAAAAAAAAA", "BBBBBBBBBBB"], str(_b2_calls))
+        check(f"B2 (parallel {_b2_parallel}) there is still one result per listed track, the repeat said to be skipped",
+              len(_b2_out) == 3 and _b2_out[0][2] == "downloaded" and _b2_out[2][1] is True
+              and "listed twice" in _b2_out[2][2], str(_b2_out))
+finally:
+    _b2_dl._download_track_safely = _b2_real
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

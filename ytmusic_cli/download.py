@@ -1200,6 +1200,24 @@ def _download_track_safely(task: TrackTask, lib: "LibraryIndex", staging: Path, 
         return task.url, False, f"unexpected error ({type(exc).__name__}): {_clamp_text(str(exc), 200)}", None
 
 
+def _drop_repeated_videos(tracks: list[tuple[str, str, str]]) -> tuple[list[tuple[str, str, str]], set[int]]:
+    """Keep the first of each video ID. Returns (the list without repeats, the positions that were repeats).
+
+    A playlist can list one video twice; two threads must not download it at once.
+    Called by: download_tracks().
+    """
+    seen: set[str] = set()
+    kept: list[tuple[str, str, str]] = []
+    repeats: set[int] = set()
+    for position, track in enumerate(tracks):
+        if track[0] in seen:
+            repeats.add(position)
+        else:
+            seen.add(track[0])
+            kept.append(track)
+    return kept, repeats
+
+
 def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
                     audio_format: str = "m4a", *,
                     artist_map: Optional[dict[str, str]] = None,
@@ -1225,6 +1243,7 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
         skip_existing      False for --no-skip-existing
         assume_yes         True for --yes: never ask anything
         verify_sidecar     True when an AcoustID key is configured
+    A video listed twice is downloaded once; its repeat gets a "skipped" result.
     Files are written to a staging folder first and moved into place only
     when complete. Called by: commands_download._download_and_wait().
     """
@@ -1234,6 +1253,8 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
     mode = "yes" if assume_yes else "ask"
     sweep_leftovers(library_root)
     staging = _new_staging_dir(library_root)
+    listed = tracks
+    tracks, repeats = _drop_repeated_videos(listed)
     tasks = _build_tasks(
         tracks, library_root, audio_format, artist_map=artist_map,
         album_map=album_map, track_number_map=track_number_map,
@@ -1260,7 +1281,15 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
                     by_index[futures[fut]] = fut.result()
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-    return [by_index[k] for k in sorted(by_index)]
+    results: list[tuple[str, bool, str]] = []
+    task_number = 0                      # the number _build_tasks gave the track (1, 2, ... without the repeats)
+    for position, (_vid, url, _title) in enumerate(listed):
+        if position in repeats:
+            results.append((url, True, "skipped (listed twice; downloaded once)"))
+        else:
+            task_number += 1
+            results.append(by_index[task_number])
+    return results
 
 
 def _ytdlp_flat_playlist(playlist_id: str) -> tuple[list[dict[str, Any]], str]:
