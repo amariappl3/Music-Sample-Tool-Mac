@@ -961,7 +961,8 @@ class PersistentQueue:
     def session_id(self) -> Optional[str]:
         """The ID of the mpv session the queue was last synced to, if any.
 
-        Called by: queue_start().
+        Called by: the tests. (Starting the queue no longer needs it: refreshed entries are saved without
+        touching the stored ID.)
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
@@ -1053,7 +1054,7 @@ class PersistentQueue:
                     session_id: Optional[str] = None) -> None:
         """Replace the whole queue with `new_entries` and save.
 
-        Called by: queue_clear(), queue_start().
+        Called by: queue_clear().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()

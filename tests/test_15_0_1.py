@@ -66,7 +66,7 @@ RESULTS = []
 def check(label, ok, detail=""):
     """Record and print one result."""
     RESULTS.append(bool(ok))
-    print(f"  [{'PASS' if ok else 'FAIL'}] {label}" + (f"  ({detail})" if detail and not ok else ""))
+    print(f"  {'PASS' if ok else 'FAIL'}  {label}" + (f"  ({detail})" if detail and not ok else ""))
 
 
 def run(*args, timeout=60):

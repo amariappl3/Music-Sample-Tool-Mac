@@ -672,9 +672,12 @@ if make_audio(tone):
     trap = _home / "trap.m4a"
     shutil.copy(tone, trap)
     (_home / "trap.retag.m4a").symlink_to(_home / "elsewhere.m4a")
-    ok_err, why = clean_error(lambda: tagging._retag_existing(trap, "A", "B", "C", None, None))
-    check("a temporary-file name that is a symlink is refused (nothing written through it)",
-          ok_err and not (_home / "elsewhere.m4a").exists(), why)
+    # The temporary copy has a random name, so a link planted at the old, predictable name is never touched.
+    planted = _home / "trap.retag.m4a"
+    ok_trap, msg_trap = tagging._retag_existing(trap, "A", "B", "C", None, None)
+    check("a link planted at the old predictable temporary name is not written through, and the retag works",
+          ok_trap and planted.is_symlink() and not (_home / "elsewhere.m4a").exists()
+          and not [p for p in _home.glob("trap.*.retag.m4a")], msg_trap)
 else:
     print("  SKIP  re-tagging a real file: ffmpeg is not installed here")
 
