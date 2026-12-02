@@ -600,6 +600,69 @@ try:
 finally:
     hardening.socket, hardening.IS_MAC, hardening.peer_uid, hardening._mac_peer_warned = saved  # type: ignore[assignment]
 
+# ---------------------------------------------------------------------------
+print("12. Homebrew's programs are links into its Cellar: accepted only when the whole path is safe")
+import pwd  # noqa: E402
+
+real_home = Path(pwd.getpwuid(os.getuid()).pw_dir)          # /tmp is world-writable, so it cannot hold a trusted program
+if not real_home.is_dir() or hardening._others_can_write(real_home.lstat()):
+    skip("Homebrew-style links", f"{real_home} is not a folder only you can change")
+else:
+    brew = Path(tempfile.mkdtemp(prefix=".ytm-brew-", dir=real_home))
+    try:
+        cellar = brew / "Cellar" / "gnupg" / "2.4" / "bin"
+        cellar.mkdir(parents=True)
+        real = cellar / "gpg"
+        real.write_text("a program\n", encoding="utf-8")
+        real.chmod(0o755)
+        bin_dir = brew / "bin"
+        bin_dir.mkdir()
+        link = bin_dir / "gpg"
+        link.symlink_to("../Cellar/gnupg/2.4/bin/gpg")        # exactly how Homebrew writes it
+        check("a Homebrew-style link to a safe program is accepted", hardening._safe_executable(link))
+        check("the plain program is still accepted", hardening._safe_executable(real))
+        hop = bin_dir / "gpg2"
+        hop.symlink_to("gpg")
+        check("a link to a link to a safe program is accepted", hardening._safe_executable(hop))
+        hardening._RESOLVED_TOOLS.pop("brewgpg", None)
+        check("_resolve_tool finds the program through the link",
+              hardening._resolve_tool("brewgpg", (str(link),)) == str(link))
+        hardening._RESOLVED_TOOLS.pop("brewgpg", None)
+
+        gone = bin_dir / "gone"
+        gone.symlink_to("../Cellar/nothing/bin/nothing")
+        check("a link to nothing is refused", not hardening._safe_executable(gone))
+
+        real.chmod(0o757)
+        check("a link to a program that anyone can write is refused", not hardening._safe_executable(link))
+        real.chmod(0o755)
+        cellar.chmod(0o777)
+        check("a link to a program in a folder that anyone can write is refused", not hardening._safe_executable(link))
+        cellar.chmod(0o755)
+        bin_dir.chmod(0o777)
+        check("a link in a folder that anyone can write (they could repoint it) is refused",
+              not hardening._safe_executable(link))
+        bin_dir.chmod(0o755)
+        check("... and accepted again once the folders are fixed", hardening._safe_executable(link))
+
+        elsewhere = brew / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "tool").write_text("a program\n", encoding="utf-8")
+        (elsewhere / "tool").chmod(0o755)
+        folder_link = brew / "folder-link"
+        folder_link.symlink_to(elsewhere)
+        check("a program reached through a linked FOLDER is still refused (the path checked is the path run)",
+              not hardening._safe_executable(folder_link / "tool"))
+        loop = bin_dir / "loop"
+        loop.symlink_to("loop")
+        check("a link that points at itself is refused", not hardening._safe_executable(loop))
+        check("a relative path is refused", not hardening._safe_executable(Path("bin/gpg")))
+    finally:
+        for folder in brew.rglob("*"):
+            if folder.is_dir() and not folder.is_symlink():
+                folder.chmod(0o755)
+        shutil.rmtree(brew, ignore_errors=True)
+
 set_ui(TerminalUI())
 print("all passed" if not FAILURES else f"{FAILURES} failed")
 sys.exit(FAILURES)

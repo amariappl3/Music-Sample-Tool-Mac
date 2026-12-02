@@ -354,30 +354,70 @@ _RESOLVED_TOOLS: dict[str, str] = {}
 
 
 def _safe_executable(path: Path) -> bool:
+    """True when `path` is a program we may run: a safe regular file, or a link that leads to one.
+
+    Homebrew puts every program in its bin folder as a LINK into its Cellar
+    (/opt/homebrew/bin/gpg -> ../Cellar/gnupg/2.4/bin/gpg), so on a Mac a link
+    has to be accepted. It is, only when the link itself is ours or root's, every
+    folder on the way to the link is safe (so nobody else can point it somewhere
+    else), and the file it leads to passes the full rule for a regular file.
+    Called by: _resolve_tool(), _safe_script_interpreter().
+    """
+    if not path.is_absolute():
+        return False
+    try:
+        st = path.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISLNK(st.st_mode):
+        return _safe_regular_executable(path)
+    if st.st_uid not in (0, os.getuid()) or not _safe_folder_chain(path.parent):
+        return False
+    try:
+        target = Path(os.path.realpath(path, strict=True))     # every link on the way followed
+    except OSError:
+        return False
+    return target != path and _safe_regular_executable(target)
+
+
+def _safe_regular_executable(path: Path) -> bool:
     """True when `path` and every parent to / are safe executable locations.
 
     A tool is executed after this check, so both the file and the folders that
     name it must be regular, owned by root or this account, and not writable
-    by another account (_others_can_write: a group private to you is fine).
-    A symlinked file is refused; a symlinked folder on the way is refused too
-    (lstat), so the path checked is the path run.
-    Called by: _resolve_tool().
+    by another account (_others_can_write: a group private to you is fine; on a
+    Mac the admin group, which Homebrew's folders use, counts as private to you
+    when only you and root are in it). A link, as the file or as a folder on the
+    way, is refused (lstat), so the path checked is the path run.
+    Called by: _safe_executable().
     """
-    if not path.is_absolute():
-        return False
-    current = path
+    return _chain_is_safe(path, want_file=True)
+
+
+def _safe_folder_chain(folder: Path) -> bool:
+    """True when `folder` and every parent to / are real folders that no other account can change.
+
+    Called by: _safe_executable().
+    """
+    return _chain_is_safe(folder, want_file=False)
+
+
+def _chain_is_safe(start: Path, want_file: bool) -> bool:
+    """Walk from `start` up to /: each step a real file or folder, ours or root's, not writable by others.
+
+    Called by: _safe_regular_executable(), _safe_folder_chain().
+    """
+    current = start
     while True:
         try:
             st = current.lstat()
         except OSError:
             return False
-        if current == path:
+        if current == start and want_file:
             if not stat.S_ISREG(st.st_mode):
                 return False
         elif not stat.S_ISDIR(st.st_mode):
             return False
-        # Group-writable is fine for a group private to you (Ubuntu's normal setup, where the
-        # tool's own ffmpeg/mpv folders are 775); _others_can_write is the one rule for this.
         if st.st_uid not in (0, os.getuid()) or _others_can_write(st):
             return False
         if current == current.parent:

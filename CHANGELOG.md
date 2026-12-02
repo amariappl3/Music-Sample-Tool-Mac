@@ -83,6 +83,9 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
       stale-socket probe are closed, a tracker that fails in an unexpected way is reported (the call is not made), a
       tracker file missing required names is not loaded, the list of opened logins is guarded against threads,
       closing the window waits for its background jobs, and a job that raises SystemExit no longer leaves the window busy.
+- FIX  Mac: Homebrew's programs (mpv, ffmpeg, gpg ...) are links into its Cellar, and the tool refused every link, so it
+      could not find gpg at all. A link is now accepted when it is ours or root's, the folders on the way to it are safe
+      (nobody else can repoint it), and the file it leads to passes the full rule. Found by the first run on GitHub's Macs.
 - CHG  Tests: bare `assert` statements in the harness became must(), so `python -O` cannot skip them.
       tests/test_14_review_fixes.py covers all of the above.
 

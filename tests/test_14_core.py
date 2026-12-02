@@ -1365,8 +1365,8 @@ try:
     tool.write_text("not a script\n", encoding="utf-8")
     tool.chmod(0o700)
     link.symlink_to(tool)
-    check("a private regular tool is accepted and its symlink alias is refused",
-          hardening._safe_executable(tool) and not hardening._safe_executable(link))
+    check("a private regular tool is accepted, and so is a link to it (Homebrew's programs are links)",
+          hardening._safe_executable(tool) and hardening._safe_executable(link))
     check("PATH-based and argument-bearing script interpreters are refused",
           not hardening._safe_script_interpreter(b"#!/usr/bin/env python\n")
           and not hardening._safe_script_interpreter(b"#!/usr/bin/python3 -O\n"))
@@ -1406,7 +1406,10 @@ check("... a folder anyone can write is still refused", not hardening._safe_exec
 os.chmod(tool_dir, 0o755)
 link = tool_dir / "linked"
 link.symlink_to(tool)
-check("... and a symlinked tool is still refused", not hardening._safe_executable(link))
+check("... and a link to a safe tool is accepted (Homebrew style)", hardening._safe_executable(link))
+os.chmod(tool, 0o702)
+check("... but a link to a tool that anyone can write is refused", not hardening._safe_executable(link))
+os.chmod(tool, 0o700)
 _shutil.rmtree(upg_root)
 real_resolve = keyring_logins._resolve_tool
 keyring_logins._resolve_tool = lambda *a, **k: (_ for _ in ()).throw(services.YTMusicWrapperError("not found"))

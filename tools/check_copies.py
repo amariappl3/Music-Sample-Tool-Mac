@@ -59,7 +59,7 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "ytmusic_cli/cookie_files.py": "Linux: gpg .gpg profiles; Mac: AES-GCM .enc profiles",
     "ytmusic_cli/cookies_command.py": "the profile commands follow cookie_files.py",
     "ytmusic_cli/signin.py": "browsers and the sign-in store differ by platform",
-    "ytmusic_cli/hardening.py": "trusted browser folders and the temp folder differ",
+    "ytmusic_cli/hardening.py": "trusted browser folders and the temp folder differ; the Mac accepts Homebrew's links to its programs",
     "ytmusic_cli/constants.py": "tool search paths differ by platform",
     "ytmusic_cli/secret_files.py": "to be recorded",
     "ytmusic_cli/storage.py": "to be recorded",

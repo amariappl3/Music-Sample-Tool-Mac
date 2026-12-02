@@ -76,8 +76,16 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Prepare the folder for the report
+        run: mkdir -p "$RUNNER_TEMP/report"
+
+      # The runner image's Homebrew can be weeks old (an Intel image had mpv 0.41, the tool needs 0.42),
+      # so: update the list of formulae, install what is missing, then upgrade what is old.
       - name: Install the programs the tool uses (Homebrew)
-        run: brew install mpv ffmpeg chromaprint gnupg
+        run: |
+          brew update --quiet
+          brew install mpv ffmpeg chromaprint gnupg
+          brew upgrade mpv ffmpeg chromaprint gnupg
 
       - name: Show what was installed
         run: |
@@ -88,21 +96,27 @@ jobs:
           done
           mpv --version | head -1
 
+      # shell: bash makes a pipeline fail when its FIRST command fails (pipefail), so `| tee` keeps a
+      # copy of the output in the report folder without hiding a failure.
       - name: Build the private environment (install.py, hash-checked)
-        run: python3.14 install.py
+        shell: bash
+        run: python3.14 install.py 2>&1 | tee "$RUNNER_TEMP/report/install-${{ matrix.runner }}.txt"
 
       - name: Install the developer tools (ruff, mypy, pip-audit), hash-checked
         run: |
           .venv/bin/python tools/lock_dev_tools.py "$RUNNER_TEMP/devlock" --family macos
           .venv/bin/python -m pip install --require-hashes -r "$RUNNER_TEMP/devlock/dev-macos.txt"
 
+      # The console output is kept as it is printed, so even a crash before the stress test writes its own
+      # --log file leaves a readable report.
       - name: Run the stress test
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/report"
           quick=""
           if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
           .venv/bin/python tests/stress_15_0_1.py --offline --no-color $quick \
-            --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt"
+            --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
+            | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
 
       - name: Keep the full report
         if: always()
