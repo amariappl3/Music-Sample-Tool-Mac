@@ -724,7 +724,10 @@ def queue_start(root: Path, *, start: int = 1, video: bool = False, no_clear: bo
                 session, targets, start_index=start_index)
         queue.set_session_id(f"pid-{os.getpid()}")
     except BaseException:
-        session.close()
+        if block:
+            _end_private_mpv(session)       # Ctrl-C or an error: a private mpv nobody waits for must not go on playing
+        else:
+            session.close()
         raise
     result = QueueStartResult(len(targets), start_index, playing,
                               stderr_tail, mpv_state, probe_msg)
@@ -770,8 +773,13 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
                              cookies_given=cookies_given and bool(text))
     if result.playing:
         return result
-    retry = _login_after_sign_in_error(result.probe_msg, result.stderr_tail,
-                                       explicit=explicit or text, may_offer=may_offer)
+    try:
+        retry = _login_after_sign_in_error(result.probe_msg, result.stderr_tail,
+                                           explicit=explicit or text, may_offer=may_offer)
+    except BaseException:
+        if result.session is not None:      # Ctrl-C at "sign in now?": the private mpv started above is still running
+            _end_private_mpv(result.session)
+        raise
     if retry is None:
         return result
     if result.session is not None:
@@ -786,7 +794,7 @@ def start_queue_with_login(root: Path, *, start: int = 1, video: bool = False,
 def _end_private_mpv(session: MpvSession) -> None:
     """Quit a private (--no-keep-alive) mpv, make sure its process is gone, remove its folder.
 
-    Called by: _queue_cmd_play(), start_queue_with_login().
+    Called by: queue_start(), _queue_cmd_play(), start_queue_with_login().
     """
     sock_path = session._sock_path
     try:
@@ -975,7 +983,7 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
     Anonymous first: a login only for a new mpv that streams, and your
     saved login only after a sign-in error (start_queue_with_login).
     With --no-keep-alive (block) it waits here until the queue ends, then
-    closes the private mpv it started."""
+    ends the private mpv it started (also on Ctrl-C or an error)."""
     if not PersistentQueue(root).entries():
         print(
             "Queue is empty.\n"
@@ -992,12 +1000,12 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
         may_offer=bool(getattr(args, "may_offer", False)),
         cookies_given=bool(getattr(args, "mpv_cookies", None)),
     )
-    if started.login_retry and not use_json:
-        print("The player was started again with your saved login"
-              + ("." if block else f"; it keeps that login until it closes "
-                                   f"(`{PROG} skip --quit`)."), file=sys.stderr)
     session = started.session
     try:
+        if started.login_retry and not use_json:
+            print("The player was started again with your saved login"
+                  + ("." if block else f"; it keeps that login until it closes "
+                                       f"(`{PROG} skip --quit`)."), file=sys.stderr)
         if use_json:
             _print_json({
                 "queued": started.count,
@@ -1009,15 +1017,11 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
             })
         else:
             _print_play_result(started, block)
-        if session is not None:
-            try:
-                if started.playing:
-                    _block_until_idle(session)
-            finally:
-                _end_private_mpv(session)
+        if session is not None and started.playing:
+            _block_until_idle(session)
     finally:
         if session is not None:
-            session.close()
+            _end_private_mpv(session)       # on every way out: done, Ctrl-C, or an error while printing
     return 0
 
 

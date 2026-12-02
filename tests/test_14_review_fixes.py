@@ -755,6 +755,88 @@ try:
 finally:
     _b2_dl._download_track_safely = _b2_real
 
+print("15.0.2 B3. a private mpv is ended on Ctrl-C and on errors")
+import argparse  # noqa: E402
+from ytmusic_cli.playback import MpvSession as _B3Mpv  # noqa: E402
+
+_b3_root = SCRATCH / "b3-root"
+_b3_root.mkdir()
+PersistentQueue(_b3_root).add([remote(1)])
+
+
+class _B3Session:
+    """A stand-in private mpv: only has to be handed around and closed."""
+    _sock_path = None
+    _pid = None
+
+    def __init__(self):
+        self.closed = 0
+
+    def close(self):
+        """Count the closes."""
+        self.closed += 1
+
+
+_b3_ended = []
+_b3_open = _B3Mpv.__dict__["open_persistent"]          # the classmethod object itself, to put back as it was
+_b3_saved = (commands_queue._end_private_mpv, commands_queue._verify_after_start,
+             commands_queue._login_after_sign_in_error, commands_queue.queue_start,
+             commands_queue._stream_login, commands_queue._print_play_result,
+             commands_queue.start_queue_with_login)
+commands_queue._end_private_mpv = lambda session: _b3_ended.append(session)
+try:
+    # 1. Ctrl-C while queue_start checks that playback began (the private mpv is already running)
+    _b3_session = _B3Session()
+    _b3_session.replace_playlist = lambda targets, start_index=0: None
+    _B3Mpv.open_persistent = classmethod(lambda cls, *a, **k: _b3_session)
+
+    def _b3_interrupt(*a, **k):
+        """Ctrl-C."""
+        raise KeyboardInterrupt
+    commands_queue._verify_after_start = _b3_interrupt
+    _b3_ended.clear()
+    try:
+        commands_queue.queue_start(_b3_root, block=True)
+    except KeyboardInterrupt:
+        pass
+    check("B3 Ctrl-C inside queue_start (private mpv) ends that mpv",
+          _b3_ended == [_b3_session], str(_b3_ended))
+
+    # 2. Ctrl-C at the "sign in now?" question after a failed start: the first private mpv is still running
+    _b3_result = commands_queue.QueueStartResult(1, 0, False, "", "", "Sign in to confirm")
+    _b3_result.session = _b3_session
+    commands_queue.queue_start = lambda *a, **k: _b3_result
+    commands_queue._stream_login = lambda *a, **k: ""
+    commands_queue._login_after_sign_in_error = _b3_interrupt
+    _b3_ended.clear()
+    try:
+        commands_queue.start_queue_with_login(_b3_root, block=True, may_offer=True)
+    except KeyboardInterrupt:
+        pass
+    check("B3 Ctrl-C at the sign-in question ends the private mpv that was started",
+          _b3_ended == [_b3_session], str(_b3_ended))
+
+    # 3. printing the result fails (closed pipe): the private mpv must still be ended
+    _b3_playing = commands_queue.QueueStartResult(1, 0, True, "", "", "")
+    _b3_playing.session = _b3_session
+    commands_queue.start_queue_with_login = lambda *a, **k: _b3_playing
+    commands_queue._print_play_result = lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError())
+    _b3_ended.clear()
+    _b3_args = argparse.Namespace(keep_alive=False, start=1, video=False, no_clear=False, mpv_explicit=None,
+                                  may_offer=False, mpv_cookies=None)
+    try:
+        commands_queue._queue_cmd_play(_b3_args, _b3_root, False)
+    except BrokenPipeError:
+        pass
+    check("B3 an error while printing the result still ends the private mpv",
+          _b3_ended == [_b3_session], str(_b3_ended))
+finally:
+    _B3Mpv.open_persistent = _b3_open
+    (commands_queue._end_private_mpv, commands_queue._verify_after_start,
+     commands_queue._login_after_sign_in_error, commands_queue.queue_start,
+     commands_queue._stream_login, commands_queue._print_play_result,
+     commands_queue.start_queue_with_login) = _b3_saved
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil
