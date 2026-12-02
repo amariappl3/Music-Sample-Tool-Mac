@@ -966,8 +966,10 @@ ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
     {prog} cookies auth          show it
     --auth FILE on a command uses a file from the start instead.
 
-    A SAVED LOGIN asks its password EVERY time it is used; the password
-    is never stored. Without it the saved login cannot be read: not by
+    A SAVED LOGIN asks its password every time it is used, unless you turn on
+    `cookies keep on` (off by default): then gpg-agent holds a password you
+    have just typed for 15 minutes, and `cookies keep off` clears it at once.
+    The password is never stored in a file. Without it the saved login cannot be read: not by
     you, another program, or an administrator (root) account. (Someone
     with root access can still watch what you type, so only trusted
     people should have admin rights on this computer.) An opened login

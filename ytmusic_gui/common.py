@@ -148,6 +148,7 @@ class DeferredRefresh:
     _again: bool
 
     def refresh(self) -> None:
+        """Redraw this panel from the current state. Each panel overrides this."""
         raise NotImplementedError
 
     def _poll_idle(self, busy: bool) -> None:
@@ -166,6 +167,7 @@ class ThemedWidget(QWidget):
     """
 
     def _paint_icons(self) -> None:
+        """Redraw this panel's icons. Each panel overrides this."""
         raise NotImplementedError
 
     def changeEvent(self, event: QEvent) -> None:

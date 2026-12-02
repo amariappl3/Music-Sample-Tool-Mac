@@ -1035,6 +1035,53 @@ _notes_help = (PROJECT / "ytmusic_cli" / "help_text.py").read_text(encoding="utf
 check("notes `help cookies` says each encrypt-old profile asks for its own new password",
       "its own new password" in _notes_help)
 
+check("notes `help cookies` explains `cookies keep` where it says a saved login asks every time",
+      "unless you turn on `cookies keep on`" in " ".join(_notes_help.split()))
+import ast as _doc_ast  # noqa: E402
+import glob as _doc_glob  # noqa: E402
+import re as _doc_re  # noqa: E402
+
+_doc_files = sorted(_doc_glob.glob(str(PROJECT / "ytmusic_cli" / "*.py"))
+                    + _doc_glob.glob(str(PROJECT / "ytmusic_gui" / "*.py")))
+_doc_undocumented = []
+_doc_defs = {}
+for _doc_path in _doc_files:
+    _doc_tree = _doc_ast.parse(Path(_doc_path).read_text(encoding="utf-8"))
+    for _doc_node in _doc_ast.walk(_doc_tree):
+        if isinstance(_doc_node, (_doc_ast.FunctionDef, _doc_ast.AsyncFunctionDef, _doc_ast.ClassDef)):
+            if not _doc_ast.get_docstring(_doc_node):
+                _doc_undocumented.append(f"{Path(_doc_path).name}:{_doc_node.name}")
+            if isinstance(_doc_node, (_doc_ast.FunctionDef, _doc_ast.AsyncFunctionDef)):
+                _doc_defs.setdefault(_doc_node.name, []).append(_doc_node)
+check("15.0.2 every function and class in ytmusic_cli AND ytmusic_gui has a description (the stress check covers the CLI only)",
+      not _doc_undocumented, ", ".join(_doc_undocumented[:8]))
+
+
+def _doc_refers(fn, name):
+    """True when `fn` calls or names `name` (a call, an attribute or a plain name)."""
+    for node in _doc_ast.walk(fn):
+        if isinstance(node, _doc_ast.Attribute) and node.attr == name:
+            return True
+        if isinstance(node, _doc_ast.Name) and node.id == name:
+            return True
+    return False
+
+
+_doc_stale = []
+for _doc_name, _doc_fns in _doc_defs.items():
+    for _doc_fn in _doc_fns:
+        _doc_text = _doc_ast.get_docstring(_doc_fn) or ""
+        _doc_match = _doc_re.search(r"Called by:?\s*(.*?)(?:\n\s*\n|\Z)", _doc_text, _doc_re.S)
+        if not _doc_match or "e.g." in _doc_match.group(1):
+            continue                    # a partial list ("e.g.") is not checked for completeness
+        for caller in _doc_re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\(\)", _doc_match.group(1)):
+            if caller not in _doc_defs:
+                _doc_stale.append(f"{_doc_name} names {caller}(), which does not exist")
+            elif _doc_name != "__init__" and not any(_doc_refers(c, _doc_name) for c in _doc_defs[caller]):
+                _doc_stale.append(f"{_doc_name} names {caller}(), which never refers to it")
+check("15.0.2 every 'Called by' line names a function that exists and really refers to the one it documents",
+      not _doc_stale, "; ".join(_doc_stale[:6]))
+
 for _notes_name in ("ytmusic_cli/help_text.py", "QUICK START.md", "README.md"):
     _notes_text = " ".join((PROJECT / _notes_name).read_text(encoding="utf-8").split())
     check(f"notes {_notes_name} no longer says the macOS parts were never run on a real Mac",

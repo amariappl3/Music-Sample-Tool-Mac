@@ -15,6 +15,7 @@ class LogPanel(QPlainTextEdit):
     """A read-only, plain-text list of messages, newest at the bottom."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """A read-only log box that keeps only its last _MAX_LINES lines."""
         super().__init__(parent)
         self.setReadOnly(True)
         self.setMaximumBlockCount(_MAX_LINES)

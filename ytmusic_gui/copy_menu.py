@@ -76,6 +76,7 @@ def install(widget: QWidget, item_at: ItemAt, report: Report,
     widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
     def requested(pos: QPoint) -> None:
+        """Show the copy menu for the row under the right-click position (nothing when there is no row)."""
         item = item_at(pos)
         if item is None:
             return
@@ -88,6 +89,7 @@ def install(widget: QWidget, item_at: ItemAt, report: Report,
         return
 
     def copy_selected(wanted: str) -> None:
+        """Copy the chosen form ('wanted': the ID or the link) of the selected row; say so when no row is selected."""
         item = current()
         if item is None:
             report("Select a row first, then copy its ID or link.", False)

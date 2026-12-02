@@ -128,10 +128,12 @@ class BrowsePanel(QWidget):
         self.view.heading.setText(f"{label} ...")
 
         def rows() -> tuple[services.Listing, set[str]]:
+            """Worker part: fetch the listing and find which of its results are already in the library."""
             listing = work()
             return listing, services.in_library(client, listing.results)
 
         def done(value: tuple[services.Listing, set[str]]) -> None:
+            """Window part: show the fetched listing, remembering the view first when this was a new search."""
             if remember:
                 self.view.remember(before)
             else:
@@ -171,6 +173,7 @@ class BrowsePanel(QWidget):
         self.suggestions.set_hint("Asking for suggestions ...")
 
         def done(found: list[str]) -> None:
+            """Window part: show the suggestions for the typed words, or a 'No suggestions.' hint."""
             self.suggestions.set_hint("No suggestions.")
             for text in found:
                 self.suggestions.addItem(QListWidgetItem(text))

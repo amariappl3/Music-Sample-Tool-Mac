@@ -136,6 +136,7 @@ class SearchPanel(QWidget):
             return found, close, services.in_library(client, found or close)
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: re-enable the search button, show 'cancelled' or 'failed', and report the message."""
             self.search_button.setEnabled(True)
             self.heading.setText("Search cancelled." if message.startswith(CANCELLED) else "Search failed.")
             self._report(message, True)
@@ -178,16 +179,19 @@ class SearchPanel(QWidget):
         self.search_button.setEnabled(False)
 
         def work() -> tuple[services.Listing, set[str]]:
+            """Worker part: open the link and find which of its results are already in the library."""
             listing = services.open_link(client, target, limit)
             return listing, services.in_library(client, listing.results)
 
         def done(value: tuple[services.Listing, set[str]]) -> None:
+            """Window part: re-enable the search button, remember the view when asked, and show the listing."""
             self.search_button.setEnabled(True)
             if remember:
                 self.view.remember(before)
             self.view.show_listing(*value)
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: re-enable the search button, show 'cancelled' or 'could not open', and report."""
             self.search_button.setEnabled(True)
             self.heading.setText("Cancelled." if message.startswith(CANCELLED) else f"Could not open {name!r}.")
             self._report(message, True)
@@ -201,10 +205,12 @@ class SearchPanel(QWidget):
             return
 
         def work() -> tuple[Optional[services.LastSearch], set[str]]:
+            """Worker part: read the last saved search and which of its results are in the library."""
             saved = services.last_search(client)
             return saved, services.in_library(client, saved.results) if saved is not None else set()
 
         def done(value: tuple[Optional[services.LastSearch], set[str]]) -> None:
+            """Window part: show the saved search, or say that there is none."""
             saved, downloaded = value
             if saved is None or not saved.results:
                 self.view.forget()
@@ -236,6 +242,7 @@ class SearchPanel(QWidget):
             return
 
         def done(outcome: services.PlayOutcome) -> None:
+            """Window part: report a login retry, then the play outcome."""
             if outcome.login_retry:
                 self._report("The player was restarted with your saved login; it keeps "
                              "that login until it is stopped.", False)
@@ -259,6 +266,7 @@ class SearchPanel(QWidget):
         login = self._login()
 
         def done_with_notes(outcome: services.PlayOutcome) -> None:
+            """Window part: show the play outcome, then the paused and skip notes when they apply."""
             done(outcome)
             if outcome.paused:
                 self._report("Started paused. Press Play/Pause to start it.", False)
@@ -284,6 +292,7 @@ class SearchPanel(QWidget):
         name = label or target
 
         def done(added: services.QueueAddResult) -> None:
+            """Window part: report how many tracks were added and the new queue length."""
             note = f"; {added.appended_live} also given to the player" if added.appended_live else ""
             self._report(f"Added {len(added.entries)} track(s) from {name!r}. "
                          f"Queue now has {added.total}{note}.", False)

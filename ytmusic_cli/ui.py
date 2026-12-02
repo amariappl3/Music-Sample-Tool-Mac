@@ -22,7 +22,7 @@ class TerminalUI:
     def interactive(self) -> bool:
         """True when a person can answer questions: here, stdin is a terminal.
 
-        Called by: _ask_password(), queue_add(), _album_report(), services.start_download(),
+        Called by: _read_secret(), queue_add(), _album_report(), services.start_download(),
         _login_after_sign_in_error().
         """
         return sys.stdin.isatty()
@@ -54,7 +54,7 @@ class TerminalUI:
     def ask_secret(self, prompt: str) -> str:
         """Ask for a password without showing it. Raises EOFError when there is no answer.
 
-        Called by: _ask_password().
+        Called by: _read_secret().
         """
         return getpass.getpass(prompt)
 

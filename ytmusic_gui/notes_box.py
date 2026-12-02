@@ -36,6 +36,7 @@ class EditorChoiceDialog(QDialog):
     """Which text editor "Open in text editor" uses. Shown the first time the pop-out editor opens."""
 
     def __init__(self, current: Optional[str], parent: Optional[QWidget] = None) -> None:
+        """The dialog that picks the text editor for notes, set to the current choice."""
         super().__init__(parent)
         self.setWindowTitle("Text editor for notes")
         self.choice = QComboBox()
@@ -65,6 +66,7 @@ class NotesPopout(QDialog):
     """The big editor: the same note as the box (one shared text), plus "Open in text editor"."""
 
     def __init__(self, box: "NotesBox") -> None:
+        """A pop-out window that edits one note; it saves through the notes box it came from."""
         super().__init__(box.window())
         self.setWindowTitle("Note")
         self.setModal(False)
@@ -103,6 +105,7 @@ class NotesBox(QWidget):
 
     def __init__(self, report: Callable[[str, bool], None], editor_choice: Optional[EditorChoice] = None,
                  save_editor_choice: Optional[SaveEditorChoice] = None, parent: Optional[QWidget] = None) -> None:
+        """The notes box. It reports through `report`; the two optional callables let tests replace the editor dialogs."""
         super().__init__(parent)
         self._report = report
         self._editor_choice = editor_choice or (lambda: note_editors.BUILT_IN)

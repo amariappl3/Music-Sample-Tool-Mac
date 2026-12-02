@@ -51,6 +51,7 @@ class _Canvas:
     """
 
     def __init__(self, painter: QPainter, side: float, color: QColor) -> None:
+        """Remember the painter, the icon's size in pixels and its colour for the drawing helpers."""
         self.painter = painter
         self.side = side
         self.color = color
@@ -83,19 +84,23 @@ class _Canvas:
 
 
 def _play(c: _Canvas) -> None:
+    """Draw the play icon: a triangle."""
     c.triangle(0.32, 0.78)
 
 
 def _pause(c: _Canvas) -> None:
+    """Draw the pause icon: two bars."""
     c.round_rect(0.28, 0.22, 0.15, 0.56, 2)
     c.round_rect(0.57, 0.22, 0.15, 0.56, 2)
 
 
 def _stop(c: _Canvas) -> None:
+    """Draw the stop icon: a square."""
     c.round_rect(0.27, 0.27, 0.46, 0.46, 3)
 
 
 def _next(c: _Canvas) -> None:
+    """Draw the next-track icon: a triangle and a bar."""
     c.triangle(0.22, 0.64)
     c.round_rect(0.66, 0.22, 0.11, 0.56, 2)
 

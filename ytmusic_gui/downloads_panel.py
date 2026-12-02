@@ -256,6 +256,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         target_format = fmt or self._default_format
 
         def save() -> tuple[list[str], tuple[str, dict[str, str]]]:
+            """Worker part: save the chosen default audio format and quality, and return what was said for the window to show."""
             said = []
             if fmt is not None:
                 said.append(services.set_download_format_default(fmt))
@@ -264,6 +265,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             return said, self._read_defaults()
 
         def done(value: tuple[list[str], tuple[str, dict[str, str]]]) -> None:
+            """Window part: clear the format box and show the saved defaults."""
             said, defaults = value
             self.audio_format.blockSignals(True)
             self.audio_format.setCurrentIndex(0)
@@ -375,10 +377,12 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         never_ask, login = self.never_ask.isChecked(), self._login()
 
         def done(lines: list[str]) -> None:
+            """Window part: show the lookup's report lines, then refresh the list."""
             self._report("\n".join(lines), False)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: show the failure (as a bug when it is one), then refresh the list."""
             self._report(message, True)
             self.refresh()
 
@@ -420,11 +424,13 @@ class DownloadsPanel(QWidget, DeferredRefresh):
                 return
 
         def done(result: tuple[bool, str]) -> None:
+            """Window part: show the answer's result message, then refresh the list."""
             recorded, message = result
             self._report(message, not recorded)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: show the failure, then refresh the list."""
             self._report(message, True)
             self.refresh()
 
@@ -439,6 +445,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             return
 
         def done(message: str) -> None:
+            """Window part: show the stop result, then refresh the list."""
             self._report(message, False)
             self.refresh()
 

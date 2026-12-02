@@ -216,10 +216,12 @@ class QueuePanel(QWidget, DeferredRefresh):
     def _run(self, work: Callable[[], object], done: Callable[[object], None], label: str) -> None:
         """Run a change on the work runner; refresh the list afterwards, also on failure."""
         def finished(value: object) -> None:
+            """Window part: pass the result to done, then refresh."""
             done(value)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: report the failure, then refresh."""
             self._report(message, True)
             self.refresh()
         self._work.submit(work, finished, failed, label)
@@ -232,6 +234,7 @@ class QueuePanel(QWidget, DeferredRefresh):
         start = max(self.entries.currentRow(), 0) + 1
 
         def done(result: object) -> None:
+            """Window part: check the result type, then report the start (including a login retry)."""
             if not isinstance(result, services.QueueStartResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueStartResult, got {type(result).__name__}")
             if result.login_retry:
@@ -267,9 +270,11 @@ class QueuePanel(QWidget, DeferredRefresh):
 
         def work() -> services.QueueRemoveResult:
             # The check that N is still `expected` happens inside the queue's lock (queue_remove).
+            """Worker part: remove entry N; the expected track is checked inside the queue's lock."""
             return services.queue_remove(root, number, expected_video_id=expected)
 
         def done(result: object) -> None:
+            """Window part: check the result type, then report the removal."""
             if not isinstance(result, services.QueueRemoveResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueRemoveResult, got {type(result).__name__}")
             self._report(f"Removed {result.removed.label()}. Queue now has {result.total}.", False)
@@ -287,6 +292,7 @@ class QueuePanel(QWidget, DeferredRefresh):
             return
 
         def done(result: object) -> None:
+            """Window part: check the result type, then report the shuffle or its undo."""
             if not isinstance(result, services.QueueShuffleResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueShuffleResult, got {type(result).__name__}")
             if result.undone:
@@ -321,6 +327,7 @@ class QueuePanel(QWidget, DeferredRefresh):
             return
 
         def done(result: object) -> None:
+            """Window part: check the result type, then report what was cleared and what was kept."""
             if not isinstance(result, services.QueueClearResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueClearResult, got {type(result).__name__}")
             kept = f"; kept {result.kept.label()} (playing now)" if result.kept else ""

@@ -101,7 +101,7 @@ def _cookies_status_lines() -> list[str]:
         lines.append(f"Default for {context:<9}: {_describe_cookie_text(text)}")
     lines.append("Sign-in browsers owned by you (not root): " + ("allowed, with a warning (cookies user-browsers)"
           if _user_browsers_allowed() else "not allowed (root-owned browsers only)"))
-    lines.append("Password handling: asked each time it is needed, held only for the one step that uses it, never stored. "
+    lines.append("Password handling: asked when a saved login or profile needs it; never written to a file. "
           + ("gpg-agent terminal keep is on for up to 15 minutes." if _keep_saved_login_enabled()
              else f"gpg-agent terminal keep is off (set {PROG} cookies keep on to change)."))
     if cfg.get("ask_signin", True) is False:

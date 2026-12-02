@@ -152,6 +152,7 @@ class LoginsPanel(QWidget):
         Called by: MainWindow once started, and after every action here.
         """
         def work() -> tuple[list[str], list[tuple[str, str]], services.LoginSettings]:
+            """Worker part: read the saved-login overview, the login choices and the settings."""
             return services.login_overview(), services.login_choices(), services.login_settings()
 
         self._runner.submit(work, self.show_state,
@@ -184,11 +185,13 @@ class LoginsPanel(QWidget):
              done: Optional[Callable[[Any], None]] = None) -> None:
         """Run an action on the logins runner, report a failure, and refresh afterwards either way."""
         def finished(value: Any) -> None:
+            """Window part: pass the result to the caller's done (when given), then refresh."""
             if done is not None:
                 done(value)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: show the failure, then refresh."""
             self._report(message, True)
             self.refresh()
 
@@ -232,6 +235,7 @@ class LoginsPanel(QWidget):
     def test_keep(self) -> None:
         """Run `cookies keep test`; its steps appear in the log."""
         def done(passed: Any) -> None:
+            """Window part: report whether the keep self-test passed."""
             self._report("The self-test passed." if passed else
                          "The self-test FAILED; see the steps above.", not passed)
 

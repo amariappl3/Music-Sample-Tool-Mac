@@ -30,6 +30,7 @@ class _Question:
 
     def __init__(self, kind: str, prompt: str, options: Optional[list[str]] = None,
                  default: int = 0) -> None:
+        """Hold one question the window asks: its kind, its text, the choices and the default one."""
         self.kind = kind
         self.prompt = prompt
         self.options = options or []
@@ -46,6 +47,7 @@ class _Dispatcher(QObject):
     question = Signal(object)
 
     def __init__(self, ui: "QtUI") -> None:
+        """Connect the question signal to _ask, so a question asked from a worker thread is shown on the window's thread."""
         super().__init__()
         self._ui = ui
         self.question.connect(self._ask)

@@ -309,6 +309,7 @@ class MainWindow(QMainWindow):
             return
 
         def done(problems: object) -> None:
+            """Window part: report each problem the notes archive copy had."""
             for line in problems if isinstance(problems, list) else []:
                 self.report(f"Notes: the archival copy was not written: {line}", True)
 
@@ -335,6 +336,7 @@ class MainWindow(QMainWindow):
         self.notes.save()
 
         def done(report: object) -> None:
+            """Window part: report the export result and each skipped note."""
             if isinstance(report, services.BundleReport):
                 self.report(f"Exported {report.notes} note(s) and {report.tracks} track(s) to {report.path}")
                 for line in report.skipped:
@@ -358,6 +360,7 @@ class MainWindow(QMainWindow):
         self.notes.save()
 
         def done(report: object) -> None:
+            """Window part: report the import result, and how many notes were kept as the person's own text."""
             if isinstance(report, services.BundleReport):
                 self.report(f"Imported {report.notes} note(s) and {report.tracks} track(s) from {report.path}"
                             + (f"; {report.kept} note(s) you had with other text kept as yours" if report.kept
@@ -522,6 +525,7 @@ class MainWindow(QMainWindow):
         if copies is not None and root is not None:
 
             def copies_done(value: object) -> None:
+                """Window part: report the copy-writing result and each problem it found."""
                 if isinstance(value, tuple):
                     message, count, problems = value
                     self.report(message + (f" Copies written for {count} song(s)." if copies != "none" else ""))
@@ -576,12 +580,14 @@ class MainWindow(QMainWindow):
         self.browse.set_ready(None)
 
         def work() -> tuple[services.YouTubeMusic, Path]:
+            """Worker part: start up the library and create the YouTube Music client."""
             services.startup(outdir)
             client = services.make_client(auth=window_settings.check_auth(auth),
                                           use_tracker=use_tracker, outdir=outdir)
             return client, services.library_root(outdir)
 
         def ready(value: tuple[services.YouTubeMusic, Path]) -> None:
+            """Window part: store the client and library folder, and hand them to the panels."""
             client, root = value
             self._library_root = root
             self.search.set_ready(client, root)
@@ -594,6 +600,7 @@ class MainWindow(QMainWindow):
             self.search.words.setFocus()
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: show the start-up failure, with a dialog that names the problem."""
             self.report(message, True)
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Critical)

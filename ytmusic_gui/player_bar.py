@@ -213,12 +213,14 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         self._seeking = True
 
         def done(result: object) -> None:
+            """Window part: clear the seeking flag, report when no player is running, then refresh."""
             self._seeking = False
             if result is None:
                 self._report("No player is running.", True)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
+            """Window part: clear the seeking flag, report the failure, then refresh."""
             self._seeking = False
             self._report(message, True)
             self.refresh()

@@ -459,7 +459,7 @@ class MpvSession:
     def close(self) -> None:
         """Close our connection. mpv itself keeps running.
 
-        Called by: 6 functions, e.g. play_kept_alive(), _queue_cmd_play(), _cmd_skip(), _watch_queue().
+        Called by many functions, e.g. play_kept_alive(), _end_private_mpv(), player_quit(), _watch_queue().
         """
         if self._sock is not None:
             with contextlib.suppress(OSError):
