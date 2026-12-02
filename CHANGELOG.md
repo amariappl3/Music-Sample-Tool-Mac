@@ -57,6 +57,33 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 15.0.1 (over 15.0.0) — fixes from the code review: login copies, Python 3.14 only, queue and downloader state, child processes
+
+- SEC  An opened (decrypted) login is only copied into the private folder ($XDG_RUNTIME_DIR, or the
+      per-user temp folder on a Mac). Without one (ssh, cron) the command is refused with a clear message instead of
+      falling back to ~/.cache. A plain cookies.txt may still be copied there (it is already plain text).
+      Copies are named run-<pid>-<hex>.txt; those of dead processes (and old-format ones over an hour old) are
+      deleted before a new copy is made and by `cookies logout`.
+- SEC  The launcher starts Python with -P and checks .venv/pyvenv.cfg like the other files it runs; the entry file
+      adds its folder to the END of sys.path, so a file planted in the current folder is never imported first.
+- SEC  The temporary files ffmpeg writes (retag, note tags) get unpredictable names and ffmpeg is told never to
+      overwrite (-n), so a link planted at a guessable name is never written through.
+- SEC  Two downloads of one title that finish together can no longer replace each other: the target name is
+      reserved with O_EXCL (Title.m4a, Title (2).m4a, ...).
+- CHG  Installer: Python 3.14 only (the version the lock was built with) and any Mac CPU (the CPU check applies to Linux only); a .venv built with another Python is refused; pip is no longer upgraded (the pip that comes with
+      Python checks the hashes). requirements.lock was regenerated from a clean 3.14 environment (same pins).
+- FIX  `queue remove` in the window removes the track you selected, and edits mpv's playlist only when it holds
+      exactly the queue it removed from. `Play queue` after an added track follows the refreshed links. A queue
+      refresh matches by video ID, not position.
+- FIX  A download job report that could not be written is kept and retried, and `download --status` warns about it.
+      `download --stop` with questions waiting reports them as dropped, not as parked.
+- FIX  Child processes (the downloader, the look-ahead helper) are collected when they end, mpv's stderr pipe and the
+      stale-socket probe are closed, a tracker that fails in an unexpected way is reported (the call is not made), a
+      tracker file missing required names is not loaded, the list of opened logins is guarded against threads,
+      closing the window waits for its background jobs, and a job that raises SystemExit no longer leaves the window busy.
+- CHG  Tests: bare `assert` statements in the harness became must(), so `python -O` cannot skip them.
+      tests/test_14_review_fixes.py covers all of the above.
+
 ## CHANGES IN 15.0.0 (over 14.4.9) — right-click Copy ID / Copy link, the format converter, the version helper
 
 - NEW  Right-click Copy ID / Copy link on every search or browse result, queue track, and the heading of an

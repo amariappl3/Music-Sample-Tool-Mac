@@ -69,13 +69,13 @@ export YTMUSIC_PROG
 
 if [ "${1:-}" = "selfcheck" ]; then
     shift
-    if [ ! -f "$DIR/tests/stress_15_0_0.py" ]; then
-        echo "ytmusic: tests/stress_15_0_0.py is missing; the package is incomplete." >&2
+    if [ ! -f "$DIR/tests/stress_15_0_1.py" ]; then
+        echo "ytmusic: tests/stress_15_0_1.py is missing; the package is incomplete." >&2
         exit 1
     fi
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
-    exec "$PY" "$DIR/tests/stress_15_0_0.py" --quick --offline "$@"
+    exec "$PY" "$DIR/tests/stress_15_0_1.py" --quick --offline "$@"
 fi
 
 # exec replaces this shell with the program, so its exit code is the result.

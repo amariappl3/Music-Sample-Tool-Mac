@@ -83,8 +83,8 @@ class Facts:
     """Values read from the package, to compare the docs against."""
 
     root: Path
-    version: str                       # the launcher's version, e.g. "15.0.0"
-    entry_name: str                    # the entry file, e.g. "15.0.0_Linux.py"
+    version: str                       # the launcher's version, e.g. "15.0.1"
+    entry_name: str                    # the entry file, e.g. "15.0.1_Linux.py"
     mpv_minimum: Tuple[int, int, int]  # install.py MIN_MPV
     mpv_constant: Tuple[int, int, int]  # constants.py _MIN_MPV_VERSION
     python_minimum: Tuple[int, int]    # install.py LOCK_PYTHON (the one Python the lock file was built for)
@@ -119,7 +119,7 @@ def load_facts(root: Path) -> Facts:
     entries = [p.name for p in root.iterdir()
                if re.fullmatch(r"\d+\.\d+\.\d+_(Linux|Mac)\.py", p.name)]
     if len(entries) != 1:
-        raise SystemExit(f"check_docs: expected one entry file like 15.0.0_Linux.py, found {sorted(entries)}")
+        raise SystemExit(f"check_docs: expected one entry file like 15.0.1_Linux.py, found {sorted(entries)}")
     entry_name = entries[0]
     version = entry_name.split("_", 1)[0]
 

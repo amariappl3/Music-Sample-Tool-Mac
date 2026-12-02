@@ -1,9 +1,9 @@
 """
-15.0.0 — YouTube Music CLI, split into modules. Hardened input, keep-alive
+15.0.1 — YouTube Music CLI, split into modules. Hardened input, keep-alive
 default, queue=mpv invariant enforced on every queue command, downloads run
 in the background on their own threads.
 
-MODULE MAP (15.0.0)   (the window, ytmusic_gui, has its own map in its __init__.py)
+MODULE MAP (15.0.1)   (the window, ytmusic_gui, has its own map in its __init__.py)
     Each module holds one related job. Lower modules never import higher
     ones (one exception, marked where it happens). cli.py loads the modules
     of a command only when that command runs.
@@ -76,4 +76,4 @@ MODULE MAP (15.0.0)   (the window, ytmusic_gui, has its own map in its __init__.
 Overview: Beginner Guide, chapter "ytmusic_cli/__init__.py".
 """
 
-__version__ = "15.0.0_Mac"
+__version__ = "15.0.1_Mac"
