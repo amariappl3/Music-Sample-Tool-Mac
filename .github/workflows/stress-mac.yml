@@ -10,8 +10,9 @@
 #   3. installs the programs the tool uses, with Homebrew: mpv, ffmpeg, chromaprint, gnupg;
 #   4. runs install.py, which builds .venv from requirements-macos.lock with --require-hashes;
 #   5. installs ruff, mypy and pip-audit from a hash-pinned lock made by tools/lock_dev_tools.py;
-#   6. runs the stress test, with no network use of its own (--offline), on both kinds of Mac:
-#      Apple Silicon (macos-15) and Intel (macos-15-intel);
+#   6. runs the stress test, with no network use of its own (--offline), on Apple Silicon
+#      (macos-15). There is no Intel job: Homebrew no longer builds Intel bottles, so every
+#      program would be compiled from source (over an hour) and the job never finishes;
 #   7. keeps the full report as a download (the "stress-log" artifact), even after a failure.
 #
 # WHEN IT RUNS: on every push to main, on every pull request, once a week (a library or a
@@ -51,13 +52,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50                # a whole run takes about 15; this only ends one that is stuck
     strategy:
-      fail-fast: false            # one kind of Mac failing must not hide the result of the other
+      fail-fast: false            # kept for when a second kind of Mac is added
       matrix:
         include:
           - runner: macos-15
             label: Apple Silicon (arm64)
-          - runner: macos-15-intel
-            label: Intel (x86_64)
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"          # a faster, repeatable install
       HOMEBREW_NO_INSTALL_CLEANUP: "1"

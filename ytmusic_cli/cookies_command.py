@@ -18,6 +18,7 @@ from .constants import (
 )
 from .ui import get_ui
 from .hardening import _clamp_text, _ensure_private_dir, _read_small_file
+from .macos import user_temp_dir
 from .cookie_files import (
     _atomic_write_private, _checked_cookie_file, _checked_cookie_folder, _contexts_for,
     _cookie_defaults, _cookie_folder, _cookie_question, _describe_cookie_text, _keyring_names,
@@ -443,7 +444,12 @@ def _keep_self_test() -> int:
         return ok
     get_ui().say("Checking that gpg-agent can hold a saved login's password (about 6 seconds) ...")
     test_ttl = 3
-    test_home = _ensure_private_dir(_unlocked_dir() / f"keeptest-{secrets.token_hex(6)}")
+    # gpg-agent's socket lives in this folder; a Unix socket path may be at most ~104 characters on a
+    # Mac, and macOS's temp folder alone is ~50, so the folder name is short and a long parent is replaced.
+    parent = _unlocked_dir()
+    if len(str(parent)) + len("/kt-xxxxxx/S.gpg-agent.browser") > 100:
+        parent = user_temp_dir() or parent
+    test_home = _ensure_private_dir(parent / f"kt-{secrets.token_hex(3)}")
     try:
         conf = _GPG_AGENT_CONF.replace(f"cache-ttl {_KEEP_SECONDS}".encode(),
                                        f"cache-ttl {test_ttl}".encode())

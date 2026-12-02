@@ -268,7 +268,11 @@ def timed(label: str):
 
 
 # ---------------------------------------------------------------- isolation
-SCRATCH = Path(tempfile.mkdtemp(prefix="ytm13-stress-"))
+# A Unix socket's path may be at most ~104 characters on a Mac (108 on Linux). macOS's own temp folder
+# (/var/folders/xx/.../T) is already ~50, so the gpg-agent and mpv sockets below it would not fit.
+# On a Mac the throw-away folder therefore goes in the short, real /private/tmp.
+SCRATCH = Path(tempfile.mkdtemp(prefix="ytm13-stress-",
+                                dir=os.path.realpath("/tmp") if sys.platform == "darwin" else None))
 os.chmod(SCRATCH, 0o700)
 HOME, RUNTIME = SCRATCH / "home", SCRATCH / "run"
 WORK = SCRATCH / "w1" / "w2" / "w3" / "w4"       # deep, so "../../x" arguments stay inside SCRATCH
