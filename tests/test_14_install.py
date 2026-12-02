@@ -262,6 +262,7 @@ def main() -> int:
         fake_python(case / ".venv" / "bin" / "python")
         for path in (case, case / ".venv", case / ".venv" / "pyvenv.cfg", case / entry_name):
             path.chmod(0o775 if path.is_dir() else 0o664)
+            os.chown(path, -1, os.getgid())      # a Mac gives new files their folder's group (wheel), not yours
         shim = make_temp_folder("ytm-getent-")
         env = {}
         if only_tools:                                  # a PATH holding only what the launcher needs, no getent

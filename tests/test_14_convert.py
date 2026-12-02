@@ -123,10 +123,16 @@ for key in ("LD_PRELOAD", "BASH_ENV", "LD_LIBRARY_PATH"):
 
 print("\n2. every format into every other (keep)")
 SOURCES = {"wav": ("-c:a", "pcm_s16le"), "mp3": (), "m4a": (), "opus": (), "flac": ()}
-# Homebrew's ffmpeg is built without libvorbis; its own (experimental) vorbis encoder makes the same files.
-_HAS_LIBVORBIS = "libvorbis" in subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True,
-                                               text=True, check=False).stdout
-VORBIS_ARGS = ("-c:a", "libvorbis") if _HAS_LIBVORBIS else ("-c:a", "vorbis", "-strict", "-2")
+# Homebrew's ffmpeg is built without libvorbis, and ffmpeg's own vorbis encoder can write nothing for a short
+# tone. Then the source .ogg is made with Opus audio, which an .ogg file may hold too.
+_ENCODER_LIST = subprocess.run([FFMPEG, "-hide_banner", "-encoders"], capture_output=True, text=True,
+                               check=False).stdout
+if "libvorbis" in _ENCODER_LIST:
+    VORBIS_ARGS = ("-c:a", "libvorbis")
+elif "libopus" in _ENCODER_LIST:
+    VORBIS_ARGS = ("-c:a", "libopus")
+else:
+    VORBIS_ARGS = ("-c:a", "vorbis", "-strict", "-2")
 OGG = ("ogg", VORBIS_ARGS)
 bad_pairs = 0
 total = 0

@@ -479,6 +479,9 @@ else:
     if Path(calculator).exists():
         check("Apple's signature checks accept a system app (Calculator)",
               macos.app_signature_ok(calculator) == (True, ""), str(macos.app_signature_ok(calculator)))
+    # A locked Keychain waits for a person to answer a window. In the tool that wait is long (100 s, 3 tries);
+    # here nobody can answer, so one try of 20 s turns a locked Keychain into a clear failure, not a hang.
+    macos._KEYCHAIN_TIMEOUT, macos._KEYCHAIN_ATTEMPTS = 20.0, 1
     ok, why = macos.keychain_backend_ok()
     if not ok:
         skip("Keychain round trip", why)

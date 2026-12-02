@@ -141,6 +141,22 @@ jobs:
           .venv/bin/python tools/lock_dev_tools.py "$RUNNER_TEMP/devlock" --family macos
           .venv/bin/python -m pip install --require-hashes -r "$RUNNER_TEMP/devlock/dev-macos.txt"
 
+      # The runner's login Keychain is locked and nobody can answer its "allow access" window, so the live
+      # Keychain checks (test_14_macos, section 9) would wait for ever. A fresh, unlocked Keychain, made the
+      # default for this job only, lets them run for real. It holds nothing but the tests' throw-away entries.
+      - name: Make a Keychain the tests may use
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          kc="$RUNNER_TEMP/ci-tests.keychain-db"
+          pw="$(uuidgen)"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security default-keychain -d user -s "$kc"
+          security list-keychains -d user -s "$kc"
+          security default-keychain -d user
+
       # The console output is kept as it is printed, so even a crash before the stress test writes its own
       # --log file leaves a readable report.
       - name: Run the stress test
