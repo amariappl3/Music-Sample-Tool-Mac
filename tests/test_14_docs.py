@@ -173,6 +173,38 @@ def main() -> int:
             check(f"8d a workflow with {label} is reported", any(needle in m for _, _, m in found), str(found))
     check("8d a tree with no workflow folder has nothing to check", checker.check_workflows(PROJECT / "ytmusic_gui")[0] == 0)
 
+    # 8e. pyproject.toml names the same Python as the lock file, and lists only folders that exist.
+    check_pyproject = getattr(checker, "check_pyproject", None)
+    check("8e the checker has a pyproject rule", check_pyproject is not None)
+    if check_pyproject is not None:
+        with tempfile.TemporaryDirectory(prefix="ytm-toml-") as scratch:
+            toml_root = Path(scratch)
+            for folder in ("ytmusic_cli", "ytmusic_gui", "tools", "tests"):
+                (toml_root / folder).mkdir()
+            (toml_root / facts.entry_name).write_text("", encoding="utf-8")
+            good = ('[project]\nname = "ytmusic"\nrequires-python = "==3.14.*"\ndynamic = ["version"]\n\n'
+                    '[tool.ruff]\ntarget-version = "py314"\nextend-exclude = ["tests"]\n\n'
+                    '[tool.mypy]\npython_version = "3.14"\n'
+                    f'files = ["ytmusic_cli", "{facts.entry_name}"]\n')
+            toml = toml_root / "pyproject.toml"
+            toml.write_text(good, encoding="utf-8")
+            n, found = check_pyproject(toml_root, facts)
+            check("8e a pyproject that names Python 3.14 and only real folders is accepted",
+                  n >= 5 and not found, str(found))
+            for label, text, needle in (
+                    ("no requires-python", good.replace('requires-python = "==3.14.*"\n', ""), "requires-python"),
+                    ("an open-ended requires-python", good.replace("==3.14.*", ">=3.14"), "requires-python"),
+                    ("another ruff target", good.replace("py314", "py313"), "target-version"),
+                    ("another mypy Python", good.replace('"3.14"', '"3.13"'), "python_version"),
+                    ("an excluded folder that is gone", good.replace('["tests"]', '["OldFolder"]'), "does not exist"),
+                    ("a checked file that is gone", good.replace(facts.entry_name, "9.9.9_Linux.py"), "does not exist")):
+                toml.write_text(text, encoding="utf-8")
+                _, found = check_pyproject(toml_root, facts)
+                check(f"8e a pyproject with {label} is reported", any(needle in m for _, _, m in found), str(found))
+            toml.write_text("not = [valid", encoding="utf-8")
+            _, found = check_pyproject(toml_root, facts)
+            check("8e a pyproject that cannot be read is reported", any("cannot be read" in m for _, _, m in found), str(found))
+
     # 9. A history document keeps its old version numbers without a report.
     bad = versioning + "\nThe 14.4.4 release was the first with a Mac name.\n"
     check("9 history text with old version numbers is not reported",

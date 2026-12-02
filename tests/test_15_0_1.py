@@ -10,7 +10,8 @@ folder, so your real settings, saved logins, keyring, music library and your
 own gpg-agent are never touched. One small folder, .t13-XXXX, is made inside
 the project folder for the tests that need a folder that is yours and not
 under /tmp; it is deleted at the end. Needs gpg, gpg-connect-agent and gpgconf in
-/usr/bin (Ubuntu has them). Takes about 30 seconds.
+/opt/homebrew/bin or /usr/local/bin (`brew install gnupg` puts them there; a Mac has
+none in /usr/bin). Takes about 30 seconds.
 
 Checks:
   1. each ytmusic_cli module imports on its own (fresh Python each time)

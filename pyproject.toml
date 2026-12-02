@@ -2,9 +2,17 @@
 # Install them, if you like, with:  pip install ruff mypy
 # (stress_15_0_1.py skips a checker that is not installed).
 
+[project]
+# One Python only: the lock files hold wheels built for it (tools/check_docs.py keeps these three lines in step
+# with install.py's LOCK_PYTHON). No dependency list here: requirements.in is the list, the lock file the exact set.
+name = "ytmusic"
+requires-python = "==3.14.*"
+dynamic = ["version"]                      # the version is the entry file's name (tools/bump_version.py)
+
 [tool.ruff]
 line-length = 120
-extend-exclude = ["OldYTMusicAppV", "Subprocesses/Old Subprocesses", "Security & Testing_old", "tests/legacy"]
+target-version = "py314"
+extend-exclude = ["tests/legacy"]
 
 [tool.ruff.lint]
 # E9: the file cannot be read as Python. F (pyflakes): names used but never
@@ -12,6 +20,7 @@ extend-exclude = ["OldYTMusicAppV", "Subprocesses/Old Subprocesses", "Security &
 select = ["E9", "F"]
 
 [tool.mypy]
+python_version = "3.14"
 # Checks that every call passes the right kinds of values. Libraries without
 # type information (yt-dlp, ytmusicapi) are not checked themselves.
 files = ["ytmusic_cli", "ytmusic_gui", "15.0.1_Mac.py", "tools"]

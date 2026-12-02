@@ -21,6 +21,9 @@ Nothing fails when that happens, so this script looks for it. It checks:
      `python@3.14`) equal the values in the code.
   7. Stale phrases: wording that was once correct and must not come back
      (an upgrade-by-hand command, an old file name, a refusal of newer Python).
+  8. pyproject.toml: requires-python, ruff's target and mypy's Python name the
+     one Python the lock file was built for, and every folder or file it
+     lists exists.
 
 It does not check every sentence. A new kind of drift needs a new check
 here, and a test in tests/test_14_docs.py.
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Set, Tuple
@@ -329,6 +333,47 @@ def check_workflows(root: Path) -> Tuple[int, List[Problem]]:
     return checks, problems
 
 
+def check_pyproject(root: Path, facts: Facts) -> Tuple[int, List[Problem]]:
+    """Check pyproject.toml against the Python the lock file was built for and against the folders on disk.
+
+    1. `requires-python` is exactly that Python (`==3.14.*`): the lock file holds wheels for no other.
+    2. ruff's `target-version` and mypy's `python_version` name it too.
+    3. Every `extend-exclude` entry (ruff) and every `files` entry (mypy) exists, so a renamed or
+       removed folder cannot leave a check silently looking at nothing.
+    A missing pyproject.toml is one problem; so is one that cannot be read.
+    Called by: check_package().
+    """
+    name = "pyproject.toml"
+    path = root / name
+    if not path.is_file():
+        return 1, [(name, 0, "file is missing")]
+    try:
+        data = tomllib.loads(read(path))
+    except tomllib.TOMLDecodeError as exc:
+        return 1, [(name, 0, f"cannot be read as TOML: {exc}")]
+    major, minor = facts.python_minimum
+    checks = 0
+    problems: List[Problem] = []
+
+    def need(found: object, wanted: str, what: str) -> None:
+        """Count one check; report `what` when `found` is not `wanted`."""
+        nonlocal checks
+        checks += 1
+        if found != wanted:
+            problems.append((name, 0, f"{what} is {found!r}; it must be {wanted!r} (the Python the lock file was built for)"))
+
+    need(data.get("project", {}).get("requires-python"), f"=={major}.{minor}.*", "requires-python")
+    need(data.get("tool", {}).get("ruff", {}).get("target-version"), f"py{major}{minor}", "[tool.ruff] target-version")
+    need(data.get("tool", {}).get("mypy", {}).get("python_version"), f"{major}.{minor}", "[tool.mypy] python_version")
+    listed = [("[tool.ruff] extend-exclude", entry) for entry in data.get("tool", {}).get("ruff", {}).get("extend-exclude", [])]
+    listed += [("[tool.mypy] files", entry) for entry in data.get("tool", {}).get("mypy", {}).get("files", [])]
+    for where, entry in listed:
+        checks += 1
+        if not (root / entry).exists():
+            problems.append((name, 0, f"{where} lists {entry!r}, which does not exist"))
+    return checks, problems
+
+
 def check_package(root: Path) -> Tuple[int, List[Problem]]:
     """Check every document in DOC_FILES. Returns (checks made, problems)."""
     facts = load_facts(root)
@@ -344,7 +389,8 @@ def check_package(root: Path) -> Tuple[int, List[Problem]]:
             continue
         total += check_document(facts, name, read(path))
     flow_checks, flow_problems = check_workflows(root)
-    return total + flow_checks, facts.problems + flow_problems
+    toml_checks, toml_problems = check_pyproject(root, facts)
+    return total + flow_checks + toml_checks, facts.problems + flow_problems + toml_problems
 
 
 def main(argv: List[str]) -> int:
