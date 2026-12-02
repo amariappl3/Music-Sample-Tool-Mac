@@ -294,6 +294,41 @@ def check_document(facts: Facts, name: str, text: str) -> int:
     return checks
 
 
+def check_workflows(root: Path) -> Tuple[int, List[Problem]]:
+    """Check each GitHub workflow in .github/workflows (only the Mac copy has one; no folder: nothing to check).
+
+    1. Every `uses:` names a full 40-character commit, not a tag a maintainer can move.
+    2. No workflow starts on `pull_request_target` (it would give a fork's code the repository's token).
+    3. Each workflow sets `permissions:` (otherwise the token gets the repository's wide default).
+    4. A tests/<name>.py a workflow runs exists (it is renamed by tools/bump_version.py with each version).
+    Called by: check_package().
+    """
+    checks = 0
+    problems: List[Problem] = []
+    folder = root / ".github" / "workflows"
+    if not folder.is_dir():
+        return 0, problems
+    for path in sorted(folder.glob("*.y*ml")):
+        name = path.relative_to(root).as_posix()
+        text = read(path)
+        for m in re.finditer(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.M):
+            checks += 1
+            if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)):
+                problems.append((name, line_of(text, m.start()),
+                                 f"`uses: {m.group(1)}` is not pinned to a full commit (40 hex digits)"))
+        checks += 1
+        if re.search(r"^\s*pull_request_target\s*:", text, re.M):
+            problems.append((name, 0, "uses pull_request_target, which gives a fork's code the repository's token"))
+        checks += 1
+        if not re.search(r"^permissions\s*:", text, re.M):
+            problems.append((name, 0, "has no top-level `permissions:` (the token would get the wide default)"))
+        for m in re.finditer(r"\btests/([\w.-]+\.py)\b", text):
+            checks += 1
+            if not (root / "tests" / m.group(1)).is_file():
+                problems.append((name, line_of(text, m.start()), f"runs tests/{m.group(1)}, which does not exist"))
+    return checks, problems
+
+
 def check_package(root: Path) -> Tuple[int, List[Problem]]:
     """Check every document in DOC_FILES. Returns (checks made, problems)."""
     facts = load_facts(root)
@@ -308,7 +343,8 @@ def check_package(root: Path) -> Tuple[int, List[Problem]]:
             facts.problems.append((name, 0, "file is missing"))
             continue
         total += check_document(facts, name, read(path))
-    return total, facts.problems
+    flow_checks, flow_problems = check_workflows(root)
+    return total + flow_checks, facts.problems + flow_problems
 
 
 def main(argv: List[str]) -> int:

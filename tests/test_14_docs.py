@@ -149,6 +149,30 @@ def main() -> int:
     check("8c an installer step that upgrades pip is reported",
           mentions(problems_for(checker, facts, "QUICK START.md", bad), "does not upgrade pip"))
 
+    # 8d. GitHub workflows (only the Mac copy has one; the check is the same code in both).
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="ytm-flow-") as scratch:
+        flow_root = Path(scratch)
+        (flow_root / ".github" / "workflows").mkdir(parents=True)
+        (flow_root / "tests").mkdir()
+        (flow_root / "tests" / "stress_1_0_0.py").write_text("", encoding="utf-8")
+        flow = flow_root / ".github" / "workflows" / "x.yml"
+        good = ("on: [push]\npermissions:\n  contents: read\njobs:\n  j:\n    steps:\n"
+                "      - uses: actions/checkout@" + "a" * 40 + "  # v1\n      - run: python tests/stress_1_0_0.py\n")
+        flow.write_text(good, encoding="utf-8")
+        n, found = checker.check_workflows(flow_root)
+        check("8d a workflow pinned to commits, with permissions, running a real test file is accepted",
+              n >= 4 and not found, str(found))
+        for label, text, needle in (
+                ("a tag instead of a commit", good.replace("a" * 40, "v4"), "not pinned"),
+                ("pull_request_target", good.replace("on: [push]", "on:\n  pull_request_target:"), "pull_request_target"),
+                ("no permissions", good.replace("permissions:\n  contents: read\n", ""), "permissions"),
+                ("a test file that is gone", good.replace("stress_1_0_0", "stress_9_9_9"), "does not exist")):
+            flow.write_text(text, encoding="utf-8")
+            _, found = checker.check_workflows(flow_root)
+            check(f"8d a workflow with {label} is reported", any(needle in m for _, _, m in found), str(found))
+    check("8d a tree with no workflow folder has nothing to check", checker.check_workflows(PROJECT / "ytmusic_gui")[0] == 0)
+
     # 9. A history document keeps its old version numbers without a report.
     bad = versioning + "\nThe 14.4.4 release was the first with a Mac name.\n"
     check("9 history text with old version numbers is not reported",

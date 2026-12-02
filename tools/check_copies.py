@@ -48,6 +48,7 @@ MAC_ONLY: dict[str, str] = {
     "tests/test_14_macos.py": "the live Mac checks",
     "tests/test_14_keychain_retry.py": "the Keychain retry checks",
     "tests/test_14_app.py": "the macOS application bundle checks (install.py --app)",
+    ".github/workflows/stress-mac.yml": "runs the stress test on GitHub's Macs (the one deliberate Mac-only workflow)",
 }
 
 # Files on both copies that are expected to differ, with the reason.

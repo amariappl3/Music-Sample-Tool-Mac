@@ -1,0 +1,114 @@
+# stress-mac.yml: runs the whole self-check (tests/stress_15_0_1.py) on GitHub's own Macs.
+#
+# THE MAC COPY ONLY. This file is the one deliberate exception to "both copies hold the same
+# files": the Linux package has no workflow. tools/check_copies.py lists it under MAC_ONLY.
+#
+# WHAT IT DOES, in order (the same steps as QUICK START.md, so a failure here is what a new
+# user would hit):
+#   1. checks out the code, with no stored credentials;
+#   2. installs Python 3.14 (the only version the lock was built for);
+#   3. installs the programs the tool uses, with Homebrew: mpv, ffmpeg, chromaprint, gnupg;
+#   4. runs install.py, which builds .venv from requirements-macos.lock with --require-hashes;
+#   5. installs ruff, mypy and pip-audit from a hash-pinned lock made by tools/lock_dev_tools.py;
+#   6. runs the stress test, with no network use of its own (--offline), on both kinds of Mac:
+#      Apple Silicon (macos-15) and Intel (macos-15-intel);
+#   7. keeps the full report as a download (the "stress-log" artifact), even after a failure.
+#
+# WHEN IT RUNS: on every push to main, on every pull request, once a week (a library or a
+# Homebrew program can change under an unchanged repo), and by hand (Actions tab > Run workflow,
+# with a "quick" choice for a 1-2 minute run).
+#
+# SAFETY: read-only token, no secrets, no pull_request_target (a pull request from a fork runs
+# with no access to anything), every action pinned to a full commit (a tag can be moved, a commit
+# cannot), and nothing is published or pushed.
+name: Stress test (macOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 7 * * 1"          # Mondays, 07:41 UTC
+  workflow_dispatch:
+    inputs:
+      quick:
+        description: "Quick run (fewer repetitions, about 1-2 minutes)"
+        type: boolean
+        default: false
+
+# The token can only read the repository.
+permissions:
+  contents: read
+
+# A newer push cancels the run it replaces, so Macs are not kept busy with old code.
+concurrency:
+  group: stress-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stress:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false            # one kind of Mac failing must not hide the result of the other
+      matrix:
+        include:
+          - runner: macos-15
+            label: Apple Silicon (arm64)
+          - runner: macos-15-intel
+            label: Intel (x86_64)
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"          # a faster, repeatable install
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      QT_QPA_PLATFORM: offscreen            # the window's checks run without a screen
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install the programs the tool uses (Homebrew)
+        run: brew install mpv ffmpeg chromaprint gnupg
+
+      - name: Show what was installed
+        run: |
+          uname -m
+          python3.14 --version
+          for tool in mpv ffmpeg ffprobe fpcalc gpg; do
+            printf '%-8s' "$tool"; command -v "$tool"
+          done
+          mpv --version | head -1
+
+      - name: Build the private environment (install.py, hash-checked)
+        run: python3.14 install.py
+
+      - name: Install the developer tools (ruff, mypy, pip-audit), hash-checked
+        run: |
+          .venv/bin/python tools/lock_dev_tools.py "$RUNNER_TEMP/devlock" --family macos
+          .venv/bin/python -m pip install --require-hashes -r "$RUNNER_TEMP/devlock/dev-macos.txt"
+
+      - name: Run the stress test
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          quick=""
+          if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
+          .venv/bin/python tests/stress_15_0_1.py --offline --no-color $quick \
+            --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt"
+
+      - name: Keep the full report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: stress-log-${{ matrix.runner }}
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: warn
+          retention-days: 30
