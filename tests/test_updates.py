@@ -14,8 +14,9 @@ Checks:
   2. versions: parsing and order
   3. the gates: changed tracked file, untracked file, wrong branch, world-writable folder,
      missing signers file
-  4. check(): up to date; a newer signed version; unsigned, unknown key, older version, same
-     version, diverged copy, an OpenPGP signature header; .git/config's origin and GIT_* variables are ignored
+  4. check(): up to date; a newer signed version; unsigned, unknown key, OpenPGP key, older version, same
+     version, diverged copy, a forged OpenPGP signature header; .git/config's origin and GIT_* variables
+     are ignored
   5. apply_update(): installs exactly the commit that was checked even after the server moved on;
      a planted hook is not run; dry run, the lock, a running downloader and a changed copy refuse;
      a failing install.py is rolled back
@@ -80,11 +81,31 @@ sys.exit(int(code.read_text()) if code.exists() else 0)
 """
 
 
-def release(version: str, *, key: Path | None = GOOD_KEY, note: str = "") -> str:
-    """Commit `version` in the release folder (signed with `key`, or unsigned), push it, return its id."""
+def make_pgp_key() -> str | None:
+    """A fresh OpenPGP key in a scratch keyring (GNUPGHOME set to it); its fingerprint, or None without gpg."""
+    if shutil.which("gpg") is None:
+        return None
+    home = SCRATCH / "gnupg"
+    home.mkdir(mode=0o700)
+    os.environ["GNUPGHOME"] = str(home)
+    subprocess.run(["gpg", "--batch", "-q", "--passphrase", "", "--quick-gen-key", "Other <o@th.er>",
+                    "ed25519", "sign", "never"], check=True, capture_output=True)
+    listing = subprocess.run(["gpg", "--list-keys", "--with-colons"], check=True, capture_output=True,
+                             text=True).stdout
+    return next(line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:"))
+
+
+def release(version: str, *, key: Path | str | None = GOOD_KEY, note: str = "") -> str:
+    """Commit `version` in the release folder, push it, return its id.
+
+    `key`: a Path signs with that ssh key, a str with that OpenPGP fingerprint, None leaves it unsigned.
+    """
     (RELEASE / "ytmusic_cli" / "constants.py").write_text(f'__version__ = "{version}_Linux"\n# {note}\n')
     git(RELEASE, "add", ".")
-    sign = ["-c", f"user.signingkey={key}", "commit", "-S"] if key else ["commit"]
+    if isinstance(key, str):
+        sign = ["-c", "gpg.format=openpgp", "-c", f"user.signingkey={key}", "commit", "-S"]
+    else:
+        sign = ["-c", f"user.signingkey={key}", "commit", "-S"] if key else ["commit"]
     git(RELEASE, *sign, "-qm", f"release {version} {note}")
     git(RELEASE, "push", "-q", str(SERVER), "HEAD:main")
     return git(RELEASE, "rev-parse", "HEAD")
@@ -145,7 +166,7 @@ try:
 
     print("3. the gates")
     copy = fresh_copy()
-    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.1.1_Linux"\n# edited\n')
+    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.1.2_Linux"\n# edited\n')
     s = status_of(copy)
     check("a changed tracked file blocks", s.blocked_reason is not None and "uncommitted" in s.blocked_reason,
           s.blocked_reason)
@@ -198,6 +219,27 @@ try:
     s = status_of(copy_at(first))
     check("a commit signed by an unknown key is refused", not s.behind and s.blocked_reason is not None
           and "not signed" in s.blocked_reason, s.blocked_reason)
+    pgp = make_pgp_key()
+    if pgp is None:
+        print("  SKIP  OpenPGP-signed commit (no gpg)")
+    else:
+        pgp_commit = release("15.0.5", key=pgp, note="openpgp")
+        plain = subprocess.run(["git", "-c", "gpg.format=ssh", "-c",
+                                f"gpg.ssh.allowedSignersFile={SCRATCH / 'nowhere'}", "verify-commit", pgp_commit],
+                               cwd=RELEASE, capture_output=True)
+        check("(setup) plain verify-commit accepts the OpenPGP commit, so the next check means something",
+              plain.returncode == 0, plain.stderr)
+        s = status_of(copy_at(first))
+        check("a commit signed by an OpenPGP key in your own keyring is refused",
+              not s.behind and s.blocked_reason is not None and "not signed" in s.blocked_reason, s.blocked_reason)
+    heads = updates._signature_headers
+    check("signature headers: one ssh gpgsig is read",
+          heads("tree t\ngpgsig -----BEGIN SSH SIGNATURE-----\n abc\n -----END SSH SIGNATURE-----\n\nmsg")
+          == [("gpgsig", "-----BEGIN SSH SIGNATURE-----")])
+    check("signature headers: a gpgsig-sha256 and a PGP one are both seen",
+          heads("tree t\ngpgsig -----BEGIN SSH SIGNATURE-----\n a\ngpgsig-sha256 -----BEGIN PGP SIGNATURE-----\n"
+                " b\n\ngpgsig in the message") == [("gpgsig", "-----BEGIN SSH SIGNATURE-----"),
+                                                    ("gpgsig-sha256", "-----BEGIN PGP SIGNATURE-----")])
     # A commit whose signature header is OpenPGP must be refused before git (and gpg) are asked.
     signed = release("15.0.5", note="to forge")
     raw = git(RELEASE, "cat-file", "commit", signed)
@@ -209,8 +251,8 @@ try:
     check("a commit with an OpenPGP signature header is refused", not s.behind and s.blocked_reason is not None
           and "not signed" in s.blocked_reason, s.blocked_reason)
     check("the updater's git cannot start gpg or gpgsm",
-          "gpg.program=/usr/bin/false" in updates._Git(copy, SOURCE).prefix
-          and "gpg.x509.program=/usr/bin/false" in updates._Git(copy, SOURCE).prefix)
+          all(f"{key}={os.devnull}" in updates._Git(copy, SOURCE).prefix
+              for key in ("gpg.program", "gpg.openpgp.program", "gpg.x509.program")))
     git(RELEASE, "reset", "-q", "--hard", signed)
     git(RELEASE, "push", "-q", "-f", str(SERVER), "HEAD:main")
     ahead = fresh_copy()

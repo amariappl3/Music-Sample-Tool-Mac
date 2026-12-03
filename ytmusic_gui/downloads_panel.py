@@ -100,7 +100,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
 
         Called by: DownloadsPanel.__init__().
         """
-        self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
+        self.target = text_box("A link or ID, or (for a song or podcast) what to search for", _MAX_QUERY)
         self.kind = QComboBox()
         for kind in DOWNLOAD_KINDS:
             self.kind.addItem(kind.capitalize(), kind)
@@ -109,7 +109,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.audio_format.addItem(f"Default ({self._default_format})", None)
         for fmt in AUDIO_FORMATS:
             self.audio_format.addItem(fmt, fmt)
-        self.kind.setToolTip("What the link or ID is: a song, an album or a playlist")
+        self.kind.setToolTip("What the link or ID is: a song (or episode), an album, a playlist or a podcast")
         self.audio_format.setToolTip("The format you would like. It is a preference, not a promise: YouTube decides "
                                      "what it offers, and the file may be converted from it. Picked here: the "
                                      "next download only (--format); Make default keeps it for every download "
@@ -415,7 +415,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             self.download(target, str(self.kind.currentData()), target)
 
     def download(self, target: str, kind: str, label: str) -> None:
-        """Queue `target` (a song, album or playlist) with the background downloader.
+        """Queue `target` (a song or episode, album, playlist or podcast) with the background downloader.
 
         Album gaps are filled the way you choose in a dialog; hidden album
         tracks may offer your auth file (services.start_download).

@@ -289,24 +289,75 @@ mine_actions = library_moves.sweep_leftovers(foreign_root, now=far_future)
 check("S-L8 sweep: the same items, owned by you, are cleaned up",
       len(mine_actions) == 2 and not foreign_staging.exists() and not foreign_retag.exists())
 
-race_root = ROOT / "sweep-race"
-race_root.mkdir()
-race_backup = race_root / ".Song.m4a.0badc0de.old"
-race_backup.write_bytes(b"OLD-FILE")
-real_link = os.link
+import errno  # noqa: E402
+
+state_files = importlib.import_module("ytmusic_cli.state_files")
+real_link, real_open, real_renameat2 = os.link, os.open, state_files._renameat2()
 
 
-def link_after_new_file(src, dst, **kwargs):
-    """What happens when a new file takes the original name just before the backup is put back."""
-    Path(dst).write_bytes(b"NEW-FILE")
-    return real_link(src, dst, **kwargs)
+def no_link(src, dst, **kwargs):
+    """A file system without hard links (exFAT, vfat, SMB)."""
+    raise OSError(errno.EPERM, "Operation not permitted")
 
 
-with mock.patch.object(os, "link", link_after_new_file):
-    race_actions = library_moves.sweep_leftovers(race_root, now=far_future)
-check("S-L8 sweep: a file that took the original name meanwhile is NOT overwritten by the backup",
-      (race_root / "Song.m4a").read_bytes() == b"NEW-FILE" and not race_backup.exists() and len(race_actions) == 1,
-      f"{race_actions}")
+@contextmanager
+def move_step(step, race=None):
+    """Make _move_no_replace use only `step` ("renameat2", "link" or "placeholder"); `race(dst)` runs just before it."""
+    def rename2(fd1, src, fd2, dst, flags):
+        if race:
+            race(os.fsdecode(dst))
+        return real_renameat2(fd1, src, fd2, dst, flags)
+
+    def link(src, dst, **kwargs):
+        if race:
+            race(dst)
+        return real_link(src, dst, **kwargs)
+
+    def open_(path, flags, *args):
+        if race and step == "placeholder" and flags & os.O_EXCL and not Path(path).name.startswith("."):
+            race(path)   # only the placeholder for the final name, not a hidden temporary file
+        return real_open(path, flags, *args)
+    with mock.patch.object(state_files, "_renameat2", lambda: rename2 if step == "renameat2" else None), \
+         mock.patch.object(os, "link", link if step == "link" else no_link), \
+         mock.patch.object(os, "open", open_):
+        yield
+
+
+steps = ["link", "placeholder"] + (["renameat2"] if real_renameat2 is not None else [])
+for step in steps:
+    race_root = ROOT / f"sweep-race-{step}"
+    race_root.mkdir()
+    race_backup = race_root / ".Song.m4a.0badc0de.old"
+    race_backup.write_bytes(b"OLD-FILE")
+    with move_step(step, race=lambda dst: Path(dst).write_bytes(b"NEW-FILE")):
+        race_actions = library_moves.sweep_leftovers(race_root, now=far_future)
+    check(f"S-L8 sweep ({step}): a file that took the original name meanwhile is NOT overwritten by the backup",
+          (race_root / "Song.m4a").read_bytes() == b"NEW-FILE" and not race_backup.exists()
+          and len(race_actions) == 1, f"{race_actions}")
+
+    plain_root = ROOT / f"sweep-restore-{step}"
+    plain_root.mkdir()
+    plain_backup = plain_root / ".Song.m4a.0badc0de.old"
+    plain_backup.write_bytes(b"OLD-FILE")
+    with move_step(step):
+        plain_actions = library_moves.sweep_leftovers(plain_root, now=far_future)
+    check(f"R1 sweep ({step}): a backup whose name is free is put back (also without hard links)",
+          (plain_root / "Song.m4a").read_bytes() == b"OLD-FILE" and not plain_backup.exists()
+          and plain_actions == [f"put the old file back at {plain_root / 'Song.m4a'}"], f"{plain_actions}")
+
+    undo_dir = ROOT / f"put-back-{step}"
+    undo_dir.mkdir()
+    old_copy, name = undo_dir / ".Song.m4a.0badc0de.old", undo_dir / "Song.m4a"
+    old_copy.write_bytes(b"OLD-FILE")
+    with move_step(step, race=lambda dst: Path(dst).write_bytes(b"OTHER-JOB")):
+        library_moves._put_back(old_copy, name)
+    check(f"L1 undo ({step}): putting a backup back never overwrites a file that took the name",
+          name.read_bytes() == b"OTHER-JOB" and old_copy.read_bytes() == b"OLD-FILE")
+    name.unlink()
+    with move_step(step):
+        library_moves._put_back(old_copy, name)
+    check(f"L1 undo ({step}): with the name free the backup is put back",
+          name.read_bytes() == b"OLD-FILE" and not old_copy.exists())
 
 from ytmusic_cli import notes_bundle  # noqa: E402
 
@@ -315,6 +366,31 @@ for bad in (".hidden/Song.m4a", "Artist/.Song.m4a.0badc0de.old", ".yt-staging-x/
             "Artist/Song.retag.m4a", "Artist/Song.notetag.mp3", "Artist/.Song.m4a"):
     check(f"S-L8 bundle: {bad!r} is refused (hidden part or the tool's own temporary name)",
           not notes_bundle._rel_ok(bad))
+
+import io  # noqa: E402
+import zipfile  # noqa: E402
+
+bundle_bytes = io.BytesIO()
+with zipfile.ZipFile(bundle_bytes, "w") as zf:
+    zf.writestr("tracks/Song.m4a", b"FROM-BUNDLE")
+for step in steps:
+    bundle_dir = ROOT / f"bundle-{step}"
+    bundle_dir.mkdir()
+    with zipfile.ZipFile(bundle_bytes) as zf, move_step(step, race=lambda dst: Path(dst).write_bytes(b"MINE")):
+        try:
+            notes_bundle._copy_member(zf, zf.getinfo("tracks/Song.m4a"), bundle_dir / "Song.m4a", 1 << 20)
+            raced = None
+        except notes_bundle.YTMusicWrapperError as exc:
+            raced = str(exc)
+    check(f"L2 bundle ({step}): a file that appears while importing is never overwritten",
+          raced is not None and (bundle_dir / "Song.m4a").read_bytes() == b"MINE"
+          and [p.name for p in bundle_dir.iterdir()] == ["Song.m4a"], f"{raced}")
+    (bundle_dir / "Song.m4a").unlink()
+    with zipfile.ZipFile(bundle_bytes) as zf, move_step(step):
+        size = notes_bundle._copy_member(zf, zf.getinfo("tracks/Song.m4a"), bundle_dir / "Song.m4a", 1 << 20)
+    check(f"L2 bundle ({step}): an import with the name free writes the track",
+          size == 11 and (bundle_dir / "Song.m4a").read_bytes() == b"FROM-BUNDLE"
+          and [p.name for p in bundle_dir.iterdir()] == ["Song.m4a"])
 
 print("all passed" if not fails else f"{len(fails)} failed: {fails}", flush=True)
 sys.exit(1 if fails else 0)

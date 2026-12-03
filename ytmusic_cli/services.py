@@ -328,14 +328,14 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
                    album_fill: Optional[str] = None, video: bool = False,
                    skip_existing: bool = True, never_ask: bool = False,
                    login: Optional[str] = None) -> list[str]:
-    """Queue a song, album or playlist with the background downloader; return what to say.
+    """Queue a song, an episode, an album, a playlist or a podcast with the background downloader; return what to say.
 
-        target         a link or ID, or (for a song) search words
-        kind           "song", "album" or "playlist"                --kind
+        target         a link or ID, or (for a song or podcast) search words
+        kind           "song", "album", "playlist" or "podcast"    --kind
         audio_format   one of AUDIO_FORMATS; None: the saved default   --format
         audio_quality  one of AUDIO_QUALITIES[format]; None: saved     --quality
         index          which search result (song search)             --index
-        limit          most tracks of a playlist                     --limit
+        limit          most tracks of a playlist, or episodes of a podcast  --limit
         album_fill     how to fill album gaps (None: ask)            --album-fill
         video          keep the video stream too                     --video
         skip_existing  False: download again and replace             --no-skip-existing
@@ -782,7 +782,7 @@ def open_link(yt: YouTubeMusic, text: str, limit: int = 100) -> Listing:
     """What a pasted link or ID holds, as rows: a playlist's or album's tracks, a podcast's episodes, a song, an
     episode, an artist.
 
-    `limit` caps a playlist's tracks (--limit). Raises YTMusicWrapperError
+    `limit` caps a playlist's tracks or a podcast's episodes (--limit). Raises YTMusicWrapperError
     for anything that is not a YouTube link or ID, or when YouTube Music
     has no such item.
     Called by: the window's search box (a link instead of words), and Open.
@@ -915,10 +915,10 @@ _NOTABLE = {"song": "song", "video": "song", "episode": "song", "album": "album"
 def note_key_for(kind: str, item_id: str) -> Optional[str]:
     """The note key of a row (a search result, a listing's track, a queue entry), or None.
 
-    None for a row that cannot have a note (a kind with no notes, a
-    damaged ID); an episode is noted as a song, a podcast as a podcast: the window then shows the Notes box switched off. An
-    album row in its playlist form (OLAK5uy_) has no key here: opening it
-    gives the album's own ID, which does.
+    An episode (or a video) is noted as a song, a podcast as a podcast. None for a row that cannot
+    have a note (a kind with no notes, a damaged ID): the window then shows the Notes box switched
+    off. An album row in its playlist form (OLAK5uy_) has no key here: opening it gives the album's
+    own ID, which does.
     Called by: the window's Notes box.
     """
     kind = _NOTABLE.get(kind, "")
@@ -996,7 +996,7 @@ def listing_item(listing: Optional["Listing"]) -> Optional[tuple[str, str]]:
 
 
 def note_key_for_listing(listing: "Listing") -> Optional[str]:
-    """The note key of a whole listing (the album, playlist, artist or song shown), or None.
+    """The note key of a whole listing (the album, playlist, podcast, artist, song or episode shown), or None.
 
     None for related tracks and charts (not one item), or a listing
     without a link. Worked out offline from its link (notes.note_key).

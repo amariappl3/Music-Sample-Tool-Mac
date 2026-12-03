@@ -161,7 +161,8 @@ def update_copies(key: str, library_root: Path, *, store: Optional[NotesStore] =
         done.append(_write_sidecar(audio, video_id, note, title))
     if tags_on:
         done.append(_write_comment(audio, video_id, note))
-    _trace("update_copies", f"{key}: {', '.join(d for d in done if d) or 'nothing to do'}")
+    changed = sum(1 for d in done if d)          # counts and the kind only: a trace never shows an ID or a title
+    _trace("update_copies", f"{key.partition(':')[0]}: {changed} cop{'y' if changed == 1 else 'ies'} changed")
     return [d for d in done if d]
 
 

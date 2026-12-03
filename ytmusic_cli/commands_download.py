@@ -78,7 +78,7 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
                          offered when tracks are hidden) + _complete_album()
         kind "playlist"  resolve_playlist(), up to `limit` tracks
         kind "podcast"   resolve_podcast(), up to `limit` episodes, newest first; saved under Podcasts/<show>/
-    A song ID that YouTube Music calls a podcast episode is saved the same way.
+    A song (an ID, or a search result) that YouTube Music calls a podcast episode is saved the same way.
     Returns (the client to use from here on, the plan). An album or a
     playlist with nothing playable gives an empty plan.tracks; the caller
     says so.
@@ -168,7 +168,7 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
 def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     """The `download` command.
 
-    Step 1: build the track list from --kind (song, album or playlist).
+    Step 1: build the track list from --kind (song, album, playlist or podcast; an episode is a song).
     Step 2: queue it with the background downloader and return at once
             (section 8b); with --wait, hand it to download_tracks() and
             wait in this terminal instead.

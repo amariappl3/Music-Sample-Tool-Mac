@@ -76,7 +76,7 @@ class SearchPanel(QWidget):
         self.playlist_limit = number_box(1, _MAX_LIMIT, 100)
         for label, widget in (("Play:", self.video), ("", self.skip_current), ("", self.pause_at_start),
                               ("", self.no_queue), ("Album gaps (--album-fill):", self.album_fill),
-                              ("Playlist tracks to add (--limit):", self.playlist_limit)):
+                              ("Playlist tracks / podcast episodes (--limit):", self.playlist_limit)):
             self.options.add_row(label, widget)
 
         top = QHBoxLayout()

@@ -90,11 +90,11 @@ def make_key(kind: str, item_id: str) -> str:
     item_id = _strip_control(str(item_id or "")).strip()
     if kind == "playlist" and item_id.startswith("VL"):
         item_id = item_id[2:]
-    if kind == "podcast":
+    elif kind == "podcast":
         item_id = podcast_id(item_id)
     key = f"{kind}:{item_id}"
     if not _valid_key(key):
-        raise YTMusicWrapperError(f"Notes are for songs, albums, playlists and artists; {kind!r} "
+        raise YTMusicWrapperError(f"Notes are for songs, episodes, albums, playlists, podcasts and artists; {kind!r} "
                                   f"{_clamp_text(item_id, 40)!r} is not one.")
     return key
 

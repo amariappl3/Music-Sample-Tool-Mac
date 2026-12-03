@@ -5,8 +5,9 @@ Covers:
      key for an episode is a song's key;
   2. search rows: a podcast row and an episode row become SearchResults (the show is the episode's album);
   3. get_podcast / resolve_podcast: links added, newest or oldest first, `limit` kept, a bad order refused;
-  4. the commands: `queue add --kind podcast` (with and without --order), a podcast ID refused as a song,
-     an episode's browse ID played as its video;
+  4. the commands: `queue add --kind podcast` (with and without --order, asked or not: --json never asks),
+     a podcast ID refused as a song, an episode's browse ID played as its video, an episode picked from a
+     search downloaded under Podcasts/;
   5. downloads: an episode goes to <library>/Podcasts/<show>/, and the background downloader accepts the
      new `podcast` field (and a request without it);
   6. copy ID / link for a podcast and an episode; mpv refuses a podcast as a single stream.
@@ -22,7 +23,9 @@ PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT))
 os.environ.setdefault("HOME", tempfile.mkdtemp(prefix="t14-pod-home-"))
 
-from ytmusic_cli import commands_queue, hardening, notes, services, ytmusic_api  # noqa: E402
+from ytmusic_cli import commands_download, commands_queue, hardening, notes, services, ytmusic_api  # noqa: E402
+from ytmusic_cli.models import SearchResult  # noqa: E402
+from ytmusic_cli.ui import TerminalUI, set_ui  # noqa: E402
 from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
 from ytmusic_cli.download_types import TrackTask, _TrackNames  # noqa: E402
 from ytmusic_cli.background import _task_from_dict  # noqa: E402
@@ -84,6 +87,15 @@ check("1a a /podcast/ link is a podcast",
 check("1b an MPSP ID is a podcast, named by its playlist ID", notes.link_kind("MPSP" + SHOW_ID) == ("podcast", SHOW_ID))
 check("1c an MPED ID is an episode, named by its video ID", notes.link_kind("MPED" + EP[0]) == ("episode", EP[0]))
 check("1d an episode is noted as a song", notes.make_key("episode", EP[0]) == notes.make_key("song", EP[0]))
+check("1f an episode ID with no digit or '_' is still an ID (about 1 in 8 are)",
+      hardening.episode_video_id("MPEDabcdefghijk") == "abcdefghijk"
+      and hardening._looks_like_id_or_url("MPEDabcdefghijk")
+      and notes.link_kind("MPEDabcdefghijk") == ("episode", "abcdefghijk"))
+check("1g MPED with the wrong length is not an episode", hardening.episode_video_id("MPEDabc") is None)
+check("1h a podcast note key drops MPSP however it is given",
+      notes.make_key("podcast", "MPSP" + SHOW_ID) == notes.make_key("podcast", SHOW_ID) == f"podcast:{SHOW_ID}")
+check("1i /podcast/ only in a link's query is not a podcast page",
+      notes.link_kind(f"https://music.youtube.com/playlist?list={SHOW_ID}&x=/podcast/")[0] == "playlist")
 check("1e podcast_url and podcast_id agree", hardening.podcast_url(SHOW_ID).endswith("/podcast/" + SHOW_ID)
       and hardening.podcast_id("MPSP" + SHOW_ID) == SHOW_ID)
 
@@ -121,6 +133,61 @@ check("4b a podcast ID is refused as a song",
 api.resolve_song_entry = lambda target: target                    # what the song branch is handed
 got = commands_queue._resolve_queue_target(api, "MPED" + EP[0], "song", 1, 3)
 check("4c an episode's browse ID is queued as its video", got == [EP[0]], got)
+
+
+
+class AskingUI(TerminalUI):
+    """A person at a terminal who would pick "oldest first"; records whether a menu was shown."""
+
+    def __init__(self):
+        self.asked = False
+        self.said = []
+
+    def interactive(self):
+        """Someone is there to answer."""
+        return True
+
+    def choose(self, question, options, *, on_no_answer):
+        """Note that a menu was shown, and pick the second option."""
+        self.asked = True
+        return 1
+
+    def say(self, text="", *, error=False):
+        """Keep the message instead of printing it."""
+        self.said.append(text)
+
+
+asking = AskingUI()
+set_ui(asking)
+try:
+    got = commands_queue._resolve_queue_target(api, SHOW_ID, "podcast", 1, 3, interactive=False)
+    check("4d with no one to ask (--json) no menu is shown and the newest go first",
+          not asking.asked and [e.video_id for e in got] == EP and any("--order oldest" in t for t in asking.said),
+          asking.said)
+    got = commands_queue._resolve_queue_target(api, SHOW_ID, "podcast", 1, 3, interactive=True)
+    check("4e with someone to ask the menu is shown and its answer used",
+          asking.asked and [e.video_id for e in got] == EP[::-1])
+    asking.asked = False
+    api.search_or_reuse = lambda *a, **k: []
+    try:
+        commands_queue.queue_add(api, Path(tempfile.mkdtemp(prefix="t14-pod-q-")), SHOW_ID, "podcast", 1, 3,
+                                 ask=False)
+    except (YTMusicWrapperError, OSError):   # only whether a menu was shown matters here
+        pass
+    check("4f queue_add(ask=False), as --json calls it, shows no menu", not asking.asked)
+finally:
+    set_ui(TerminalUI())
+
+searched = SearchResult(type="episode", id=EP[0], title="Episode 3", artists=["The Show"], album="The Show")
+api.search_or_reuse = lambda *a, **k: [searched]
+api.get_song = lambda vid: {"videoDetails": {"videoId": vid, "title": "Episode 3", "author": "The Show"}}
+_yt, plan = commands_download._collect_download(api, "", "song", use_last=True)
+check("4g an episode picked from a search (download --use-last) is filed under Podcasts/",
+      EP[0] in plan.podcast_ids and plan.album_map[EP[0]] == "The Show", plan.podcast_ids)
+searched = SearchResult(type="song", id=EP[1], title="A song", artists=["Singer"], album="Album")
+api.search_or_reuse = lambda *a, **k: [searched]
+_yt, plan = commands_download._collect_download(api, "", "song", use_last=True)
+check("4h a song picked from a search is not", not plan.podcast_ids and plan.album_map[EP[1]] == "Album")
 
 # 5. downloads -----------------------------------------------------------------------------------------------
 root = Path(tempfile.mkdtemp(prefix="t14-pod-lib-"))

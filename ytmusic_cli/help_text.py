@@ -859,7 +859,8 @@ SECURITY
     "queue": """\
 queue - persistent editable queue backed by mpv's playlist
 
-    {prog} queue add TARGET [--kind song|album|playlist]
+    {prog} queue add TARGET [--kind song|album|playlist|podcast] [--index N]
+                            [--limit N] [--order newest|oldest]
     {prog} queue list [--watch]     numbered; '>' marks the playing track; a track
                                     whose stream link yt-dlp refused says so
     {prog} queue list --refusals    the saved log of refused stream links
@@ -883,6 +884,12 @@ queue - persistent editable queue backed by mpv's playlist
     dying. Downloaded tracks are played from disk; if a downloaded file
     is later deleted the entry falls back to streaming.
 
+    --kind podcast   adds a show's episodes (up to --limit); a song ID
+                     or search result that is an episode is added as a song.
+    --order newest|oldest
+                     for a podcast: which episodes go first. Without it you
+                     are asked; with no one to ask (a script, --json) the
+                     newest go first. Ignored for other kinds.
     --start N        begin at entry N (1-based); earlier entries stay
                      in the playlist.
     --no-clear       append to a running playlist instead of replacing.
@@ -1228,12 +1235,12 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (15.1.1_Mac; program version 15.1.1)
+ON A MAC (15.1.2_Mac; program version 15.1.2)
 
 This Mac package is built on Linux, and its tests have also been run on a
 real macOS machine (GitHub's hosted Apple Silicon Mac). Not covered there:
 the Keychain's "allow access" question (it needs a person to click) and
-Intel Macs. On your Mac, `python3 tests/stress_15_1_1.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
+Intel Macs. On your Mac, `python3 tests/stress_15_1_2.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
 it checks macOS itself (Keychain, signatures, the private folder).
 Report anything it says failed.
 
@@ -1435,7 +1442,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{version}" becomes the program version, "{prog}" in the text becomes the command name (constants.PROG): the
-    file name run with python, for example "python 15.1.1_Mac.py".
+    file name run with python, for example "python 15.1.2_Mac.py".
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

@@ -200,16 +200,16 @@ class ResultsView(QWidget):
         self.play_button = primary(QPushButton("Play"))
         self.play_button.setToolTip("Play the selected song now (double-click does the same)")
         self.add_button = QPushButton("Add to queue")
-        self.add_button.setToolTip("Add the selected song, album or playlist to the end of the queue")
+        self.add_button.setToolTip("Add the selected song, episode, album, playlist or podcast to the end of the queue")
         self.download_button = QPushButton("Download")
         self.download_button.setToolTip("Download into your library (format: see the Downloads page)")
         self.open_button = QPushButton("Open")
-        self.open_button.setToolTip("List the tracks of the selected album or playlist, or an artist's page "
-                                    "(double-click does the same)")
+        self.open_button.setToolTip("List the tracks of the selected album or playlist, a podcast's episodes, "
+                                    "or an artist's page (double-click does the same)")
         self.add_all_button = QPushButton("Add all")
-        self.add_all_button.setToolTip("Add the whole album or playlist shown to the queue")
+        self.add_all_button.setToolTip("Add the whole album, playlist or podcast shown to the queue")
         self.download_all_button = QPushButton("Download all")
-        self.download_all_button.setToolTip("Download the whole album or playlist shown")
+        self.download_all_button.setToolTip("Download the whole album, playlist or podcast shown")
 
         actions = QHBoxLayout()
         for button in (self.back_button, self.play_button, self.add_button, self.download_button,
@@ -397,7 +397,7 @@ class ResultsView(QWidget):
     # ---- acting on the rows ---------------------------------------------
 
     def _double_clicked(self, _item: QListWidgetItem) -> None:
-        """Play a song or video; open an album, playlist or artist.
+        """Play a song, video or episode; open an album, playlist, podcast or artist.
 
         Called by: Qt (a slot connected in ResultsView.__init__()).
         """
@@ -410,7 +410,7 @@ class ResultsView(QWidget):
             self.open_selected()
 
     def play_selected(self) -> None:
-        """Ask for the selected song or video to be played.
+        """Ask for the selected song, video or episode to be played.
 
         Called by: ResultsView._double_clicked(), and Qt (a slot connected in ResultsView.__init__()).
         """
@@ -419,7 +419,7 @@ class ResultsView(QWidget):
             self.play_requested.emit(chosen)
 
     def add_selected(self) -> None:
-        """Ask for the selected song, album or playlist to be added to the queue.
+        """Ask for the selected song, episode, album, playlist or podcast to be added to the queue.
 
         Called by: Qt (a slot connected in ResultsView.__init__()).
         """
@@ -428,7 +428,7 @@ class ResultsView(QWidget):
             self.add_requested.emit(chosen.url or chosen.id, QUEUE_KIND[chosen.type], chosen.title)
 
     def download_selected(self) -> None:
-        """Ask for the selected song, album or playlist to be downloaded.
+        """Ask for the selected song, episode, album, playlist or podcast to be downloaded.
 
         Called by: Qt (a slot connected in ResultsView.__init__()).
         """
@@ -437,7 +437,7 @@ class ResultsView(QWidget):
             self.download_requested.emit(chosen.url or chosen.id, QUEUE_KIND[chosen.type], chosen.title)
 
     def open_selected(self) -> None:
-        """Ask for the selected album, playlist or artist to be listed here.
+        """Ask for the selected album, playlist, podcast or artist to be listed here.
 
         Called by: ResultsView._double_clicked(), and Qt (a slot connected in ResultsView.__init__()).
         """
@@ -446,7 +446,7 @@ class ResultsView(QWidget):
             self.open_requested.emit(chosen.url or chosen.id, chosen.title)
 
     def _whole(self, signal: SignalInstance) -> None:
-        """Add all / Download all: the album or playlist being shown, as one item.
+        """Add all / Download all: the album, playlist or podcast being shown, as one item.
 
         Called by: Qt (a slot connected in ResultsView.__init__()).
         """

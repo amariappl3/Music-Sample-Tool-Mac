@@ -57,6 +57,26 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 15.1.2 (over 15.1.1) — the Linux copy's review fixes: no-overwrite restores, --json never asks
+
+    - SEC  Putting a file back never overwrites one that took its name in the meantime. 15.1.1 fixed the
+           sweep's backup restore only, and its last resort (no exclusive rename on the drive) still checked
+           the name and then renamed. Now the sweep, the undo of a download (library_moves._put_back) and a
+           notes-bundle import all move with state_files._move_no_replace: renamex_np RENAME_EXCL on a Mac
+           (renameat2 RENAME_NOREPLACE on Linux), else a hard link, else an O_EXCL placeholder. The new file stays.
+    - SEC  The update signature check from 15.1.1 is the shared one (updates._signed_by_listed_key): any
+           gpgsig* header other than one ssh signature is refused, and gpg.program, gpg.openpgp.program and
+           gpg.x509.program are /dev/null.
+    - FIX  `queue add --kind podcast --json` no longer shows the "which episodes first" menu (nor the album
+           gaps menu) at a terminal: --json never asks, as documented.
+    - FIX  Trace lines (YTMUSIC_TRACE) for note copies and the episode show lookup name the kind and a count,
+           never an ID or file name.
+    - HELP `help queue` lists --kind podcast and --order. Stale docstrings, "Called by" lines and window
+           tooltips now name podcasts and episodes; the shortcuts list says double-click opens an album.
+           parse_version's docstring example is a fixed version, so a version bump no longer breaks it.
+    - TEST An OpenPGP-signed release (a real key in your keyring) is refused; every no-overwrite step is
+           tested with a file racing for the name; episode IDs without digits, searched episodes, --json.
+
 ## CHANGES IN 15.1.1 (over 15.1.0) — review fixes: update signatures are ssh-only; podcast episodes by ID and show
 
     - SEC  An update had to be signed by a key in update-signers, but git chose how

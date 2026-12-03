@@ -250,17 +250,18 @@ def _podcast_target(yt: YouTubeMusic, target: str, index: int, *, use_last: bool
     return chosen.id
 
 
-def _episode_order(order: Optional[str]) -> str:
-    """"newest" or "oldest": the order given (--order), else asked with a menu, else newest with a note.
+def _episode_order(order: Optional[str], *, ask: bool) -> str:
+    """"newest" or "oldest": the order given (--order), else asked with a menu when `ask`, else newest with a note.
 
-    The window answers the menu with a dialog. With no one to ask (a script, --json), the newest episodes go first,
-    as YouTube Music lists them, and a line says how to start at the beginning.
+    `ask` is the caller's "a person can answer" (False for a script or --json, see queue_add). The window
+    answers the menu with a dialog. With no one to ask, the newest episodes go first, as YouTube Music lists
+    them, and a line (on stderr) says how to start at the beginning.
     Called by: commands_queue._resolve_queue_target().
     """
     if order:
         return order
     ui = get_ui()
-    if ui.interactive():
+    if ask:
         picked = ui.choose("Which episodes should go first?",
                            ["Newest first (as YouTube Music lists them)", "Oldest first (from episode 1)"],
                            on_no_answer="newest first")

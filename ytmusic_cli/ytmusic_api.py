@@ -469,7 +469,8 @@ class YouTubeMusic:
     def _to_result(self, item: dict[str, Any]) -> Optional[SearchResult]:
         """Turn one raw ytmusicapi search row into a SearchResult, or None.
 
-        Called by: YouTubeMusic.partial_matches(), YouTubeMusic.search().
+        Called by: YouTubeMusic.partial_matches(), YouTubeMusic.search(), services._track_rows(),
+        services.open_link().
         """
         if not isinstance(item, dict):
             return None
@@ -764,7 +765,7 @@ class YouTubeMusic:
                 return None
             show = self._call(self._yt.get_podcast, "browse.list", podcast_id(pid), limit=1)
         except YTMusicWrapperError as exc:
-            _trace("YouTubeMusic.episode_show", f"no show for {video_id}: {type(exc).__name__}")
+            _trace("YouTubeMusic.episode_show", f"no show: {type(exc).__name__}")   # never the ID
             return None
         title = _clamp_text(str(show.get("title") or "")) if isinstance(show, dict) else ""
         return title or None

@@ -19,6 +19,7 @@ from .constants import _AUDIO_EXTS, _CONTROL_RE, YTMusicWrapperError
 from .hardening import _clamp_text, _trace
 from .library_moves import _TAG_TEMP_NAME_RE
 from .notes import _MAX_NOTE_CHARS, _MAX_NOTES, Note, NoteChanged, NotesStore, _valid_key, clean_note_text
+from .state_files import _move_no_replace
 from .storage import LibraryIndex
 
 _FORMAT = "ytmusic-notes-bundle"
@@ -234,9 +235,10 @@ def _copy_member(bundle: zipfile.ZipFile, member: zipfile.ZipInfo, dest: Path, r
                         raise YTMusicWrapperError("not enough free space")
                     next_check = written + _FREE_CHECK_EVERY
                 out.write(chunk)
-        if dest.exists() or dest.is_symlink():
-            raise YTMusicWrapperError("a file of that name appeared meanwhile")
-        os.replace(tmp, dest)
+        try:
+            _move_no_replace(tmp, dest)
+        except FileExistsError:
+            raise YTMusicWrapperError("a file of that name appeared meanwhile") from None
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink()

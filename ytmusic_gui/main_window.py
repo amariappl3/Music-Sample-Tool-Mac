@@ -48,7 +48,8 @@ Ctrl+F                the search box
 Enter                 search / download / look up (in its box)
 Space                 play or pause, while the result list or the queue has focus
 Ctrl+Left, Ctrl+Right previous / next track (in a text box they move by word)
-Double-click          a song plays; an album or playlist is added to the queue
+Double-click          a song or episode plays; an album, playlist, podcast or
+                      artist is opened (its tracks listed)
 Esc                   drop the jobs still waiting their turn; a search or lookup
                       that is running has its result ignored (a running play,
                       add or download always finishes)

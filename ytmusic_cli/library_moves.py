@@ -7,15 +7,11 @@ Overview: Beginner Guide, chapter "ytmusic_cli/library_moves.py".
 """
 
 import contextlib
-import ctypes
-import ctypes.util
-import errno
 import os
 import re
 import secrets
 import shutil
 import stat
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +20,7 @@ from typing import Any, Optional
 from .constants import CONVERT_TEMP_RE, FALLBACK_ALBUM, FALLBACK_ARTIST, YTMusicWrapperError
 from .hardening import _clamp_text
 from .job_notes import note
+from .state_files import _move_no_replace
 from .storage import _normalize_category, LibraryIndex
 from .download_types import TrackTask, _TrackNames, _TrackResult
 
@@ -105,14 +102,19 @@ class _MoveUndo:
 
 
 def _put_back(backup: Optional[Path], replace_path: Optional[Path]) -> None:
-    """Move a replaced file's backup back to its name. A failure is said loudly; the backup is kept.
+    """Move a replaced file's backup back to its name, never overwriting. A failure is said loudly.
 
+    If another file took the name meanwhile (another job, another program), that file stays and the
+    backup is kept under its hidden name (the leftover sweep removes it later, as the name is in use).
     Called by: _move_into_library(), _undo_move().
     """
     if backup is None or replace_path is None:
         return
     try:
-        os.replace(backup, replace_path)
+        _move_no_replace(backup, replace_path)
+    except FileExistsError:
+        note(f"  [undo] did not put the old file back: {replace_path} is now another file, which is kept; "
+             f"the old file is at {backup}")
     except OSError as exc:
         note(f"  [undo] could not put the old file back; it is kept at {backup}: {exc}")
 
@@ -179,60 +181,6 @@ def _undo_move(lib: "LibraryIndex", undo: _MoveUndo) -> None:
             folder.rmdir()   # succeeds only when the folder is empty
 
 
-# A hard link is refused, not failed, on drives that have none (exFAT, FAT32, many SMB shares).
-_NO_LINK_ERRNOS = frozenset(e for e in (errno.EPERM, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", None),
-                                        errno.EXDEV, errno.EMLINK) if e is not None)
-
-
-def _rename_no_replace(src: Path, dst: Path) -> None:
-    """Rename `src` to `dst`, raising FileExistsError instead of overwriting a file already there.
-
-    For drives without hard links. Uses the system's own exclusive rename (macOS renamex_np with
-    RENAME_EXCL, Linux renameat2 with RENAME_NOREPLACE), so the "is the name free" check and the rename
-    are one step. Where neither is offered by the system or the drive, it checks then renames: a file
-    appearing in that instant could be replaced, which only a second program writing the same hidden
-    name at once could cause.
-    Called by: _restore_backup().
-    """
-    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
-    src_b, dst_b = os.fsencode(src), os.fsencode(dst)
-    result: Optional[int] = None
-    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
-        result = libc.renamex_np(src_b, dst_b, ctypes.c_uint(0x00000004))              # RENAME_EXCL
-    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
-        result = libc.renameat2(-100, src_b, -100, dst_b, ctypes.c_uint(1))           # AT_FDCWD, RENAME_NOREPLACE
-    if result is not None:
-        if result == 0:
-            return
-        err = ctypes.get_errno()
-        if err == errno.EEXIST:
-            raise FileExistsError(err, os.strerror(err), str(dst))
-        if err not in (errno.ENOTSUP, errno.EINVAL, errno.ENOSYS, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)):
-            raise OSError(err, os.strerror(err), str(src))
-    if os.path.lexists(dst):
-        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dst))
-    os.rename(src, dst)
-
-
-def _restore_backup(path: Path, original: Path) -> None:
-    """Put the backup `path` back at `original` without ever overwriting a file that took that name since.
-
-    A hard link is tried first (it fails if the name is taken); on a drive without hard links, an
-    exclusive rename. Raises FileExistsError when `original` exists, OSError on other failures.
-    Called by: sweep_leftovers().
-    """
-    try:
-        os.link(path, original, follow_symlinks=False)
-    except FileExistsError:
-        raise
-    except OSError as exc:
-        if exc.errno not in _NO_LINK_ERRNOS:
-            raise
-        _rename_no_replace(path, original)
-        return
-    path.unlink()
-
-
 def _is_convert_leftover(path: Path) -> bool:
     """True when `path` is an unfinished `convert` temporary file this user owns (name pattern, ordinary file).
 
@@ -259,8 +207,8 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
         free, the backup is put back; if it is in use, the new file is there and the
         backup is deleted.
     Only items YOU own are touched (a file with such a name made by another account is left, and said so).
-    Putting a backup back never overwrites: it links the backup to the original name, which fails if that
-    name has been taken in the meantime (then the new file stays and the backup is deleted).
+    Putting a backup back never overwrites (state_files._move_no_replace, which also works on file systems
+    without hard links): if the name has been taken in the meantime, the new file stays and the backup is deleted.
     Links are never followed or removed. Every action and every failure is reported with
     note(). Returns the actions taken. Called by: download_tracks(), DownloaderSession._sweep_once().
     """
@@ -329,8 +277,7 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
                 if backup is not None:
                     original = here / backup.group(1)
                     try:
-                        # Never overwrites: a file that took the name since is kept and the backup deleted.
-                        _restore_backup(path, original)
+                        _move_no_replace(path, original)   # a file that appeared since is never overwritten
                     except FileExistsError:
                         path.unlink()
                         actions.append(f"deleted the leftover {path}")

@@ -646,12 +646,12 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("--country", default="US")
     _add_output_opts(c)
 
-    nt = sub.add_parser("note", help="Your note on a song, album, playlist or artist",
-                        description="Show, save or delete your note on a song, album, playlist or "
-                                    "artist, named by a link or ID. The window's Notes box shows the same "
+    nt = sub.add_parser("note", help="Your note on a song, episode, album, playlist, podcast or artist",
+                        description="Show, save or delete your note on a song, episode, album, playlist, "
+                                    "podcast or artist, named by a link or ID. The window's Notes box shows the same "
                                     "notes. Kept in ~/.config/ytmusic-cli/notes.json (plain text, not "
                                     "encrypted).")
-    nt.add_argument("target", nargs="?", help="A link or ID (song, album, playlist or artist)")
+    nt.add_argument("target", nargs="?", help="A link or ID (song, episode, album, playlist, podcast or artist)")
     nt.add_argument("text", nargs="*", help="The note to save (replaces the old one); none: show it")
     nt.add_argument("--clear", action="store_true", help="Delete the note")
     nt.add_argument("--list", action="store_true", help="Every note, newest first")
@@ -738,7 +738,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 15.1.1_Mac.py, and this file when run as a program (the last line).
+    Called by: 15.1.2_Mac.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -950,7 +950,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 15.1.1_Mac.py.", file=sys.stderr)
+              "Keep it next to 15.1.2_Mac.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 
@@ -1046,7 +1046,7 @@ def _cmd_play(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> i
 
       a. find the track (search, or reuse the saved search)
       b. choose the local file if downloaded, else the stream link
-         (playable_target); an album or artist result cannot be streamed
+         (playable_target); an album, podcast or artist result cannot be streamed (an episode can)
       c. keep-alive: add it to the shared mpv, right after the track playing now, and to the saved
          queue at the same place, and check it (play_target, then _report_kept_alive_play);
          --no-queue plays without touching the saved queue; --no-keep-alive: play it in a

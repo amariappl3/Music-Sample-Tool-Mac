@@ -104,7 +104,8 @@ class TerminalUI:
         `on_no_answer` describes ("keeping the tracks that resolved").
         The terminal version prints to stderr, so a script reading stdout
         never sees the menu.
-        Called by: _prompt_album_fill().
+        Called by: _prompt_album_fill(), _album_report(), _episode_order(), _login_after_sign_in_error(),
+        signin._offer_signin_after_error().
         """
         print(question, file=sys.stderr)
         for number, text in enumerate(options, 1):

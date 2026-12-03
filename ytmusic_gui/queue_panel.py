@@ -68,7 +68,7 @@ class QueuePanel(QWidget, DeferredRefresh):
                                             "added since stay at the end (queue shuffle --undo)")
 
         self.options = OptionsSection()
-        self.add_target = text_box("A link, an ID, or (for a song) what to search for")
+        self.add_target = text_box("A link, an ID, or (for a song or podcast) what to search for")
         self.add_kind = QComboBox()
         for kind in QUEUE_KINDS:
             self.add_kind.addItem(kind.capitalize(), kind)

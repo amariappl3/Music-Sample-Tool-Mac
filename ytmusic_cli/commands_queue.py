@@ -322,7 +322,7 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
         return entries
     if kind == "podcast":
         podcast = _podcast_target(yt, target, index, use_last=use_last, refresh=refresh, from_cache=from_cache)
-        rows = yt.resolve_podcast(podcast, limit=limit, order=_episode_order(order))
+        rows = yt.resolve_podcast(podcast, limit=limit, order=_episode_order(order, ask=interactive))
         what = "Podcast has no playable episodes."
     else:
         rows = yt.resolve_playlist(target, limit=limit)
@@ -468,13 +468,13 @@ class QueueStartResult:
 def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", index: int = 1,
               limit: int = 100, *, use_last: bool = False, refresh: bool = False,
               from_cache: bool = False, album_fill: Optional[str] = None,
-              order: Optional[str] = None) -> QueueAddResult:
+              order: Optional[str] = None, ask: bool = True) -> QueueAddResult:
     """Resolve `target` (search words, ID or link) and append its tracks to the queue, and to mpv.
 
     kind is "song", "album", "playlist" or "podcast"; index picks the search result;
     limit caps a playlist or the episodes of a podcast. An album with gaps may ask how to fill them
     (get_ui().choose) when the user interface can ask questions; a podcast asks which episodes go first
-    ("newest" or "oldest") unless `order` says.
+    ("newest" or "oldest") unless `order` says. `ask=False` (--json: a script reads the output) never asks.
     Called by: _queue_cmd_add(), the window's "Add to queue".
     """
     target = _clamp_text(target or "", _MAX_INPUT).strip()
@@ -483,7 +483,7 @@ def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", ind
     new_entries = _resolve_queue_target(
         yt, target, kind, index, limit,
         use_last=use_last, refresh=refresh, from_cache=from_cache,
-        album_fill=album_fill, interactive=get_ui().interactive(), order=order,
+        album_fill=album_fill, interactive=ask and get_ui().interactive(), order=order,
     )
     total = PersistentQueue(root).add(new_entries)
     session = MpvSession.reconnect()
@@ -880,7 +880,7 @@ def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
         yt, root, args.target or "", args.kind, args.index, args.limit,
         use_last=use_last, refresh=bool(getattr(args, "refresh", False)),
         from_cache=from_cache, album_fill=getattr(args, "album_fill", None),
-        order=getattr(args, "order", None),
+        order=getattr(args, "order", None), ask=not use_json,
     )
     if use_json:
         _print_json({

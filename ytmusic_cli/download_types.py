@@ -74,7 +74,8 @@ _TrackResult = tuple[str, bool, str, Optional[Question]]
 class _TrackNames:
     """A track's names, worked out once from its TrackTask.
 
-    folder_artist / folder_album: safe folder names (_normalize_category);
+    folder_artist / folder_album: safe folder names (_normalize_category); for a podcast episode
+        folder_artist is PODCAST_FOLDER and folder_album the show;
     artist / album / title: the text written into the tags (_true_category);
     track_number / track_total: as YouTube Music gave them.
     """

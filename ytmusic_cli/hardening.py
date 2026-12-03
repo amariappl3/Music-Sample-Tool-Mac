@@ -860,7 +860,8 @@ def podcast_id(value: str) -> str:
     """A podcast's playlist ID ("PL..."): the "MPSP" browse prefix, when there is one, is dropped.
 
     A podcast has one ID however it was written, as a playlist has (the "VL" prefix).
-    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), notes.link_kind(), services.copy_forms().
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), notes.link_kind(), notes.make_key(),
+    services.copy_forms(), services._podcast_listing(), podcast_url().
     """
     return value[len(_PODCAST_BROWSE_PREFIX):] if value.startswith(_PODCAST_BROWSE_PREFIX) else value
 
@@ -894,7 +895,8 @@ def extract_video_id(value: str) -> str:
 def podcast_url(playlist_id: str) -> str:
     """The YouTube Music link for a podcast (its playlist ID, without the "MPSP" browse prefix).
 
-    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), services.copy_forms().
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), services.copy_forms(),
+    services._podcast_listing().
     """
     return f"{BASE_URL}/podcast/{podcast_id(playlist_id)}"
 
