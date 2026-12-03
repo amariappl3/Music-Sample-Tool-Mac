@@ -12,7 +12,8 @@ Covers:
   7. L4: ffmpeg reads library files only with the expected demuxers (an ffconcat file named .m4a is refused);
   8. L5: the launcher refuses a writable .venv/bin and a Python another account could swap;
   9. I1: a frozen update source (the newest signed release over 180 days old, or none signed) is warned about;
- 10. I9: the code no longer cites an unverifiable CVE number.
+ 10. I9: the code no longer cites an unverifiable CVE number;
+ 11. the window's download, login and sign-in popups open within the screen (skipped without PySide6).
 
 Run: python tests/test_15_1_2_review.py   (prints PASS/FAIL lines; exit 1 on a failure)
 """
@@ -392,6 +393,53 @@ check("9e update --json reports the release's age", status.as_dict().get("signed
 # 10. I9: no unverifiable CVE number is cited in the code any more -------------------------------------------
 cited = [p.name for p in (PROJECT / "ytmusic_cli").glob("*.py") if "CVE-2026-123095" in p.read_text(encoding="utf-8")]
 check("10a the code no longer cites CVE-2026-123095", not cited, str(cited))
+
+# 11. The window's popups keep to the screen (a long download question used to open 2,000+ px wide) -------
+try:
+    import PySide6  # noqa: F401
+except ImportError:
+    print("WARN 11 skipped: PySide6 is not installed here", flush=True)
+else:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from types import SimpleNamespace
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QApplication, QDialog, QWidget
+    from ytmusic_gui import bridge, common, downloads_panel
+
+    qt_app = QApplication.instance() or QApplication([])
+    opened: list = []
+    saved_exec, saved_screen = QDialog.exec, common._screen_size
+
+    def measure(self) -> int:
+        """Show the dialog, note its size, and close it as if cancelled."""
+        self.show()
+        qt_app.processEvents()
+        opened.append((self.windowTitle(), self.width(), self.height()))
+        self.hide()
+        return 0
+    QDialog.exec = measure                                    # type: ignore[method-assign]
+    question = ('"A Very Long Track Title (Deluxe Remastered Edition) [feat. Someone]" was not downloaded: '
+                "YouTube wants a sign-in to confirm your age. Retrying uses your saved login. ") * 3
+    options = ["Retry with your saved login and keep it for the other tracks of this job " + "x" * 150,
+               "Skip this track", "Decide later"]
+    parent = QWidget()
+    try:
+        for width, height in ((1366, 768), (800, 600)):
+            common._screen_size = lambda _w, s=QSize(width, height): s   # type: ignore[assignment]
+            opened.clear()
+            common.ask_choice(parent, "choice", question, options, check_text="Use this answer every time")
+            common.ask_choice(parent, "long", question * 8, options * 6)
+            bridge.QtUI.show_dialog(SimpleNamespace(parent_window=parent, closing=False),  # type: ignore[arg-type]
+                                    bridge._Question("choose", question, options, 0))
+            bridge.QtUI.show_dialog(SimpleNamespace(parent_window=parent, closing=False),  # type: ignore[arg-type]
+                                    bridge._Question("secret", question))
+            downloads_panel._ask_custom_tags(parent, {})
+            too_big = [o for o in opened if o[1] > width * common._DIALOG_SCREEN_SHARE + 1
+                       or o[2] > height * common._DIALOG_SCREEN_SHARE + 1 or o[1] > common._DIALOG_WIDTH]
+            check(f"11 on a {width} x {height} screen every download/login popup opens within it",
+                  len(opened) == 5 and not too_big, str(too_big or opened))
+    finally:
+        QDialog.exec, common._screen_size = saved_exec, saved_screen   # type: ignore[method-assign]
 
 print()
 if fails:

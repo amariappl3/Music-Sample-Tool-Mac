@@ -5,11 +5,12 @@ Overview: Beginner Guide, chapter "ytmusic_gui/common.py".
 
 from typing import Optional
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QPaintEvent, QPainter, QPalette
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QKeyEvent, QPaintEvent, QPainter, QPalette
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-    QLineEdit, QListWidget, QMessageBox, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QLabel,
+    QLineEdit, QListView, QListWidget, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout,
+    QWidget,
 )
 
 from ytmusic_cli.constants import _MAX_INPUT
@@ -34,6 +35,86 @@ def plain_label(text: str = "", *, stretch: bool = False) -> QLabel:
     return label
 
 
+# Popups (a download's question, a login choice, a sign-in prompt) open at a reading width and never larger
+# than a share of the screen they are on. Their text comes from elsewhere (a track title, yt-dlp's reason, a
+# login's name) and is often one long line: unwrapped, it stretched a dialog past the screen's edge.
+_DIALOG_WIDTH = 560              # pixels: the width a popup opens at, when the screen allows it
+_DIALOG_SCREEN_SHARE = 0.8       # a popup never takes more than this share of its screen's width or height
+_DIALOG_TEXT_SHARE = 0.4         # the question may take this share of the screen's height, then it scrolls
+_DIALOG_LIST_ROWS = 8            # a list of choices shows at most this many rows before it scrolls
+
+
+def _screen_size(widget: Optional[QWidget]) -> QSize:
+    """The usable size of the screen `widget` is on (the main screen when it has none yet).
+
+    Falls back to 1024 x 768 when Qt knows no screen at all, so the sizes below stay sensible.
+    Called by: fit_dialog(), dialog_text().
+    """
+    screen = widget.screen() if widget is not None else None
+    screen = screen or QGuiApplication.primaryScreen()
+    return screen.availableGeometry().size() if screen is not None else QSize(1024, 768)
+
+
+def _dialog_width(widget: Optional[QWidget]) -> int:
+    """The width a popup opens at: _DIALOG_WIDTH, narrower on a screen too small for it.
+
+    Called by: fit_dialog(), dialog_text().
+    """
+    return min(_DIALOG_WIDTH, int(_screen_size(widget).width() * _DIALOG_SCREEN_SHARE))
+
+
+def dialog_text(text: str, parent: Optional[QWidget]) -> QScrollArea:
+    """A popup's question: plain text (plain_label), wrapped at the popup's width, scrolling when very long.
+
+    The text can be selected and copied (an error message, a file name). The scroll area takes the text's
+    full height up to _DIALOG_TEXT_SHARE of the screen, so a short question never gets a scroll bar.
+    Called by: ask_choice(), bridge.QtUI.show_dialog().
+    """
+    label = plain_label(text)
+    label.setWordWrap(True)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    area = QScrollArea()
+    area.setWidget(label)
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    # The dialog's own margins (about 11 px a side) and a scroll bar's width are left for.
+    needed = label.heightForWidth(_dialog_width(parent) - 40) + 4
+    area.setMinimumHeight(min(needed, int(_screen_size(parent).height() * _DIALOG_TEXT_SHARE)))
+    area.setMaximumHeight(needed)
+    return area
+
+
+def choice_list(options: list[str], current: int) -> QListWidget:
+    """The list of choices in a popup: each choice wrapped (never one wide line), at most _DIALOG_LIST_ROWS tall.
+
+    Called by: ask_choice(), bridge.QtUI.show_dialog().
+    """
+    choices = QListWidget()
+    choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    choices.setWordWrap(True)
+    choices.setResizeMode(QListView.ResizeMode.Adjust)
+    choices.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    for option in options:
+        choices.addItem(_clamp_text(option, 300))
+    choices.setCurrentRow(current)
+    row = choices.fontMetrics().lineSpacing() + 6
+    choices.setMaximumHeight(row * 2 * min(max(len(options), 1), _DIALOG_LIST_ROWS) + 6)
+    return choices
+
+
+def fit_dialog(dialog: QDialog) -> None:
+    """Size `dialog` before it is shown: _DIALOG_WIDTH wide (less on a small screen), its height from its
+    contents, and never more than _DIALOG_SCREEN_SHARE of the screen. The user can still make it larger.
+
+    Called by: ask_choice(), downloads_panel._ask_custom_tags(), bridge.QtUI.show_dialog().
+    """
+    screen = _screen_size(dialog.parentWidget() or dialog)
+    width = _dialog_width(dialog.parentWidget() or dialog)
+    dialog.setMinimumWidth(min(width, 360))
+    dialog.resize(width, min(dialog.sizeHint().height(), int(screen.height() * _DIALOG_SCREEN_SHARE)))
+
+
 def format_time(seconds: Optional[float]) -> str:
     """Seconds as "m:ss" or "h:mm:ss"; "--:--" when unknown.
 
@@ -50,7 +131,8 @@ def format_time(seconds: Optional[float]) -> str:
 def ask_yes_no(parent: QWidget, title: str, text: str) -> bool:
     """Ask a yes/no question; True only for an explicit Yes (closing the dialog is No).
 
-    The text is shown as plain text (see plain_label()).
+    The text is shown as plain text (see plain_label()). QMessageBox wraps its own text and keeps to the
+    screen, so it needs no fit_dialog().
     Called by: QueuePanel (Clear, Clear all).
     """
     box = QMessageBox(parent)
@@ -80,12 +162,8 @@ def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
     dialog.setWindowTitle(title)
     dialog.setModal(True)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(plain_label(text))
-    choices = QListWidget()
-    choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    for option in options:
-        choices.addItem(_clamp_text(option, 300))
-    choices.setCurrentRow(0)
+    layout.addWidget(dialog_text(text, parent))
+    choices = choice_list(options, 0)
     choices.itemDoubleClicked.connect(lambda _item: dialog.accept())
     layout.addWidget(choices)
     check: Optional[QCheckBox] = None
@@ -97,6 +175,7 @@ def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
+    fit_dialog(dialog)
     accepted = bool(dialog.exec())
     row, ticked = choices.currentRow(), check is not None and check.isChecked()
     dialog.deleteLater()

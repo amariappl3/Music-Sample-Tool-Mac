@@ -8,14 +8,13 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QDialogButtonBox, QLineEdit, QListWidget, QVBoxLayout, QWidget,
+    QDialog, QDialogButtonBox, QLineEdit, QListWidget, QVBoxLayout, QWidget,
 )
 
 from ytmusic_cli.constants import YTMusicWrapperError
-from ytmusic_cli.hardening import _clamp_text
 from ytmusic_cli.ui import TerminalUI
 
-from .common import plain_label
+from .common import choice_list, dialog_text, fit_dialog
 
 _MAX_ANSWER = 1000
 
@@ -221,22 +220,19 @@ class QtUI(TerminalUI):
         """Show the dialog for `question` and store the answer in it.
 
         Every text is plain text (common.plain_label): a prompt may contain
-        a file name or a title from YouTube.
+        a file name or a title from YouTube. The dialog opens at a reading width,
+        wraps the prompt and keeps to the screen (common.fit_dialog).
         Called by: _Dispatcher._ask(), _wait_for().
         """
         dialog = QDialog(self.parent_window)
         dialog.setWindowTitle("YouTube Music")
         dialog.setModal(True)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(plain_label(question.prompt.strip()))
+        layout.addWidget(dialog_text(question.prompt.strip(), self.parent_window))
         field: Optional[QLineEdit] = None
         choices: Optional[QListWidget] = None
         if question.kind == "choose":
-            choices = QListWidget()
-            choices.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-            for text in question.options:
-                choices.addItem(_clamp_text(text, 300))
-            choices.setCurrentRow(min(question.default, len(question.options) - 1))
+            choices = choice_list(question.options, min(question.default, len(question.options) - 1))
             choices.itemDoubleClicked.connect(lambda _item: dialog.accept())
             layout.addWidget(choices)
         else:
@@ -252,6 +248,7 @@ class QtUI(TerminalUI):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        fit_dialog(dialog)
         accepted = bool(dialog.exec())
         if accepted and choices is not None and choices.currentRow() >= 0:
             question.answer, question.answered = choices.currentRow(), True

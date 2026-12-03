@@ -19,8 +19,8 @@ from ytmusic_cli.constants import (
 )
 
 from .common import (
-    DeferredRefresh, HintList, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, primary,
-    text_box,
+    DeferredRefresh, HintList, OptionsSection, ask_choice, ask_yes_no, clean, fit_dialog, number_box, plain_label,
+    primary, text_box,
 )
 from .job_logs import JobLogWindow
 from .workers import JobRunner
@@ -49,6 +49,7 @@ def _ask_custom_tags(parent: QWidget, defaults: dict[str, object]) -> Optional[d
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
+    fit_dialog(dialog)
     if not dialog.exec():
         return None
     number_text = fields["track_number"].text().strip()
