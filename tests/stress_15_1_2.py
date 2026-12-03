@@ -41,16 +41,24 @@ SECTIONS (each result line starts with its letter and number)
        options) are sentences with the right exit code, never a traceback
     C  Input cleaning under fuzz: thousands of hostile strings through the
        functions that clean titles, file names, links and IDs, and the
-       converter's file finder and option checker (C13-C15)
+       converter's file finder and option checker (C13-C15); what is kept of
+       a yt-dlp answer never holds a cookie, the 30-minute lifetime with a
+       login, and the demuxer name ffmpeg is pinned to (review L1, L4)
     D  Files under load: many processes writing the queue and the library
        index at once; damaged or hostile files on disk
     E  Logins: `cookies keep` (gpg-agent), repeated and parallel unlocks,
        the built-in self-test, file permissions
     F  Browser check: ownership rules, every program in /usr/bin, long
        symlink chains, the browser start environment
-    G  mpv's private folders and sockets, many at once
+    G  mpv's private folders and sockets, many at once; many yt-dlp
+       children at once, each isolated and given only the listed environment
+       variables (review L2); the account on the other end of a socket
+       (review I3: the Mac refuses another account)
     H  15.1.2_Mac.py refusing code another account could change; libraries
-       checked before loading; installed libraries match requirements.lock;
+       checked before loading; the launcher refusing a Python another account
+       could swap (review L5); ffmpeg refusing playlists and streams posing
+       as audio (review L4); the developer tools' committed lock and the CI
+       installing from it (review L3); installed libraries match requirements.lock;
        H14 known holes in them (pip-audit, whenever pypi.org is reachable);
        H15 YouTube's sign-in wording still recognised (with --network)
     I  Background downloader: start/stop cycles, many status calls at once
@@ -73,7 +81,7 @@ SECTIONS (each result line starts with its letter and number)
        profiles, encrypted (tests/test_14_profiles.py) and YTMUSIC_TRACE
        (tests/test_14_trace.py), both 12.1.10's checks brought up to date;
        the review fixes (tests/test_14_fixes.py: silent errors, stray mpv
-       cleanup, untrusted input, the mpv CVE guard);
+       cleanup, untrusted input, the mpv version guard);
        the converter with real ffmpeg: every format pair, Keep/Replace
        (tests/test_14_convert.py), its window page (test_14_convert_gui.py)
        and its hardening (test_14_convert_harden.py: the reaper for
@@ -85,14 +93,14 @@ SECTIONS (each result line starts with its letter and number)
        stay one list; `play --no-queue`; a queue that cannot be saved);
        right-click Copy ID / Copy link (tests/test_14_copy.py); the
        installer, help docs, desktop entry and version bump
-       (test_14_install.py, test_14_docs.py, test_14_desktop.py,
-       test_14_bump.py); the answer words of download questions
+       (test_14_install.py, test_14_docs.py, test_14_bump.py); the answer words of download questions
        (test_14_answers.py), Ctrl-C and interrupts (test_14_interrupts.py),
        job logs (test_14_job_logs.py), notes (test_14_notes.py), the call
        budget with many programs at once (test_14_tracker.py), podcasts and
        episodes (test_14_podcasts.py) and the
        15.1.2 checks that need a real gpg (tests/test_15_1_2.py); the review
-       podcast and --order fixes (tests/test_15_1_2_review.py); the fixes
+       podcast, --order and security fixes, and the window's popups keeping
+       to the screen (tests/test_15_1_2_review.py); the fixes
        of the code review (tests/test_14_review_fixes.py: cookie copies only
        in memory, stop with waiting questions, an unsaved job report, Play
        queue next to an added entry, queue remove and mpv, the installer's
@@ -958,6 +966,53 @@ try:
                                                    RNG.choice(["auto", "16k", s]), RNG.choice(["auto", "mono", s])),
              lambda s, v: "" if v.format in convert_mod.CONVERT_FORMATS else "unknown format let through")
 
+        # Review L1 and L4: what is kept of a yt-dlp answer, and the demuxer ffmpeg is pinned to.
+        from ytmusic_cli import ytdl_launcher
+
+        def hostile_answer(depth: int = 0):
+            """A random yt-dlp-like answer: nested dicts and lists of hostile text, cookies hidden anywhere."""
+            if depth > 6 or RNG.random() < 0.25:
+                return hostile_text()
+            if RNG.random() < 0.5:
+                return [hostile_answer(depth + 1) for _ in range(RNG.randrange(0, 4))]
+            node = {hostile_text()[:20]: hostile_answer(depth + 1) for _ in range(RNG.randrange(0, 4))}
+            if RNG.random() < 0.4:
+                node["cookies"] = "SID=" + hostile_text()
+            if RNG.random() < 0.4:
+                node["http_headers"] = {RNG.choice(["Cookie", "cookie", "COOKIE"]): "SID=x", "User-Agent": "UA"}
+            return node
+
+        def cookie_left(value) -> bool:
+            """True when a cookies field or a Cookie header is still anywhere in `value`."""
+            if isinstance(value, dict):
+                return any(k == "cookies" or (k == "http_headers" and isinstance(v, dict)
+                                              and any(str(h).lower() == "cookie" for h in v))
+                           or cookie_left(v) for k, v in value.items())
+            return isinstance(value, list) and any(cookie_left(v) for v in value)
+        fuzz("without_cookies: no cookies field or Cookie header survives, at any depth",
+             lambda s: ytdl_launcher.without_cookies(hostile_answer()),
+             lambda s, v: "a cookie was kept" if cookie_left(v) else "", allowed=())
+        deep: object = "end"
+        for _ in range(ytdl_launcher.MAX_ANSWER_DEPTH + 20):
+            deep = {"cookies": "SID=x", "a": deep}
+        check("without_cookies: an answer nested deeper than the limit gives nothing to keep, never a crash",
+              json.dumps(ytdl_launcher.without_cookies(deep)).count("SID") == 0)
+        login_opts = ["--cookies", "--cookies-from-browser", "--cookies=x", "--cookies-from-browser=firefox"]
+        fuzz("keep_ttl: 30 minutes exactly when a login option is given",
+             lambda s: (lambda opts: (opts, ytdl_launcher.keep_ttl(opts)))(
+                 [RNG.choice([s, "-J", "--format", "bestaudio"] + login_opts * RNG.randrange(0, 2))
+                  for _ in range(RNG.randrange(0, 6))]),
+             lambda s, v: "" if (v[1] == ytdl_launcher.LOGIN_TTL) == any(
+                 o in ("--cookies", "--cookies-from-browser") or o.startswith(("--cookies=", "--cookies-from-browser="))
+                 for o in v[0]) else f"wrong lifetime for {v[0]!r}", allowed=())
+        demuxer_name = re.compile(r"\A[a-z0-9_]+(,[a-z0-9_]+)*\Z")
+        fuzz("convert._demuxer_whitelist: a plain known demuxer list, or a clean error",
+             lambda s: convert_mod._demuxer_whitelist(convert_mod._Probe(
+                 container=RNG.choice([s, "mov,mp4," + s, s.lower(), "matroska,webm"]), duration=1.0, audio_index=0,
+                 codec="aac", sample_rate=44100, channels=2, cover_index=None, has_video=False)),
+             lambda s, v: "" if demuxer_name.match(v) and set(v.split(",")) & convert_mod._CONTAINERS
+             else f"let through {v[:40]!r}")
+
     # ====================================================================== D
     if section("D", "Files under load"):
         lib = SCRATCH / "lib"
@@ -1343,6 +1398,69 @@ try:
         shutil.rmtree(group, ignore_errors=True)
         shutil.rmtree(shared, ignore_errors=True)
 
+        # Review L2: every yt-dlp mpv's launcher starts is isolated (-I) and gets only the listed variables,
+        # many at once, whatever is in the environment it inherits from mpv.
+        from ytmusic_cli import constants as g_constants, ytdl_launcher as g_launcher
+        hostile_env = {"PYTHONPATH": str(OWN), "PYTHONSTARTUP": str(OWN / "x.py"), "NODE_OPTIONS": "--require /x.js",
+                       "BASH_ENV": "/x", "DYLD_LIBRARY_PATH": "/nonexistent", "LD_LIBRARY_PATH": "/nonexistent",
+                       "YTM_STRESS_SECRET": "x", "HTTPS_PROXY": "http://proxy.invalid:1", "LC_ALL": "C"}
+        saved_env = dict(os.environ)
+        saved_boot = (g_launcher.BOOT, g_launcher.EXTRA, g_launcher.FIXED_WAIT, g_launcher.RESOLVE_TIMEOUT)
+        os.environ.update(hostile_env)
+        g_launcher.BOOT = ("import json, os, sys; print(json.dumps({'env': sorted(os.environ), "
+                           "'isolated': sys.flags.isolated}))")
+        g_launcher.EXTRA, g_launcher.FIXED_WAIT, g_launcher.RESOLVE_TIMEOUT = [], 0.0, 60.0
+        answers: list = []
+
+        def one_resolve() -> None:
+            """Resolve one made-up link through the launcher's real code; keep what the child saw."""
+            code, text, _ready = g_launcher.resolve(["-J"], "https://music.youtube.com/watch?v=aaaaaaaaaa1")
+            answers.append(json.loads(text) if code == 0 else {"code": code})
+        start = time.monotonic()
+        try:
+            workers = [threading.Thread(target=one_resolve) for _ in range(8 if OPT.quick else 24)]
+            for w in workers:
+                w.start()
+            for w in workers:
+                w.join(120)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved_env)
+            g_launcher.BOOT, g_launcher.EXTRA, g_launcher.FIXED_WAIT, g_launcher.RESOLVE_TIMEOUT = saved_boot
+        allowed_env = set(g_constants._YTDLP_ENV_KEYS)
+        leaks = sorted({k for a in answers for k in a.get("env", [])
+                        if k not in allowed_env and not k.startswith(g_constants._YTDLP_ENV_PREFIXES)})
+        check(f"{len(answers)} yt-dlp children at once: each isolated (-I), none sees a variable off the list",
+              len(answers) == len(workers) and all(a.get("isolated") == 1 for a in answers) and not leaks
+              and all("HTTPS_PROXY" in a.get("env", []) for a in answers),
+              f"leaked: {leaks}" if leaks else str(answers[:2]), time.monotonic() - start)
+        check("the launcher's variable list is the same as constants' (two copies, one list)",
+              tuple(g_launcher.CHILD_ENV_KEYS) == tuple(g_constants._YTDLP_ENV_KEYS))
+
+        # Review I3 (and Linux's SO_PEERCRED): the account on the other end of a socket.
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        with left, right:
+            check("a socket with you on the other end is accepted", hardening._peer_credentials_ok(left))
+        if hasattr(hardening, "_mac_peer_check"):
+            saved_peer = (hardening.peer_uid, hardening._mac_peer_warned)
+            refused_all, said = True, []
+            saved_ui_say = hardening._ui().say
+            try:
+                hardening._ui().say = lambda text="", **_k: said.append(text)   # type: ignore[method-assign]
+                for other in (0, os.getuid() + 1, os.getuid() + 4242, 2**31 - 1):
+                    if other == os.getuid():
+                        continue
+                    hardening.peer_uid = lambda _s, u=other: u                   # type: ignore[assignment]
+                    refused_all &= not hardening._mac_peer_check(object())        # type: ignore[arg-type]
+                hardening.peer_uid = lambda _s: None                              # type: ignore[assignment]
+                no_answer = hardening._mac_peer_check(object())                   # type: ignore[arg-type]
+            finally:
+                hardening.peer_uid, hardening._mac_peer_warned = saved_peer       # type: ignore[assignment]
+                hardening._ui().say = saved_ui_say                                # type: ignore[method-assign]
+            check("Mac peer check: every other account (root included) is refused, and said once",
+                  refused_all and len([s for s in said if "another account" in s]) == 1, str(said))
+            check("Mac peer check: no answer from macOS is allowed (the socket is in a 0700 folder)", no_answer)
+
     # ====================================================================== H
     if section("H", "15.1.2_Mac.py protects its code"):
         copy = SCRATCH / "copy"
@@ -1477,6 +1595,124 @@ try:
                                     for url, kind, said in answers)
                 result("WARN", canary_label, "none of the test videos gave a sign-in error, so this "
                        f"tested nothing: {summary}. Replace them in CANARY_URLS", took)
+
+        # Review L5: the launcher follows .venv/bin/python and refuses a Python another account could swap.
+        launcher_src = PROJECT / "ytmusic"
+        if not launcher_src.is_file():
+            result("SKIP", "the launcher's Python checks", "no ytmusic launcher in the package")
+        else:
+            # In the scratch folder, never inside the package: later sections search the package for audio files.
+            pkg5 = Path(tempfile.mkdtemp(prefix="t-launch-", dir=SCRATCH))
+            shutil.copy2(launcher_src, pkg5 / "ytmusic")
+            fake_entry = "1.0.0_Mac.py" if sys.platform == "darwin" else "1.0.0_Linux.py"
+            (pkg5 / fake_entry).write_text('print("ENTRY RAN")\n', encoding="utf-8")
+            bin5 = pkg5 / ".venv" / "bin"
+            bin5.mkdir(parents=True)
+            (pkg5 / ".venv" / "pyvenv.cfg").write_text("", encoding="utf-8")
+            for p in (pkg5, pkg5 / ".venv", bin5, pkg5 / "ytmusic", pkg5 / fake_entry):
+                p.chmod(p.stat().st_mode & ~0o022)
+            real_python = Path(os.path.realpath(sys.executable))
+
+            def launch5() -> tuple[int, str]:
+                """Run the launcher copy: (exit code, everything it printed)."""
+                done = subprocess.run(["sh", str(pkg5 / "ytmusic")], capture_output=True, text=True, timeout=60,
+                                      env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, cwd=str(pkg5))
+                return done.returncode, done.stdout + done.stderr
+
+            def point_python(target: Path, hops: int = 0) -> None:
+                """Make .venv/bin/python reach `target` through `hops` extra links in a folder of yours."""
+                py = bin5 / "python"
+                if py.is_symlink() or py.exists():
+                    py.unlink()
+                chain = Path(tempfile.mkdtemp(prefix="chain-", dir=pkg5))
+                current = target
+                for n in range(hops):
+                    link = chain / f"py{n}"
+                    link.symlink_to(current)
+                    current = link
+                py.symlink_to(current)
+            point_python(real_python, 3)
+            code, text = launch5()
+            check("launcher: a Python reached through 3 links of yours starts", code == 0 and "ENTRY RAN" in text,
+                  text[-200:])
+            point_python(real_python, 20)
+            code, text = launch5()
+            check("launcher: a chain of more than 16 links is refused", code == 1 and "ENTRY RAN" not in text,
+                  text[-200:])
+            point_python(pkg5 / "nothing-here")
+            code, text = launch5()
+            check("launcher: a link to nothing is refused", code == 1 and "ENTRY RAN" not in text, text[-200:])
+            open5 = Path(tempfile.mkdtemp(prefix="open-", dir=pkg5))
+            (open5 / "python3").write_text("#!/bin/sh\necho SWAPPED\n", encoding="utf-8")
+            (open5 / "python3").chmod(0o755)
+            for label, setup, undo in (
+                    ("a Python in a folder anyone can write", lambda: open5.chmod(0o777), lambda: open5.chmod(0o700)),
+                    ("a Python file anyone can write", lambda: (open5 / "python3").chmod(0o777),
+                     lambda: (open5 / "python3").chmod(0o755)),
+                    (".venv/bin that anyone can write", lambda: bin5.chmod(0o777), lambda: bin5.chmod(0o755))):
+                point_python(open5 / "python3", 1)
+                setup()
+                try:
+                    code, text = launch5()
+                finally:
+                    undo()
+                check(f"launcher: {label} is refused", code == 1 and "SWAPPED" not in text and "ENTRY RAN" not in text,
+                      text[-200:])
+            shutil.rmtree(pkg5, ignore_errors=True)
+
+        # Review L4: ffmpeg reads library files only with the expected demuxers (real files, real ffmpeg).
+        ffmpeg5 = shutil.which("ffmpeg")
+        if ffmpeg5 is None:
+            result("SKIP", "ffmpeg's format whitelist", "ffmpeg is not installed")
+        else:
+            from ytmusic_cli import constants as h_constants
+            ff = Path(tempfile.mkdtemp(prefix="t-ff-", dir=SCRATCH))
+            subprocess.run([ffmpeg5, "-v", "error", "-f", "lavfi", "-i", "sine=d=0.3", str(ff / "a.wav")], check=True,
+                           timeout=60)
+            real_files = [ff / "a.wav"]
+            for suffix in ("m4a", "mp3", "opus", "flac", "mkv", "mp4"):
+                made_file = ff / f"a.{suffix}"
+                if subprocess.run([ffmpeg5, "-v", "error", "-i", str(ff / "a.wav"), str(made_file)],
+                                  timeout=60).returncode == 0:
+                    real_files.append(made_file)
+            fakes = {"an ffconcat playlist named .m4a": "ffconcat version 1.0\nfile " + str(ff / "a.wav") + "\n",
+                     "an HLS playlist named .mp3": "#EXTM3U\n#EXTINF:1,\n" + str(ff / "a.wav") + "\n",
+                     "an SDP file named .flac": "v=0\no=- 0 0 IN IP4 127.0.0.1\ns=x\nc=IN IP4 127.0.0.1\n"
+                                                "t=0 0\nm=audio 5004 RTP/AVP 0\n"}
+            for (label, body), suffix in zip(fakes.items(), ("m4a", "mp3", "flac")):
+                (ff / f"fake-{len(label)}.{suffix}").write_text(body, encoding="utf-8")
+
+            def ffmpeg_reads(path: Path) -> bool:
+                """True when ffmpeg, run as the tool runs it, opens `path`."""
+                return subprocess.run([ffmpeg5, "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                                       "-format_whitelist", h_constants._LIBRARY_DEMUXERS, "-i", f"file:{path}",
+                                       "-f", "null", "-"], capture_output=True, timeout=60).returncode == 0
+            unread = [p.name for p in real_files if not ffmpeg_reads(p)]
+            check(f"ffmpeg whitelist: all {len(real_files)} library formats are read", not unread, str(unread))
+            opened = [label for (label, _b), suffix in zip(fakes.items(), ("m4a", "mp3", "flac"))
+                      if ffmpeg_reads(ff / f"fake-{len(label)}.{suffix}")]
+            check(f"ffmpeg whitelist: {len(fakes)} playlist and stream files posing as audio are refused",
+                  not opened, str(opened))
+            shutil.rmtree(ff, ignore_errors=True)
+
+        # Review L3: the developer tools come from a committed, hash-pinned lock (the Mac CI installs from it).
+        dev_lock = PROJECT / ("requirements-dev-macos.lock" if sys.platform == "darwin" or (PROJECT / "requirements-dev-macos.lock").is_file()
+                              else "requirements-dev-linux-x86_64.lock")
+        if not dev_lock.is_file():
+            check("the developer tools' lock is committed", False, f"{dev_lock.name} is missing")
+        else:
+            pins = [ln for ln in dev_lock.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")]
+            unhashed = [ln.split()[0] for ln in pins if "==" not in ln or "--hash=sha256:" not in ln]
+            check(f"{dev_lock.name}: {len(pins)} tools pinned to one version, each with its hashes",
+                  bool(pins) and not unhashed, str(unhashed[:5]))
+        workflow = PROJECT / ".github" / "workflows" / "stress-mac.yml"
+        if workflow.is_file():
+            run_lines = [ln.strip() for ln in workflow.read_text(encoding="utf-8").splitlines()
+                         if ln.strip() and not ln.strip().startswith("#")]
+            check("stress-mac.yml installs the developer tools from the committed lock, not one made during the run",
+                  any("--require-hashes" in ln and "-r requirements-dev-macos.lock" in ln for ln in run_lines)
+                  and not any("tools/lock_dev_tools.py" in ln for ln in run_lines),
+                  "copy the updated stress-mac.yml into .github/workflows/")
 
     # ====================================================================== I
     if section("I", "Background downloader"):

@@ -125,6 +125,18 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            reason, the login's name) opened a dialog over 2,000 px wide. The text now wraps, can be selected
            and copied, and scrolls past 40 % of the screen's height; long choices wrap too, and a list shows
            at most 8 of them before it scrolls (common.dialog_text, choice_list, fit_dialog).
+    - TEST The stress test (tests/stress_15_1_2.py) checks this round's security fixes under load and with
+           hostile input: C16-C19 fuzz what is kept of a yt-dlp answer (no cookie survives, at any depth),
+           the 30-minute lifetime with a login, and the demuxer name ffmpeg is pinned to; G9-G12 run many
+           yt-dlp children at once through the launcher's real code (each isolated, none sees a variable
+           off the list) and the account check on a socket (the Mac refuses every other account, root
+           included); H16-H25 run the `ytmusic` launcher against link chains, missing links and files or
+           folders anyone can write, ffmpeg against real files and against playlists and streams posing as
+           audio, and check the committed dev-tool lock and that stress-mac.yml installs from it. Its
+           overview no longer lists test_14_desktop.py (Linux only) or "the mpv CVE guard". Offline and
+           quick, 224 checks pass.
+    - TEST tests/legacy/test_ytm_12_0_4.py recognises the mpv version warning by its advice ("Upgrade to
+           mpv 0.42.0"), which both the old and the new wording share, not by the CVE number that was removed.
     - CHG  tools/lock_dev_tools.py and requirements-dev.in name the committed lock files (they named a
            launcher/lock/ folder and a `ytmusic launcher dev-tools` command that do not exist).
            tools/check_copies.py lists the new platform-only lock files.

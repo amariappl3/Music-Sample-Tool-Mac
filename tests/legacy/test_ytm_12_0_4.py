@@ -96,7 +96,9 @@ def test_mpv_version_warning(m):
     buf = io.StringIO()
     with contextlib.redirect_stderr(buf):
         m._check_mpv_version()
-    warned = "CVE-2026-123095" in buf.getvalue()
+    # Both wordings of the warning (before and after 15.1.2's review removed an unverifiable CVE number)
+    # end with the same advice, so this check holds for either.
+    warned = "Upgrade to mpv 0.42.0" in buf.getvalue()
     # Accept both "mpv v0.42.0" and "mpv 0.37.0" (some distribution builds omit the "v").
     match = re.search(r"mpv v?(\d+)\.(\d+)\.(\d+)", first_line)
     version = tuple(int(part) for part in match.groups()) if match else None

@@ -1,4 +1,4 @@
-# stress-mac.yml: runs the whole self-check (tests/stress_15_1_0.py) on GitHub's own Macs.
+# stress-mac.yml: runs the whole self-check (tests/stress_15_1_2.py) on GitHub's own Macs.
 #
 # THE MAC COPY ONLY. This file is the one deliberate exception to "both copies hold the same
 # files": the Linux package has no workflow. tools/check_copies.py lists it under MAC_ONLY.
@@ -9,7 +9,9 @@
 #   2. installs Python 3.14 (the only version the lock was built for);
 #   3. installs the programs the tool uses, with Homebrew: mpv, ffmpeg, chromaprint, gnupg;
 #   4. runs install.py, which builds .venv from requirements-macos.lock with --require-hashes;
-#   5. installs ruff, mypy and pip-audit from a hash-pinned lock made by tools/lock_dev_tools.py;
+#   5. installs ruff, mypy and pip-audit from requirements-dev-macos.lock, which is committed and
+#      reviewed like the code (made by tools/lock_dev_tools.py --family macos, online, once per release),
+#      so --require-hashes checks every wheel against hashes recorded BEFORE this run;
 #   6. runs the stress test, with no network use of its own (--offline), on Apple Silicon
 #      (macos-15). There is no Intel job: Homebrew no longer builds Intel bottles, so every
 #      program would be compiled from source (over an hour) and the job never finishes;
@@ -144,11 +146,12 @@ jobs:
         shell: bash
         run: python3.14 install.py 2>&1 | tee "$RUNNER_TEMP/report/install-${{ matrix.runner }}.txt"
 
-      - name: Install the developer tools (ruff, mypy, pip-audit), hash-checked
+      # From the committed lock, never one built during the run: a lock made here would only check the
+      # downloaded files against themselves (review L3).
+      - name: Install the developer tools (ruff, mypy, pip-audit) from the committed, hash-pinned lock
         timeout-minutes: 10
         run: |
-          .venv/bin/python tools/lock_dev_tools.py "$RUNNER_TEMP/devlock" --family macos
-          .venv/bin/python -m pip install --require-hashes -r "$RUNNER_TEMP/devlock/dev-macos.txt"
+          .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r requirements-dev-macos.lock
 
       # The runner's login Keychain is locked and nobody can answer its "allow access" window, so the live
       # Keychain checks (test_14_macos, section 9) would wait for ever. A fresh, unlocked Keychain, made the
@@ -195,7 +198,7 @@ jobs:
         run: |
           quick=""
           if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
-          .venv/bin/python tests/stress_15_1_0.py --offline --no-color $quick \
+          .venv/bin/python tests/stress_15_1_2.py --offline --no-color $quick \
             --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
             | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
 
