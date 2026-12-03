@@ -57,6 +57,33 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 15.0.2 (over 15.0.1) — hardening from the second review: input checks, file reads, Mac Keychain and links, threads
+
+    - SEC  Input checks that matched a trailing new line are fixed (a `$` in a pattern
+           also matches before a final new line); they now use `\Z`, so text with a
+           line break at the end is refused. Applied in 13 places.
+    - SEC  Process checks: a process number of 0 or less is never signalled, and a
+           number too large for the system is treated as gone, not raised as an error.
+    - SEC  Cookie files over 1 MB are refused, as the copied profile limit already was.
+    - SEC  Private files are opened without following links and without blocking
+           (O_NOFOLLOW, O_NONBLOCK); only regular files are accepted, and the mode is set
+           to 0600 on the open file itself.
+    - SEC  On a Mac the Keychain backend must be exactly the macOS backend module; a
+           module that only starts with that name is refused.
+    - SEC  On a Mac a system tool reached through a link is accepted only when the link
+           belongs to root; a link made by another account is refused.
+    - FIX  Ctrl-C during parallel downloads cancels the tracks still waiting in the queue
+           (the pool stops taking new work).
+    - FIX  Terminal notes from a background job are cleaned of secrets before they print.
+    - FIX  Leftover index temporary files (.yt-index-*.json) from an interrupted run are
+           removed at start-up, the same as the other temporary files.
+    - CHG  REVIEW.md is listed in .gitignore; it holds local review notes, not program code.
+    - CHG  Docstrings for the keyring and gpg helpers now say what they actually do
+           (the password is held only for one unlock or seal).
+    - TEST Regression tests for each item above in tests/test_14_review_fixes.py, and a
+           fix to the test that copies the project (a symlink loop in a scratch folder no
+           longer stops the copy; links are copied, not followed).
+
 ## CHANGES IN 15.0.1 (over 15.0.0) — fixes from the code review: login copies, Python 3.14 only, queue and downloader state, child processes
 
 - SEC  An opened (decrypted) login is only copied into the private folder ($XDG_RUNTIME_DIR, or the

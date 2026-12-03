@@ -161,9 +161,9 @@ def main() -> int:
     check("3c a matching library is not reported", not any(p.startswith("a") for p in problems), str(problems))
 
     # 4. the entry-file finder
-    one = make_folder({f"15.0.1{entry_suffix()}": "", "README.md": ""})
+    one = make_folder({f"15.0.2{entry_suffix()}": "", "README.md": ""})
     check("4a one entry file is found", install.find_entry(one, entry_suffix()) is not None)
-    two = make_folder({f"15.0.1{entry_suffix()}": "", f"14.4.7{entry_suffix()}": ""})
+    two = make_folder({f"15.0.2{entry_suffix()}": "", f"14.4.7{entry_suffix()}": ""})
     check("4b two entry files are refused (None)", install.find_entry(two, entry_suffix()) is None)
     none = make_folder({"README.md": ""})
     check("4c no entry file is refused (None)", install.find_entry(none, entry_suffix()) is None)
@@ -183,7 +183,7 @@ def main() -> int:
     # 6. --check changes nothing: a folder with fake entry and lock, and no .venv afterwards
     folder = make_folder({
         "install.py": (PROJECT / "install.py").read_text(encoding="utf-8"),
-        f"15.0.1{entry_suffix()}": "print('entry')\n",
+        f"15.0.2{entry_suffix()}": "print('entry')\n",
         "requirements.lock": "ytmusicapi==1.0 \\\n    --hash=sha256:aa\n",
         "requirements-macos.lock": "ytmusicapi==1.0 \\\n    --hash=sha256:aa\n",
     })
@@ -202,12 +202,12 @@ def main() -> int:
     check("6d --help exits 0 and explains the options", helped.returncode == 0 and "--selfcheck" in helped.stdout)
 
     # 7. launcher routing
-    entry_name = f"15.0.1{entry_suffix()}"
+    entry_name = f"15.0.2{entry_suffix()}"
     pkg = make_folder({
         "ytmusic": launcher_src,
         entry_name: "print('entry')\n",
         ".venv/bin/python": "",
-        "tests/stress_15_0_1.py": "print('self-check')\n",
+        "tests/stress_15_0_2.py": "print('self-check')\n",
     })
     (pkg / "ytmusic").chmod(0o755)
     fake_python(pkg / ".venv" / "bin" / "python")
@@ -332,7 +332,7 @@ def main() -> int:
     done = run(["sh", str(bare / "ytmusic"), "search", "x"], bare)
     check("8a no .venv: exit 1 and the install command is shown",
           done.returncode == 1 and "install.py" in done.stderr, done.stderr)
-    dup = make_folder({"ytmusic": launcher_src, f"15.0.1{entry_suffix()}": "", f"14.4.7{entry_suffix()}": "",
+    dup = make_folder({"ytmusic": launcher_src, f"15.0.2{entry_suffix()}": "", f"14.4.7{entry_suffix()}": "",
                        ".venv/bin/python": ""})
     fake_python(dup / ".venv" / "bin" / "python")
     done = run(["sh", str(dup / "ytmusic"), "search", "x"], dup)
@@ -341,8 +341,8 @@ def main() -> int:
 
     # 9. ytmusic selfcheck runs the self-check from the package folder
     done = run(["sh", str(pkg / "ytmusic"), "selfcheck", "--only", "A"], outside)
-    check("9a selfcheck runs tests/stress_15_0_1.py --quick --offline",
-          "PY " in done.stdout and "stress_15_0_1.py --quick --offline --only A" in done.stdout, done.stdout + done.stderr)
+    check("9a selfcheck runs tests/stress_15_0_2.py --quick --offline",
+          "PY " in done.stdout and "stress_15_0_2.py --quick --offline --only A" in done.stdout, done.stdout + done.stderr)
     check("9b selfcheck is not sent to the program as a command", "selfcheck" not in done.stdout)
     missing_tests = make_folder({"ytmusic": launcher_src, entry_name: "x\n", ".venv/bin/python": ""})
     fake_python(missing_tests / ".venv" / "bin" / "python")

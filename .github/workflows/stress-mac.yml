@@ -1,4 +1,4 @@
-# stress-mac.yml: runs the whole self-check (tests/stress_15_0_1.py) on GitHub's own Macs.
+# stress-mac.yml: runs the whole self-check (tests/stress_15_0_2.py) on GitHub's own Macs.
 #
 # THE MAC COPY ONLY. This file is the one deliberate exception to "both copies hold the same
 # files": the Linux package has no workflow. tools/check_copies.py lists it under MAC_ONLY.
@@ -186,7 +186,7 @@ jobs:
         run: |
           quick=""
           if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
-          .venv/bin/python tests/stress_15_0_1.py --offline --no-color $quick \
+          .venv/bin/python tests/stress_15_0_2.py --offline --no-color $quick \
             --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
             | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
 
