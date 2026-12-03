@@ -41,6 +41,8 @@ class JobLogWindow(QDialog):
 
     def __init__(self, poll: JobRunner, parent: Optional[QWidget] = None) -> None:
         """Build the window on `parent`; nothing is read until it is shown or Refresh is pressed.
+
+        Called by: DownloadsPanel.open_logs().
         """
         super().__init__(parent)
         self.setWindowTitle("Download logs")
@@ -107,12 +109,18 @@ class JobLogWindow(QDialog):
         self.refresh()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """Start the Live timer when the window appears."""
+        """Start the Live timer when the window appears.
+
+        Called by: Qt, when the window is shown.
+        """
         super().showEvent(event)
         self._live_changed(self.live.isChecked())
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        """Stop the Live timer when the window is hidden (nothing is re-read then)."""
+        """Stop the Live timer when the window is hidden (nothing is re-read then).
+
+        Called by: Qt, when the window is hidden.
+        """
         self._timer.stop()
         super().hideEvent(event)
 

@@ -121,6 +121,7 @@ if have_mpv:
 # ---------------------------------------------------------------- encoding and tags
 print("2. after a download: encoding and tags")
 download = importlib.import_module("ytmusic_cli.download")
+ytdlp_run = importlib.import_module("ytmusic_cli.ytdlp_run")
 tagging = importlib.import_module("ytmusic_cli.tagging")
 try:
     hardening._resolve_tool("ffmpeg", constants._TRUSTED_FFMPEG)
@@ -131,12 +132,12 @@ except Err as exc:
 if have_ffmpeg:
     master = noise_wav(ROOT / "three-minutes.wav", 180)
     for fmt, quality in (("m4a", "192k"), ("opus", "128k")):
-        plan = download._encoding_plan(fmt, quality)
+        plan = ytdlp_run._encoding_plan(fmt, quality)
         source = ROOT / f"source-{fmt}.wav"
         shutil.copyfile(master, source)
         start = time.monotonic()
         try:
-            produced = download._reencode(source, fmt, plan.own_args)
+            produced = ytdlp_run._reencode(source, fmt, plan.own_args)
             secs = time.monotonic() - start
             if produced.is_file() and produced.stat().st_size > 0:
                 timing(f"encode a 3-minute track to {fmt} {quality}", secs, 15.0)

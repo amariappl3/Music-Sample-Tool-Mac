@@ -59,7 +59,8 @@ from ytmusic_cli import (  # noqa: E402
     background, commands_album, commands_download, commands_player, commands_queue, download, keyring_logins,
     login_errors, signin,
 )
-from ytmusic_cli.download import Question, TrackTask  # noqa: E402
+from ytmusic_cli import ytdlp_run  # noqa: E402
+from ytmusic_cli.download_types import Question, TrackTask  # noqa: E402
 from ytmusic_cli.models import QueueEntry  # noqa: E402
 from ytmusic_cli.storage import PersistentQueue  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, set_ui  # noqa: E402
@@ -337,7 +338,7 @@ def fake_ytdlp(url, outdir, fmt, *, cookie_source=None, **kw):
     return False, Path(), AGE, {}
 
 
-download._run_ytdlp = fake_ytdlp
+ytdlp_run._run_ytdlp = fake_ytdlp
 
 
 def wait_download(answers=(), interactive=True, cookie_source=None):
@@ -597,26 +598,26 @@ def odd_ytdlp(url, outdir, fmt, *, cookie_source=None, **kw):
     return False, Path(), UNKNOWN, {}
 
 
-download._run_ytdlp = odd_ytdlp
+ytdlp_run._run_ytdlp = odd_ytdlp
 new_run()
 login_errors._warned_unrecognised.clear()
 ok, out, _err = wait_download(["1"])
 check("download --wait, unrecognised error: warned, asked, and Yes retries with the saved login",
       ok and calls[1] == str(OPENED[-1]) and "RECOGNISE" in out.upper()
       and any("UNRECOGNISED ERROR" in s for s in rec.said), out[-300:])
-download._run_ytdlp = fake_ytdlp
+ytdlp_run._run_ytdlp = fake_ytdlp
 new_run()
 wait_download(["2"])
-download._run_ytdlp = odd_ytdlp
+ytdlp_run._run_ytdlp = odd_ytdlp
 ok, out, _err = wait_download(["3"])
 check("'yes for the rest of this run' (given for an age check) does not cover an unrecognised error",
       not ok and "RECOGNISE" in out.upper() and calls == [None], str(calls))
-download._run_ytdlp = lambda *a, **k: (False, Path(), "", {})
+ytdlp_run._run_ytdlp = lambda *a, **k: (False, Path(), "", {})
 rec.said.clear()
 ok, out, _err = wait_download(["3"])
 check("a failure with no error text at all is reported loudly, not passed over",
       not ok and any("failed without saying why" in s for s in rec.said), str(rec.said))
-download._run_ytdlp = fake_ytdlp
+ytdlp_run._run_ytdlp = fake_ytdlp
 
 real_one = download._download_one
 download._download_one = lambda *a, **k: (False, Path(), UNKNOWN, {})

@@ -66,8 +66,13 @@ def _is_transient(exc: BaseException) -> bool:
 def _file_lock(lock_path: Path):
     """Hold an exclusive lock on `lock_path` for the length of a `with` block.
 
-    Called by: 12 functions, e.g. LastSearchCache.load(),
-    LastSearchCache.save(), LibraryIndex.lookup().
+    Called by: _dl_start_session(), _save_report(), _notice_set(), NotesStore.set(), LastSearchCache.load(),
+        LastSearchCache.save(), LibraryIndex.entry_copy(), LibraryIndex.lookup(), LibraryIndex.record(),
+        LibraryIndex.repoint(), LibraryIndex.restore_entry(), PersistentQueue.add(), PersistentQueue.clear(),
+        PersistentQueue.entries(), PersistentQueue.insert(), PersistentQueue.reconcile_on_startup(),
+        PersistentQueue.refresh_targets(), PersistentQueue.remove(), PersistentQueue.replace_all(),
+        PersistentQueue.retarget(), PersistentQueue.session_id(), PersistentQueue.set_session_id(),
+        PersistentQueue.shuffle(), PersistentQueue.shuffle_saved(), PersistentQueue.undo_shuffle().
     """
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # O_NOFOLLOW: a symlink planted where the lock file should be makes the
@@ -263,8 +268,8 @@ def _read_last_socket() -> Optional[Path]:
 def _clear_last_socket() -> None:
     """Forget the remembered mpv socket.
 
-    Called by: 5 functions, e.g. MpvSession.reconnect(),
-    MpvSession.refresh(), MpvSession.shutdown().
+    Called by: player_quit(), queue_start(), MpvSession.reconnect(), MpvSession.refresh(),
+        MpvSession.shutdown().
     """
     record = _last_socket_file()
     if record is not None:
@@ -468,7 +473,7 @@ class LibraryIndex:
         changed on disk (_load_locked compares _file_stamp), instead of being
         read anew on every call (~15 ms at 5,000 downloads). Its methods take
         its own lock, so threads may share it.
-        Called by: _playing_queue_index().
+        Called by: _playing_queue_index(), _target_video_id().
         """
         key = os.path.abspath(root)
         with cls._SHARED_LOCK:
@@ -480,7 +485,8 @@ class LibraryIndex:
     def __init__(self, root: Path) -> None:
         """Set up paths; the file is read on first use, not here.
 
-        Called by: 7 functions, e.g. YouTubeMusic.__init__(), queue_start(), download_tracks().
+        Called by: LibraryIndex.shared() (through cls(...)), and the direct LibraryIndex(...) calls in
+        background, commands_album, commands_queue, convert, download, note_copies, notes_bundle and ytmusic_api.
         """
         self.root = root
         self.index_path = root / _INDEX_NAME
@@ -583,8 +589,11 @@ class LibraryIndex:
         index, and that is said once, naming the track and the old path, so a track that "disappears" from
         your library is never a mystery.
 
-        Called by: 11 functions, e.g. YouTubeMusic._rebuild_album_rows(),
-        YouTubeMusic.get_album(), YouTubeMusic.get_playlist().
+        Called by: _fill_from_library(), _refresh_targets(), _download_track(), update_all_copies(),
+            update_copies(), _import_tracks(), export_bundle(), in_library(), YouTubeMusic._rebuild_album_rows(),
+            YouTubeMusic.get_album(), YouTubeMusic.get_playlist(), YouTubeMusic.get_related_tracks(),
+            YouTubeMusic.get_song(), YouTubeMusic.library_lookup(), YouTubeMusic.resolve_playlist(),
+            YouTubeMusic.resolve_song_entry().
         """
         if not _RAW_ID_RE.match(video_id):
             return None
@@ -914,7 +923,10 @@ class PersistentQueue:
     def _save_locked(self) -> None:
         """Write the queue to a temp file, then swap it into place.
 
-        Called by: 6 methods, e.g. PersistentQueue.add(), remove(), clear(), replace_all().
+        Called by: PersistentQueue.add(), PersistentQueue.clear(), PersistentQueue.insert(),
+            PersistentQueue.reconcile_on_startup(), PersistentQueue.refresh_targets(), PersistentQueue.remove(),
+            PersistentQueue.replace_all(), PersistentQueue.retarget(), PersistentQueue.set_session_id(),
+            PersistentQueue.shuffle(), PersistentQueue.undo_shuffle().
         """
         self.root.mkdir(parents=True, exist_ok=True)
         _ensure_not_symlink(self.path, "queue file")
@@ -940,8 +952,11 @@ class PersistentQueue:
     def _reload_from_disk_locked(self) -> None:
         """Forget what is in memory and read the queue file again.
 
-        Called by: 8 functions, e.g. PersistentQueue.add(),
-        PersistentQueue.clear(), PersistentQueue.entries().
+        Called by: PersistentQueue.add(), PersistentQueue.clear(), PersistentQueue.entries(),
+            PersistentQueue.insert(), PersistentQueue.reconcile_on_startup(), PersistentQueue.refresh_targets(),
+            PersistentQueue.remove(), PersistentQueue.replace_all(), PersistentQueue.retarget(),
+            PersistentQueue.session_id(), PersistentQueue.set_session_id(), PersistentQueue.shuffle(),
+            PersistentQueue.shuffle_saved(), PersistentQueue.undo_shuffle().
         """
         self._entries.clear()
         self._session_id = None

@@ -83,7 +83,11 @@ class Version(NamedTuple):
     patch: int
 
     def __str__(self) -> str:
-        """The usual dotted form, for messages."""
+        """The usual dotted form, for messages.
+
+        Called by: Python's built-in str and f-strings wherever a Version is shown: _text(), check(),
+        apply_update(), _confirm_update(), MainWindow._update_checked().
+        """
         return f"{self.major}.{self.minor}.{self.patch}"
 
 
@@ -106,7 +110,10 @@ class UpdateSource:
 
     @property
     def protocol(self) -> str:
-        """The one git protocol this address needs ("https", or "file" for a local test repo)."""
+        """The one git protocol this address needs ("https", or "file" for a local test repo).
+
+        Called by: _Git.__init__().
+        """
         if self.url.startswith("https://"):
             return "https"
         if self.url.startswith(("/", "file://")):
@@ -194,7 +201,10 @@ def _run(argv: list[str], *, cwd: Path, timeout: float, log: Log,
         raise UpdateFailed(f"no output pipe from {argv[0]}")
 
     def pump() -> None:
-        """Reader thread: forward each line as it arrives."""
+        """Reader thread: forward each line as it arrives.
+
+        Called by: _run(), on its reader thread.
+        """
         for line in stdout:
             log(_safe_terminal_text(line.rstrip("\n")))
 
@@ -219,6 +229,8 @@ class _Git:
         """Find git and ssh-keygen in trusted places, and build the settings every call gets.
 
         Raises UpdateBlocked when either program is not in a trusted place.
+
+        Called by: check(), apply_update().
         """
         try:
             self.exe = _resolve_tool("git", constants._TRUSTED_GIT)
@@ -242,6 +254,8 @@ class _Git:
         """Run one git command and capture its output; a nonzero exit is returned, not raised.
 
         Raises UpdateFailed on a timeout or when git cannot start.
+
+        Called by: _Git.out(), _Git.ok(), _version_at(), _commit(), _gates().
         """
         try:
             return subprocess.run(  # nosec B603 - list argv, resolved program, no shell
@@ -253,7 +267,10 @@ class _Git:
             raise UpdateFailed(f"could not start git: {exc}") from exc
 
     def out(self, *args: str) -> str:
-        """The output of a git command that must succeed; UpdateFailed, with git's reason, if not."""
+        """The output of a git command that must succeed; UpdateFailed, with git's reason, if not.
+
+        Called by: _gates(), _update_lock().
+        """
         done = self.run(*args)
         if done.returncode != 0:
             last = done.stderr.strip().splitlines()[-1:] or [""]
@@ -261,11 +278,17 @@ class _Git:
         return done.stdout.strip()
 
     def ok(self, *args: str) -> bool:
-        """True when a yes/no git command (merge-base --is-ancestor, verify-commit) says yes."""
+        """True when a yes/no git command (merge-base --is-ancestor, verify-commit) says yes.
+
+        Called by: check(), apply_update().
+        """
         return self.run(*args).returncode == 0
 
     def stream(self, *args: str, timeout: float, log: Log) -> int:
-        """Run a long git command (fetch, merge, reset) with its output sent to `log` line by line."""
+        """Run a long git command (fetch, merge, reset) with its output sent to `log` line by line.
+
+        Called by: check(), _install(), _roll_back().
+        """
         return _run([*self.prefix, *args], cwd=self.repo, timeout=timeout, log=log, env=self.env)
 
 
@@ -402,13 +425,19 @@ def check(repo_dir: Optional[Path] = None, *, log: Optional[Log] = None,
     lines: list[str] = []
 
     def say(line: str) -> None:
-        """Keep the line for the status and pass it on."""
+        """Keep the line for the status and pass it on.
+
+        Called by: check(), and its inner done().
+        """
         lines.append(line)
         if log is not None:
             log(line)
 
     def done(found: UpdateStatus, reason: Optional[str] = None) -> UpdateStatus:
-        """`found` with the reason (if any) and every line so far."""
+        """`found` with the reason (if any) and every line so far.
+
+        Called by: check(), at each place it returns.
+        """
         if reason:
             say(f"blocked: {reason}")
         return replace(found, blocked_reason=reason, log=tuple(lines))

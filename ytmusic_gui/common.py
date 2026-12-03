@@ -148,11 +148,17 @@ class DeferredRefresh:
     _again: bool
 
     def refresh(self) -> None:
-        """Redraw this panel from the current state. Each panel overrides this."""
+        """Redraw this panel from the current state. Each panel overrides this.
+
+        Called by: DeferredRefresh._poll_idle() (each panel's own refresh method replaces this default).
+        """
         raise NotImplementedError
 
     def _poll_idle(self, busy: bool) -> None:
-        """The poller is free again: run a refresh that had to wait."""
+        """The poller is free again: run a refresh that had to wait.
+
+        Called by: Qt (a slot connected in DownloadsPanel.__init__(), PlayerBar.__init__(), QueuePanel.__init__()).
+        """
         if not busy and self._again:
             self.refresh()
 
@@ -167,11 +173,17 @@ class ThemedWidget(QWidget):
     """
 
     def _paint_icons(self) -> None:
-        """Redraw this panel's icons. Each panel overrides this."""
+        """Redraw this panel's icons. Each panel overrides this.
+
+        Called by: PlayerBar.__init__(), Sidebar.__init__(), ThemedWidget.changeEvent().
+        """
         raise NotImplementedError
 
     def changeEvent(self, event: QEvent) -> None:
-        """The theme (palette) changed: redraw the icons in the new colours."""
+        """The theme (palette) changed: redraw the icons in the new colours.
+
+        Called by: Qt, when the widget's palette or style changes.
+        """
         if event.type() == QEvent.Type.PaletteChange:
             self._paint_icons()
         super().changeEvent(event)
@@ -185,7 +197,11 @@ class OptionsSection(QWidget):
     """
 
     def __init__(self, title: str = "More options", parent: Optional[QWidget] = None) -> None:
-        """The button starts closed ("More options ▸")."""
+        """The button starts closed ("More options ▸").
+
+        Called by: DownloadsPanel._build_widgets(), LoginsPanel._build_widgets(), QueuePanel.__init__(),
+        SearchPanel.__init__().
+        """
         super().__init__(parent)
         self._title = title
         self.toggle = QPushButton(f"{title} \u25b8")
@@ -204,7 +220,11 @@ class OptionsSection(QWidget):
         self.toggle.setText(f"{self._title} {'\u25be' if open_ else '\u25b8'}")
 
     def add_row(self, label: str, widget: QWidget) -> None:
-        """Add one option: a plain-text label and its widget."""
+        """Add one option: a plain-text label and its widget.
+
+        Called by: DownloadsPanel._build_widgets(), LoginsPanel._build_layout(), QueuePanel.__init__(),
+        SearchPanel.__init__().
+        """
         self.form.addRow(plain_label(label), widget)
 
 
@@ -221,7 +241,10 @@ class LoginBox(QComboBox):
     _DEFAULT = "Anonymous first (default)"
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
-        """Starts with the two fixed entries; set_choices() adds the rest."""
+        """Starts with the two fixed entries; set_choices() adds the rest.
+
+        Called by: Sidebar.__init__().
+        """
         super().__init__(parent)
         self.set_choices([])
 
@@ -241,7 +264,10 @@ class LoginBox(QComboBox):
         self.setCurrentIndex(max(index, 0))
 
     def value(self) -> Optional[str]:
-        """None for "anonymous first", else the login text (as --cookies takes it)."""
+        """None for "anonymous first", else the login text (as --cookies takes it).
+
+        Read by: MainWindow._create_panels().
+        """
         data = self.currentData()
         return str(data) if data is not None else None
 
@@ -264,14 +290,21 @@ class HintList(QListWidget):
     space_pressed = Signal()
 
     def __init__(self, hint: str, parent: Optional[QWidget] = None) -> None:
-        """Single selection; `hint` is shown while the list has no rows."""
+        """Single selection; `hint` is shown while the list has no rows.
+
+        Called by: BrowsePanel.__init__(), ConvertPanel._build_widgets(), DownloadsPanel._build_widgets(),
+        QueuePanel.__init__(), ResultsView.__init__().
+        """
         super().__init__(parent)
         self._hint = hint
         self.space_plays = False
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Space (no Ctrl/Shift/Alt) -> space_pressed, when space_plays; every other key as usual."""
+        """Space (no Ctrl/Shift/Alt) -> space_pressed, when space_plays; every other key as usual.
+
+        Called by: Qt, for each key pressed while this widget has the focus.
+        """
         if (self.space_plays and event.key() == Qt.Key.Key_Space
                 and event.modifiers() == Qt.KeyboardModifier.NoModifier):
             self.space_pressed.emit()
@@ -280,13 +313,19 @@ class HintList(QListWidget):
         super().keyPressEvent(event)
 
     def set_hint(self, hint: str) -> None:
-        """Show `hint` while the list is empty."""
+        """Show `hint` while the list is empty.
+
+        Called by: BrowsePanel.suggest(), ConvertPanel.start(), ResultsView._fill().
+        """
         if hint != self._hint:
             self._hint = hint
             self.viewport().update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Draw the rows; with none, the hint (word-wrapped, centred)."""
+        """Draw the rows; with none, the hint (word-wrapped, centred).
+
+        Called by: Qt, whenever the widget has to be drawn.
+        """
         super().paintEvent(event)
         if self.count() or not self._hint:
             return
@@ -298,6 +337,10 @@ class HintList(QListWidget):
 
 
 def primary(button: QPushButton) -> QPushButton:
-    """Mark `button` as the main action of its row; theme.py colours it lavender. Returns it."""
+    """Mark `button` as the main action of its row; theme.py colours it lavender. Returns it.
+
+    Called by: ConvertPanel._build_widgets(), DownloadsPanel._build_widgets(), QueuePanel.__init__(),
+    ResultsView.__init__(), SearchPanel.__init__().
+    """
     button.setProperty("primary", True)
     return button

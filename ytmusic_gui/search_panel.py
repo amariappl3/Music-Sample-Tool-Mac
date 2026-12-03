@@ -41,7 +41,9 @@ class SearchPanel(QWidget):
     def __init__(self, work: JobRunner, report: Callable[[str, bool], None],
                  login: Callable[[], Optional[str]], parent: QWidget | None = None) -> None:
         """`work` runs searches and actions; `report(message, is_error)` shows results;
-        `login()` is the window's login for Play (the sidebar's; None = anonymous first)."""
+        `login()` is the window's login for Play (the sidebar's; None = anonymous first).
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self._work, self._report, self._login = work, report, login
         self._client: Optional[services.YouTubeMusic] = None
@@ -103,18 +105,13 @@ class SearchPanel(QWidget):
             widget.setEnabled(client is not None)
         self.view.set_ready(client is not None)
 
-    def selected(self) -> Optional[services.SearchResult]:
-        """The result selected in the list, or None."""
-        return self.view.selected()
-
-    def _update_buttons(self) -> None:
-        """Each button only for the rows it can act on (ResultsView.update_buttons)."""
-        self.view.update_buttons()
-
     # ---- searching ------------------------------------------------------
 
     def search(self) -> None:
-        """Search for the words in the box; a link or ID is opened instead (on the work runner)."""
+        """Search for the words in the box; a link or ID is opened instead (on the work runner).
+
+        Called by: MainWindow.search_for(), and Qt (a slot connected in SearchPanel.__init__()).
+        """
         typed = clean(self.words.text(), _MAX_INPUT)
         client = self._client
         if not typed or client is None:
@@ -130,13 +127,19 @@ class SearchPanel(QWidget):
         self.search_button.setEnabled(False)
 
         def work() -> tuple[list[services.SearchResult], list[services.SearchResult], set[str]]:
-            """Search; when nothing is found, also look for close matches; then which are downloaded."""
+            """Search; when nothing is found, also look for close matches; then which are downloaded.
+
+            Called by: JobRunner, on its background thread, as the job that SearchPanel.search() submitted.
+            """
             found = services.search(client, words, kind, limit=limit)
             close = [] if found else services.did_you_mean(client, words, kind)
             return found, close, services.in_library(client, found or close)
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: re-enable the search button, show 'cancelled' or 'failed', and report the message."""
+            """Window part: re-enable the search button, show 'cancelled' or 'failed', and report the message.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.search() submitted fails.
+            """
             self.search_button.setEnabled(True)
             self.heading.setText("Search cancelled." if message.startswith(CANCELLED) else "Search failed.")
             self._report(message, True)
@@ -149,6 +152,8 @@ class SearchPanel(QWidget):
         """Fill the list with `found`, or with the close matches `close` when nothing was found.
 
         `downloaded`: the IDs that are in your library (services.in_library).
+
+        Called by: SearchPanel.search(), SearchPanel.show_last_search().
         """
         self.search_button.setEnabled(True)
         shown = found or close
@@ -179,19 +184,28 @@ class SearchPanel(QWidget):
         self.search_button.setEnabled(False)
 
         def work() -> tuple[services.Listing, set[str]]:
-            """Worker part: open the link and find which of its results are already in the library."""
+            """Worker part: open the link and find which of its results are already in the library.
+
+            Called by: JobRunner, on its background thread, as the job that SearchPanel.open_target() submitted.
+            """
             listing = services.open_link(client, target, limit)
             return listing, services.in_library(client, listing.results)
 
         def done(value: tuple[services.Listing, set[str]]) -> None:
-            """Window part: re-enable the search button, remember the view when asked, and show the listing."""
+            """Window part: re-enable the search button, remember the view when asked, and show the listing.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.open_target() submitted ends.
+            """
             self.search_button.setEnabled(True)
             if remember:
                 self.view.remember(before)
             self.view.show_listing(*value)
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: re-enable the search button, show 'cancelled' or 'could not open', and report."""
+            """Window part: re-enable the search button, show 'cancelled' or 'could not open', and report.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.open_target() submitted fails.
+            """
             self.search_button.setEnabled(True)
             self.heading.setText("Cancelled." if message.startswith(CANCELLED) else f"Could not open {name!r}.")
             self._report(message, True)
@@ -199,18 +213,28 @@ class SearchPanel(QWidget):
         self._work.submit(work, done, failed, "Open", discard_on_esc=True)
 
     def show_last_search(self) -> None:
-        """Show the saved results of the last search (window or terminal), if there are fresh ones."""
+        """Show the saved results of the last search (window or terminal), if there are fresh ones.
+
+        Called by: Qt (a slot connected in SearchPanel.__init__()).
+        """
         client = self._client
         if client is None:
             return
 
         def work() -> tuple[Optional[services.LastSearch], set[str]]:
-            """Worker part: read the last saved search and which of its results are in the library."""
+            """Worker part: read the last saved search and which of its results are in the library.
+
+            Called by: JobRunner, on its background thread, as the job that SearchPanel.show_last_search() submitted.
+            """
             saved = services.last_search(client)
             return saved, services.in_library(client, saved.results) if saved is not None else set()
 
         def done(value: tuple[Optional[services.LastSearch], set[str]]) -> None:
-            """Window part: show the saved search, or say that there is none."""
+            """Window part: show the saved search, or say that there is none.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.show_last_search() submitted
+            ends.
+            """
             saved, downloaded = value
             if saved is None or not saved.results:
                 self.view.forget()
@@ -224,14 +248,6 @@ class SearchPanel(QWidget):
 
     # ---- acting on a result --------------------------------------------
 
-    def _double_clicked(self, *_args: object) -> None:
-        """Play a song or video; open an album, playlist or artist (ResultsView)."""
-        self.view._double_clicked(self.results.currentItem())
-
-    def play_selected(self) -> None:
-        """Play the selected song now (the Play button; ResultsView)."""
-        self.view.play_selected()
-
     def play_result(self, chosen: services.SearchResult) -> None:
         """Play `chosen` now (queued after the current track if one is playing).
 
@@ -242,7 +258,10 @@ class SearchPanel(QWidget):
             return
 
         def done(outcome: services.PlayOutcome) -> None:
-            """Window part: report a login retry, then the play outcome."""
+            """Window part: report a login retry, then the play outcome.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.play_result() submitted ends.
+            """
             if outcome.login_retry:
                 self._report("The player was restarted with your saved login; it keeps "
                              "that login until it is stopped.", False)
@@ -266,7 +285,10 @@ class SearchPanel(QWidget):
         login = self._login()
 
         def done_with_notes(outcome: services.PlayOutcome) -> None:
-            """Window part: show the play outcome, then the paused and skip notes when they apply."""
+            """Window part: show the play outcome, then the paused and skip notes when they apply.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.play_result() submitted ends.
+            """
             done(outcome)
             if outcome.paused:
                 self._report("Started paused. Press Play/Pause to start it.", False)
@@ -279,12 +301,10 @@ class SearchPanel(QWidget):
                                                        add_to_queue=queue),
                           done_with_notes, lambda message, bug: self._report(message, True), "Play")
 
-    def add_selected(self) -> None:
-        """Add the selected song, album or playlist to the end of the queue (ResultsView)."""
-        self.view.add_selected()
-
     def add(self, target: str, kind: str, index: int = 1, label: str = "") -> None:
         """`queue add TARGET --kind --index`, with the album-fill and playlist-limit options set here.
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals(), SearchPanel.__init__()).
         """
         client, root = self._client, self._root
         if client is None or root is None:
@@ -292,7 +312,10 @@ class SearchPanel(QWidget):
         name = label or target
 
         def done(added: services.QueueAddResult) -> None:
-            """Window part: report how many tracks were added and the new queue length."""
+            """Window part: report how many tracks were added and the new queue length.
+
+            Called by: JobRunner, on the window's thread, when the job that SearchPanel.add() submitted ends.
+            """
             note = f"; {added.appended_live} also given to the player" if added.appended_live else ""
             self._report(f"Added {len(added.entries)} track(s) from {name!r}. "
                          f"Queue now has {added.total}{note}.", False)
@@ -305,7 +328,3 @@ class SearchPanel(QWidget):
         self._work.submit(lambda: services.queue_add(client, root, target, kind, index, limit,
                                                      album_fill=fill),
                           done, lambda message, bug: self._report(message, True), "Add to queue")
-
-    def download_selected(self) -> None:
-        """Hand the selected song, album or playlist to the Downloads page (download_requested)."""
-        self.view.download_selected()

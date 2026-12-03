@@ -220,7 +220,10 @@ class PlayOutcome:
 
     @property
     def playing(self) -> bool:
-        """True unless mpv failed to play the track."""
+        """True unless mpv failed to play the track.
+
+        Called by: _report_kept_alive_play(), play_target(), play_kept_alive().
+        """
         return self.outcome != "failed"
 
 
@@ -653,8 +656,8 @@ def _cmd_pause(args: argparse.Namespace, use_json: bool) -> int:
 def _print_json(data: Any) -> None:
     """Print data as JSON, escaping invisible characters.
 
-    Called by: 13 functions, e.g. _cmd_download(), _cmd_pause(),
-    _queue_cmd_list().
+    Called by: the commands that have a --json mode, in cli, commands_convert, commands_download,
+        commands_notes, commands_player, commands_queue, commands_update.
     """
     print(_json_text(data))
 

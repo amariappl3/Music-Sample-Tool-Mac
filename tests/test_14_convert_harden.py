@@ -38,7 +38,8 @@ os.environ["XDG_CONFIG_HOME"] = str(SCRATCH / "config")
 os.environ["HOME"] = str(SCRATCH / "home")
 (SCRATCH / "home").mkdir()
 
-from ytmusic_cli import convert, download  # noqa: E402
+from ytmusic_cli import convert  # noqa: E402
+from ytmusic_cli import library_moves  # noqa: E402
 from ytmusic_cli.constants import CONVERT_TEMP_RE, YTMusicWrapperError  # noqa: E402
 
 ENTRY = next(PROJECT.glob("[0-9]*.[0-9]*.[0-9]*_*.py"))
@@ -143,7 +144,7 @@ sub.mkdir()
 deep = sub / ".1111111111aa.converting.mp3"
 deep.write_bytes(b"x")
 os.utime(deep, (OLD - 86400 * 2, OLD - 86400 * 2))
-actions = download.sweep_leftovers(folder, now=time.time() + 86400)
+actions = library_moves.sweep_leftovers(folder, now=time.time() + 86400)
 check("the library cleanup deletes old ones in subfolders too (6-hour age), and nothing it should not",
       not deep.exists() and not stale2.exists() and (folder / "song.mp3").exists() and link.is_symlink() and directory.is_dir(),
       str(actions))

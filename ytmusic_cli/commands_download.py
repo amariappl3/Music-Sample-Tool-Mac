@@ -27,7 +27,8 @@ from .cookie_files import (
     store_download_format, store_download_quality,
 )
 from .signin import _open_login, _saved_login
-from .download import _build_tasks, download_tracks, TrackTask
+from .download import _build_tasks, download_tracks
+from .download_types import TrackTask
 from .login_errors import _COOKIE_FALLBACK_BROWSER
 from .ytmusic_api import YouTubeMusic
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES, question_choices

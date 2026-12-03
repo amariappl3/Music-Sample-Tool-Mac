@@ -30,7 +30,9 @@ from .storage import _true_category, LibraryIndex
 from .downloader_state import _dl_file, _notice_set
 from .job_notes import job_scope, prune_old_logs
 from .keyring_logins import _is_unlocked_copy
-from .download import _download_track_safely, Question, TrackTask, sweep_leftovers
+from .download import _download_track_safely
+from .download_types import Question, TrackTask
+from .library_moves import sweep_leftovers
 from .tagging import _acoustid_ready, _retag_existing
 from .answers import MENU_KINDS, custom_tags, menu_keys
 from .downloader_client import (
@@ -250,6 +252,8 @@ class DownloaderSession:
 
     def __init__(self) -> None:
         """Set up empty queues. The threads start in start_threads().
+
+        Called by: _downloader_main().
         """
         self.cond = threading.Condition()
         self._banner_lock = threading.Lock()       # only one thread writes the banner file at a time (not self.cond)

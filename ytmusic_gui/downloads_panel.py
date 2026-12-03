@@ -74,7 +74,9 @@ class DownloadsPanel(QWidget, DeferredRefresh):
     def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
                  login: Callable[[], Optional[str]], parent: Optional[QWidget] = None) -> None:
         """`work` starts downloads and sends answers, `poll` re-reads the state; `report` shows results;
-        `login()` is the window's login (the sidebar's; None = anonymous first)."""
+        `login()` is the window's login (the sidebar's; None = anonymous first).
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self._work, self._poll, self._report, self._login = work, poll, report, login
         self._client: Optional[services.YouTubeMusic] = None
@@ -94,7 +96,10 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.set_ready(None)
 
     def _build_widgets(self) -> None:
-        """Create the panel's controls (their tooltips and starting values)."""
+        """Create the panel's controls (their tooltips and starting values).
+
+        Called by: DownloadsPanel.__init__().
+        """
         self.target = text_box("A link or ID, or (for a song) what to search for", _MAX_QUERY)
         self.kind = QComboBox()
         for kind in DOWNLOAD_KINDS:
@@ -157,7 +162,10 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
                                     "a track being downloaded finishes first")
     def _build_layout(self) -> None:
-        """Place the controls in their rows: the format row, the options, the status and the buttons."""
+        """Place the controls in their rows: the format row, the options, the status and the buttons.
+
+        Called by: DownloadsPanel.__init__().
+        """
         top = QHBoxLayout()
         top.addWidget(self.target, 1)
         top.addWidget(self.kind)
@@ -178,7 +186,10 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         layout.addWidget(self.questions, 1)
         layout.addLayout(buttons)
     def _connect_signals(self) -> None:
-        """Connect every control to what it does."""
+        """Connect every control to what it does.
+
+        Called by: DownloadsPanel.__init__().
+        """
         self.target.returnPressed.connect(self.download_typed)
         self.download_button.clicked.connect(self.download_typed)
         self.answer_button.clicked.connect(self.answer_selected)
@@ -207,7 +218,11 @@ class DownloadsPanel(QWidget, DeferredRefresh):
 
     @staticmethod
     def _read_defaults() -> tuple[str, dict[str, str]]:
-        """The saved format, and each format's quality (on a worker: reads a file)."""
+        """The saved format, and each format's quality (on a worker: reads a file).
+
+        Called by: DownloadsPanel.make_default(), and JobRunner, on the window's thread, when the job that
+        DownloadsPanel.set_ready() submitted ends.
+        """
         return (services.download_format_default(),
                 {fmt: services.download_quality_default(fmt) for fmt in AUDIO_FORMATS})
 
@@ -218,11 +233,18 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self._fill_qualities()
 
     def format_in_use(self) -> str:
-        """The format the next download will use: the picked one, else the saved default."""
+        """The format the next download will use: the picked one, else the saved default.
+
+        Called by: DownloadsPanel._fill_qualities(), DownloadsPanel._update_buttons().
+        """
         return self.chosen_format() or self._default_format
 
     def _fill_qualities(self) -> None:
-        """The quality box offers what the format in use can take; first: its saved default."""
+        """The quality box offers what the format in use can take; first: its saved default.
+
+        Called by: DownloadsPanel.__init__(), DownloadsPanel._show_defaults(), DownloadsPanel.set_ready(), and Qt (a
+        slot connected in DownloadsPanel._connect_signals()).
+        """
         fmt = self.format_in_use()
         choices = AUDIO_QUALITIES.get(fmt, ())
         keep = self.chosen_quality()
@@ -239,24 +261,38 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self._update_buttons()
 
     def chosen_quality(self) -> Optional[str]:
-        """The quality picked for the next download, or None for the format's saved default."""
+        """The quality picked for the next download, or None for the format's saved default.
+
+        Called by: DownloadsPanel._fill_qualities(), DownloadsPanel._update_buttons(), DownloadsPanel.download(),
+        DownloadsPanel.make_default().
+        """
         data = self.audio_quality.currentData() if hasattr(self, "audio_quality") else None
         return str(data) if data else None
 
     def chosen_format(self) -> Optional[str]:
-        """The format picked for the next download, or None for the saved default."""
+        """The format picked for the next download, or None for the saved default.
+
+        Called by: DownloadsPanel._update_buttons(), DownloadsPanel.download(), DownloadsPanel.format_in_use(),
+        DownloadsPanel.make_default().
+        """
         data = self.audio_format.currentData()
         return str(data) if data else None
 
     def make_default(self) -> None:
-        """Save the picked format and/or quality as defaults (--default-format, --default-quality)."""
+        """Save the picked format and/or quality as defaults (--default-format, --default-quality).
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
         fmt, quality = self.chosen_format(), self.chosen_quality()
         if (fmt is None and quality is None) or self._client is None:
             return
         target_format = fmt or self._default_format
 
         def save() -> tuple[list[str], tuple[str, dict[str, str]]]:
-            """Worker part: save the chosen default audio format and quality, and return what was said for the window to show."""
+            """Worker part: save the chosen default audio format and quality, and return what was said for the window to show.
+
+            Called by: JobRunner, on its background thread, as the job that DownloadsPanel.make_default() submitted.
+            """
             said = []
             if fmt is not None:
                 said.append(services.set_download_format_default(fmt))
@@ -265,7 +301,11 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             return said, self._read_defaults()
 
         def done(value: tuple[list[str], tuple[str, dict[str, str]]]) -> None:
-            """Window part: clear the format box and show the saved defaults."""
+            """Window part: clear the format box and show the saved defaults.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.make_default() submitted
+            ends.
+            """
             said, defaults = value
             self.audio_format.blockSignals(True)
             self.audio_format.setCurrentIndex(0)
@@ -290,7 +330,11 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self._timer.stop()
 
     def _update_buttons(self) -> None:
-        """Answer needs a selected question; Make default needs a picked format."""
+        """Answer needs a selected question; Make default needs a picked format.
+
+        Called by: DownloadsPanel._fill_qualities(), DownloadsPanel.show_status(), and Qt (a slot connected in
+        DownloadsPanel._connect_signals()).
+        """
         self.answer_button.setEnabled(self.questions.currentRow() >= 0)
         fmt, quality = self.chosen_format(), self.chosen_quality()
         in_use = self.format_in_use()
@@ -304,6 +348,10 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         """Re-read the downloader's state on the poll runner (never starts the downloader).
 
         If the poller is busy, the refresh waits until it is free (_poll_idle).
+
+        Called by: DeferredRefresh._poll_idle(), DownloadsPanel.answer_selected(), DownloadsPanel.download(),
+        DownloadsPanel.set_ready(), DownloadsPanel.stop_downloader(), and Qt (a slot connected in
+        DownloadsPanel.__init__(), DownloadsPanel._connect_signals()).
         """
         if self._poll.busy:
             self._again = True
@@ -314,7 +362,10 @@ class DownloadsPanel(QWidget, DeferredRefresh):
 
 
     def show_status(self, status: services.DownloadStatus) -> None:
-        """Show `status`: the summary, the recent jobs, the waiting questions (selection kept)."""
+        """Show `status`: the summary, the recent jobs, the waiting questions (selection kept).
+
+        Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.refresh() submitted ends.
+        """
         text = "\n".join(status.summary + ([""] + status.recent if status.recent else []))
         if self.state.toPlainText() != text:
             self.state.setPlainText(text)
@@ -329,7 +380,10 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self._update_buttons()
 
     def _show_questions(self, questions: list[services.DownloadQuestion]) -> None:
-        """Fill the question list, keeping the selected question and the scroll position."""
+        """Fill the question list, keeping the selected question and the scroll position.
+
+        Called by: DownloadsPanel.show_status().
+        """
         selected = self._selected_id()
         scroll = self.questions.verticalScrollBar().value()
         self.questions.clear()
@@ -342,14 +396,20 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.questions.verticalScrollBar().setValue(scroll)
 
     def _selected_id(self) -> object:
-        """The downloader's ID of the selected question, or None."""
+        """The downloader's ID of the selected question, or None.
+
+        Called by: DownloadsPanel._show_questions(), DownloadsPanel.answer_selected().
+        """
         item = self.questions.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     # ---- starting a download ---------------------------------------------
 
     def download_typed(self) -> None:
-        """Download what is typed in the box, as the chosen kind."""
+        """Download what is typed in the box, as the chosen kind.
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
         target = clean(self.target.text(), _MAX_QUERY)
         if target:
             self.download(target, str(self.kind.currentData()), target)
@@ -377,12 +437,18 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         never_ask, login = self.never_ask.isChecked(), self._login()
 
         def done(lines: list[str]) -> None:
-            """Window part: show the lookup's report lines, then refresh the list."""
+            """Window part: show the lookup's report lines, then refresh the list.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.download() submitted ends.
+            """
             self._report("\n".join(lines), False)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: show the failure (as a bug when it is one), then refresh the list."""
+            """Window part: show the failure (as a bug when it is one), then refresh the list.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.download() submitted fails.
+            """
             self._report(message, True)
             self.refresh()
 
@@ -400,6 +466,8 @@ class DownloadsPanel(QWidget, DeferredRefresh):
 
         A question whose answer can be saved offers a checkbox to answer
         every question with the same problem the same way.
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
         """
         wanted = self._selected_id()
         question = next((q for q in self._questions if q.id == wanted), None)
@@ -424,13 +492,21 @@ class DownloadsPanel(QWidget, DeferredRefresh):
                 return
 
         def done(result: tuple[bool, str]) -> None:
-            """Window part: show the answer's result message, then refresh the list."""
+            """Window part: show the answer's result message, then refresh the list.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.answer_selected() submitted
+            ends.
+            """
             recorded, message = result
             self._report(message, not recorded)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: show the failure, then refresh the list."""
+            """Window part: show the failure, then refresh the list.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.answer_selected() submitted
+            fails.
+            """
             self._report(message, True)
             self.refresh()
 
@@ -438,14 +514,21 @@ class DownloadsPanel(QWidget, DeferredRefresh):
                           done, failed, "Answer")
 
     def stop_downloader(self) -> None:
-        """Stop the background downloader, after asking."""
+        """Stop the background downloader, after asking.
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
         if not ask_yes_no(self, "Stop the downloader",
                           "Stop the background downloader? Tracks not started yet and the "
                           "waiting questions are dropped; a track being downloaded finishes."):
             return
 
         def done(message: str) -> None:
-            """Window part: show the stop result, then refresh the list."""
+            """Window part: show the stop result, then refresh the list.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.stop_downloader() submitted
+            ends.
+            """
             self._report(message, False)
             self.refresh()
 

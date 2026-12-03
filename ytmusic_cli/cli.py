@@ -162,6 +162,7 @@ def _audio_quality_arg(value: str) -> str:
 
     Whether it suits the chosen format is checked by _cmd_download()
     (quality_problem), which can name the format's own choices.
+    Called by: _build_parser().
     """
     value = _strip_control(value).strip().lower()
     if value not in ALL_AUDIO_QUALITIES:
@@ -173,6 +174,7 @@ def _sample_rate_arg(value: str) -> str:
     """Check convert's --sample-rate: auto, 48k, 44.1k, 32k, 22.05k or 16k.
 
     Whether the format takes it is checked by convert.convert_options() (encoding_problem).
+    Called by: _build_parser().
     """
     value = _strip_control(value).strip().lower()
     if value not in ALL_SAMPLE_RATES:
@@ -184,6 +186,7 @@ def _channels_arg(value: str) -> str:
     """Check convert's --channels: auto, stereo or mono.
 
     Whether the format takes it is checked by convert.convert_options() (encoding_problem).
+    Called by: _build_parser().
     """
     value = _strip_control(value).strip().lower()
     if value not in ALL_CHANNELS:
@@ -818,7 +821,9 @@ def _announce_command(args: argparse.Namespace) -> None:
 
 
 def _on_sigterm(signum: int, _frame: Any) -> None:
-    """Turn a polite kill signal into a normal exit so cleanup still runs. Set by: _prepare_run()."""
+    """Turn a polite kill signal into a normal exit so cleanup still runs. Set by: _prepare_run().
+    Called by: _prepare_run().
+    """
     raise SystemExit(128 + signum)
 
 
@@ -855,7 +860,7 @@ def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
         _validate_mpv_ytdl_options()
         _ytdlp_isolated()
     if _needs_ytdlp_check(args):
-        from .download import _check_ytdlp_version
+        from .ytdlp_run import _check_ytdlp_version
         _check_ytdlp_version()
     if real_command:
         _reap_orphan_mpv()

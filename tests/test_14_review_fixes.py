@@ -170,7 +170,7 @@ import errno  # noqa: E402
 import threading  # noqa: E402
 
 from ytmusic_cli import background, commands_download, commands_queue, downloader_client  # noqa: E402
-from ytmusic_cli.download import Question, TrackTask  # noqa: E402
+from ytmusic_cli.download_types import Question, TrackTask  # noqa: E402
 from ytmusic_cli.models import QueueEntry  # noqa: E402
 from ytmusic_cli.storage import PersistentQueue  # noqa: E402
 
@@ -389,7 +389,7 @@ check("the stored queue is changed in every case", result.total == 2)
 
 # ---------------------------------------------------------------- 6. S5
 print("6. two downloads of the same title at the same moment")
-from ytmusic_cli import download  # noqa: E402
+from ytmusic_cli import library_moves  # noqa: E402
 
 library = SCRATCH / "dl-library"
 (library / "Artist" / "Album").mkdir(parents=True)
@@ -406,7 +406,7 @@ def finish(n: int) -> None:
     src.write_bytes(f"track {n}".encode())
     barrier.wait()
     try:
-        results.append(download._move_into_category(src, library / "Artist" / "Album", library))
+        results.append(library_moves._move_into_category(src, library / "Artist" / "Album", library))
     except Exception as exc:  # noqa: BLE001 - the test reports it
         errors.append(exc)
 
@@ -426,7 +426,7 @@ check("... no empty placeholder is left", all(f.stat().st_size > 0 for f in file
 lone = SCRATCH / "lone"
 lone.mkdir()
 (lone / "Song.m4a").write_bytes(b"x")
-there = download._move_into_category(lone / "Song.m4a", library / "Artist" / "Album2", library)
+there = library_moves._move_into_category(lone / "Song.m4a", library / "Artist" / "Album2", library)
 check("a first download keeps its plain name", there.name == "Song.m4a" and there.read_bytes() == b"x")
 
 # ---------------------------------------------------------------- 7. B7-B11
@@ -610,7 +610,8 @@ check("B5 no test file ends with sys.exit(<count>) (256 failures would exit 0, a
 print("15.0.2 S3. every ffmpeg call reads and writes plain files only")
 from unittest import mock  # noqa: E402
 
-from ytmusic_cli import download as _dl, note_copies as _nc, tagging as _tg  # noqa: E402
+from ytmusic_cli import note_copies as _nc, tagging as _tg  # noqa: E402
+from ytmusic_cli import ytdlp_run as _dl_run  # noqa: E402
 
 _s3_src = SCRATCH / "s3-source.m4a"
 _s3_src.write_bytes(b"not audio")
@@ -638,8 +639,8 @@ def _s3_ok(cmd):
             and cmd[cmd.index("-i") + 1].startswith("file:") and cmd[-1].startswith("file:"))
 
 
-with mock.patch.object(_dl, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
-    _s3_dl = _s3_record(lambda: _dl._reencode(_s3_src, "opus", ("-c:a", "libopus", "-b:a", "96k")))
+with mock.patch.object(_dl_run, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
+    _s3_dl = _s3_record(lambda: _dl_run._reencode(_s3_src, "opus", ("-c:a", "libopus", "-b:a", "96k")))
 with mock.patch.object(_tg, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
     _s3_tg = _s3_record(lambda: _tg._retag_existing(_s3_src, "a", "b", "c", 1, 2))
 with mock.patch.object(_nc, "_resolve_tool", lambda *_a: "/usr/bin/ffmpeg"):
@@ -1104,6 +1105,7 @@ for _notes_name in ("ytmusic_cli/help_text.py", "QUICK START.md", "README.md"):
 # Found by reading hardening.py and keyring_logins.py closely. Each check fails on the code as it
 # was before this batch and passes after it.
 from ytmusic_cli import download as _deep_download  # noqa: E402
+from ytmusic_cli import library_moves as _deep_download_moves  # noqa: E402
 from ytmusic_cli import keyring_logins as _deep_keyring  # noqa: E402
 
 
@@ -1137,13 +1139,13 @@ _deep_notetag = hardening._unpredictable_sibling(_deep_track, "notetag")
 _deep_notetag.write_bytes(b"note copy cut short by a crash")
 _deep_retag = hardening._unpredictable_sibling(_deep_track, "retag")
 _deep_retag.write_bytes(b"retag cut short by a crash")
-_deep_download.sweep_leftovers(_deep_lib, now=time.time() + 86400)
+_deep_download_moves.sweep_leftovers(_deep_lib, now=time.time() + 86400)
 check("15.0.2 deeper read: a note-tag copy cut short by a crash is swept, as a retag copy is",
       not _deep_notetag.exists())
 check("15.0.2 deeper read: the sweep still removes a retag copy cut short by a crash", not _deep_retag.exists())
 check("15.0.2 deeper read: the sweep never deletes a finished track", _deep_track.exists())
 check("15.0.2 deeper read: the sweep and the temp-name rule both name *.notetag.* copies",
-      "notetag" in _deep_doc(_deep_download.sweep_leftovers)
+      "notetag" in _deep_doc(_deep_download_moves.sweep_leftovers)
       and "*.notetag.*" in _deep_doc(hardening._unpredictable_sibling))
 
 # ---------------------------------------------------------------- 15.0.2 security read: files and names
@@ -1167,7 +1169,7 @@ _sec_patterns = {
     "_OWNER_LIST_RE": (keyring_logins._OWNER_LIST_RE, ".owner-12.list"),
     "_OPENED_NAME_RE": (keyring_logins._OPENED_NAME_RE, f"use-{_sec_hex16}.txt"),
     "_RUN_COPY_RE": (cookie_files._RUN_COPY_RE, f"run-12-{_sec_hex16}.txt"),
-    "_BACKUP_NAME_RE": (_deep_download._BACKUP_NAME_RE, f".song.m4a.{_sec_hex8}.old"),
+    "_BACKUP_NAME_RE": (_deep_download_moves._BACKUP_NAME_RE, f".song.m4a.{_sec_hex8}.old"),
 }
 if hasattr(_sec_storage, "_ONCE_A_DAY_KEY_RE"):          # the Mac tree only
     _sec_patterns["_ONCE_A_DAY_KEY_RE"] = (_sec_storage._ONCE_A_DAY_KEY_RE, "update-note")
@@ -1330,16 +1332,16 @@ _thr_leftover = _thr_index_root / ".yt-index-ab12_cd9.json"
 _thr_leftover.write_text("{}")
 _thr_similar = _thr_index_root / ".yt-index-notes.json"          # not a temp name the tool makes
 _thr_similar.write_text("{}")
-_deep_download.sweep_leftovers(_thr_index_root)
+_deep_download_moves.sweep_leftovers(_thr_index_root)
 check("15.0.2 threads: a recent index temp file is left alone (a save may be in progress)",
       _thr_leftover.exists())
-_deep_download.sweep_leftovers(_thr_index_root, now=time.time() + 86400)
+_deep_download_moves.sweep_leftovers(_thr_index_root, now=time.time() + 86400)
 check("15.0.2 threads: an old index temp file from a crashed save is swept",
       not _thr_leftover.exists())
 check("15.0.2 threads: the real index, its lock file and a similar name are never swept",
       _thr_real_index.exists() and _thr_lock_file.exists() and _thr_similar.exists())
 check("15.0.2 threads: the sweep description names the index temp files",
-      ".yt-index-" in _deep_doc(_deep_download.sweep_leftovers))
+      ".yt-index-" in _deep_doc(_deep_download_moves.sweep_leftovers))
 
 # C) the mpv start lock's description says what a second thread of the same process does
 check("15.0.2 threads: _mpv_start_lock says a second thread in the same process waits without the time limit",

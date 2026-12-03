@@ -54,12 +54,16 @@ class Editor:
 
 
 def _table() -> tuple[tuple[str, str, str, tuple[str, ...]], ...]:
-    """The fixed editor list of this kind of computer."""
+    """The fixed editor list of this kind of computer.
+    Called by: installed_editors(), known_editor_ids().
+    """
     return _MAC_EDITORS if IS_MAC else _LINUX_EDITORS
 
 
 def _find(program: str) -> Optional[str]:
-    """The trusted path of `program`: an absolute one as given, else looked up in the system folders only."""
+    """The trusted path of `program`: an absolute one as given, else looked up in the system folders only.
+    Called by: installed_editors().
+    """
     candidates = [program] if os.path.isabs(program) else [os.path.join(d, program) for d in _TRUSTED_PATH_DIRS]
     for path in candidates:
         if os.path.isfile(path) and _program_trust(path)[0] == "root":
@@ -81,12 +85,18 @@ def installed_editors() -> list[Editor]:
 
 
 def editor_by_id(editor_id: str) -> Optional[Editor]:
-    """The installed editor called `editor_id`, or None (not on the list, or not installed)."""
+    """The installed editor called `editor_id`, or None (not on the list, or not installed).
+
+    Called by: NotesBox.open_external().
+    """
     return next((e for e in installed_editors() if e.id == editor_id), None)
 
 
 def known_editor_ids() -> tuple[str, ...]:
-    """Every id the settings may hold: the fixed list's, and BUILT_IN."""
+    """Every id the settings may hold: the fixed list's, and BUILT_IN.
+
+    Called by: settings.load(), to drop a saved editor choice that is no longer known.
+    """
     return (BUILT_IN,) + tuple(row[0] for row in _table())
 
 
@@ -113,7 +123,9 @@ def open_in_editor(editor: Editor, path: Path) -> None:
 
 
 def _edit_dir() -> Path:
-    """The private folder for the editors' copies; raises YTMusicWrapperError when there is none."""
+    """The private folder for the editors' copies; raises YTMusicWrapperError when there is none.
+    Called by: edit_file_for(), remove_edit_files().
+    """
     state = _private_state_dir()
     if state is None:
         raise YTMusicWrapperError("There is no private folder for a note's editing copy on this computer.")
@@ -148,7 +160,10 @@ def read_edit_file(path: Path) -> Optional[str]:
 
 
 def remove_edit_files() -> None:
-    """Delete every editing copy (the window closes). Errors are traced, never fatal."""
+    """Delete every editing copy (the window closes). Errors are traced, never fatal.
+
+    Called by: NotesBox.close_editing().
+    """
     try:
         folder = _edit_dir()
     except YTMusicWrapperError:

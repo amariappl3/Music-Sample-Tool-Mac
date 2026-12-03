@@ -847,6 +847,8 @@ def _cmd_queue(args: argparse.Namespace, use_json: bool) -> int:
 
 def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue add`: resolve the target (or reuse the last search), add it, print what was added.
+
+    Called by: _cmd_queue (through the _QUEUE_COMMANDS table, by sub-command name).
     """
     use_last = bool(getattr(args, "use_last", False))
     from_cache = bool(getattr(args, "from_cache", False))
@@ -881,6 +883,8 @@ def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
 
 def _queue_cmd_list(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue list` (alias `show`): print the queue once, or keep printing with --watch.
+
+    Called by: _cmd_queue (through the _QUEUE_COMMANDS table, by sub-command name).
     """
     if getattr(args, "refusals", False):
         return _print_refusal_log(root, use_json)
@@ -921,6 +925,8 @@ def _print_refusal_log(root: Path, use_json: bool) -> int:
 
 def _queue_cmd_remove(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue remove N`: delete entry N (also from mpv when the two are in step).
+
+    Called by: _cmd_queue (through the _QUEUE_COMMANDS table, by sub-command name).
     """
     gone = queue_remove(root, args.index)
     if use_json:
@@ -935,6 +941,8 @@ def _queue_cmd_remove(args: argparse.Namespace, root: Path, use_json: bool) -> i
 
 def _queue_cmd_clear(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue clear [--all]`: empty the queue (the playing track stays unless --all).
+
+    Called by: _cmd_queue (through the _QUEUE_COMMANDS table, by sub-command name).
     """
     clear_all = bool(getattr(args, "clear_all", False))
     cleared = queue_clear(root, clear_all)
@@ -986,7 +994,9 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
     Anonymous first: a login only for a new mpv that streams, and your
     saved login only after a sign-in error (start_queue_with_login).
     With --no-keep-alive (block) it waits here until the queue ends, then
-    ends the private mpv it started (also on Ctrl-C or an error)."""
+    ends the private mpv it started (also on Ctrl-C or an error).
+    Called by: _cmd_queue (through the _QUEUE_COMMANDS table, by sub-command name).
+    """
     if not PersistentQueue(root).entries():
         print(
             "Queue is empty.\n"
@@ -1030,6 +1040,8 @@ def _queue_cmd_play(args: argparse.Namespace, root: Path, use_json: bool) -> int
 
 def _queue_cmd_shuffle(args: argparse.Namespace, root: Path, use_json: bool) -> int:
     """`queue shuffle [--undo]`: shuffle the queue, or put back the order from before.
+
+    Called by: _cmd_queue (through the _QUEUE_COMMANDS table, by sub-command name).
     """
     undo = bool(getattr(args, "undo", False))
     result = queue_shuffle(root, undo=undo)

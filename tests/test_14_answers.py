@@ -25,7 +25,7 @@ _home = Path(tempfile.mkdtemp(prefix="t14a-"))
 os.environ.update(HOME=str(_home), XDG_RUNTIME_DIR=str(_home / "run"), XDG_CONFIG_HOME=str(_home / "cfg"))
 (_home / "run").mkdir(mode=0o700)
 from ytmusic_cli import answers, background, downloader_client, tagging  # noqa: E402
-from ytmusic_cli.download import Question, TrackTask  # noqa: E402
+from ytmusic_cli.download_types import Question, TrackTask  # noqa: E402
 
 FAILURES = 0
 STREAM = "https://music.youtube.com/watch?v=AAAAAAAAAAA"

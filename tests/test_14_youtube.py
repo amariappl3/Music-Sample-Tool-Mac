@@ -53,6 +53,8 @@ os.environ.update(HOME=str(_home), XDG_RUNTIME_DIR=str(_home / "run"), XDG_CONFI
 os.environ.pop("MPV_YTDL_COOKIES", None)
 
 from ytmusic_cli import download, services, tagging, ytmusic_api  # noqa: E402
+from ytmusic_cli import ytdlp_run  # noqa: E402
+from ytmusic_cli import download_types  # noqa: E402
 from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
 from ytmusic_cli.storage import LibraryIndex  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, set_ui  # noqa: E402
@@ -177,7 +179,7 @@ ytmusic_api._ytmusicapi_class = lambda: ReplayYTMusic
 ytmusic_api._JITTER_RANGE = (0.0, 0.0)
 ytmusic_api._BACKOFF_BASE = 0.0
 ytmusic_api._BACKOFF_JITTER = (0.0, 0.0)
-download._ytdlp_flat_playlist.__globals__["_check_ytdlp_version"] = lambda enforce=False: None
+ytdlp_run._ytdlp_flat_playlist.__globals__["_check_ytdlp_version"] = lambda enforce=False: None
 quiet = Quiet()
 set_ui(quiet)
 LIB = _home / "Music"
@@ -339,7 +341,7 @@ class FlatYDL:
         return answer(name)
 
 
-download._ytdlp_flat_playlist.__globals__["_yt_dlp"] = lambda: types.SimpleNamespace(YoutubeDL=FlatYDL)
+ytdlp_run._ytdlp_flat_playlist.__globals__["_yt_dlp"] = lambda: types.SimpleNamespace(YoutubeDL=FlatYDL)
 third = yt.resolve_album_report("MPREb_gaps000001")
 del OVERRIDE["get_watch_playlist"]
 check("when get_playlist and get_watch_playlist fail, yt-dlp's listing is the third way",
@@ -350,7 +352,7 @@ check("... yt-dlp reads it flat, without downloading, ignoring your yt-dlp confi
 check("... ' - Topic' is cut from the artist; rows without a usable ID are dropped",
       any(r.get("videoId") == "YYYYYYYYYY2" for r in third.playlist_rows)
       and all(r.get("videoId") != "bad id!" for r in third.playlist_rows))
-rows_flat, why_flat = download._ytdlp_flat_playlist("not a valid id!")
+rows_flat, why_flat = ytdlp_run._ytdlp_flat_playlist("not a valid id!")
 check("an invalid playlist ID never reaches yt-dlp", rows_flat == [] and "invalid" in why_flat)
 hit, how = yt.find_album_track("Digital Love", "Daft Punk", "Discovery", set())
 check("one missing track by search: the same album by the same artist wins",
@@ -698,16 +700,16 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
         def YoutubeDL(opts):  # noqa: N802 - yt-dlp's own name
             return real_ytdlp.YoutubeDL({**opts, "enable_file_urls": True})
 
-    saved_globals = {name: download._download_once.__globals__[name] for name in ("_yt_dlp", "_check_ytdlp_version")}
-    download._download_once.__globals__["_yt_dlp"] = lambda: _LocalFiles()
-    download._postprocessor_classes.cache_clear()
-    download._download_once.__globals__["_check_ytdlp_version"] = lambda enforce=False: None
+    saved_globals = {name: ytdlp_run._download_once.__globals__[name] for name in ("_yt_dlp", "_check_ytdlp_version")}
+    ytdlp_run._download_once.__globals__["_yt_dlp"] = lambda: _LocalFiles()
+    ytdlp_run._postprocessor_classes.cache_clear()
+    ytdlp_run._download_once.__globals__["_check_ytdlp_version"] = lambda enforce=False: None
     try:
         for fmt, suffix in (("m4a", ".m4a"), ("mp3", ".mp3"), ("opus", ".opus"), ("flac", ".flac"),
                             ("wav", ".wav")):
             staging = _home / f"stage-{fmt}"
             staging.mkdir()
-            ok, path, msg, _info = download._download_once(tone.as_uri(), staging, fmt, artist="Art Ä",
+            ok, path, msg, _info = ytdlp_run._download_once(tone.as_uri(), staging, fmt, artist="Art Ä",
                                                            album="Alb", title="Tit", track_number=2, track_total=9)
             kept = sorted(p.name for p in staging.iterdir())
             check(f"--format {fmt}: a real {suffix} file, alone in the staging folder (no left-overs)",
@@ -749,7 +751,7 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
                                      ("wav", "24bit", {"codec_name": "pcm_s24le"})):
             staging = _home / f"stage-{fmt}-{quality}"
             staging.mkdir()
-            ok, path, msg, _info = download._download_once(tone.as_uri(), staging, fmt, audio_quality=quality,
+            ok, path, msg, _info = ytdlp_run._download_once(tone.as_uri(), staging, fmt, audio_quality=quality,
                                                            title="Tit")
             stream = stream_of(path) if ok else {}
             good = ok and all(stream.get(k) == v for k, v in wanted.items())
@@ -770,7 +772,7 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
                                            (rich, "opus", "32k", 32)):
             staging = _home / f"stage-own-{fmt}-{quality}-{source.suffix[1:]}"
             staging.mkdir()
-            ok, path, msg, _info = download._download_once(source.as_uri(), staging, fmt, audio_quality=quality,
+            ok, path, msg, _info = ytdlp_run._download_once(source.as_uri(), staging, fmt, audio_quality=quality,
                                                            artist="Art Ä", title="Tit")
             stream = stream_of(path) if ok else {}
             kept = sorted(p.name for p in staging.iterdir())
@@ -790,25 +792,25 @@ if FFMPEG and FFPROBE and tone.is_file() and real_ytdlp is not None:
         junk_dir.mkdir()
         junk = junk_dir / "junk [AAAAAAAAAAA].webm"
         junk.write_bytes(b"not audio at all")
-        ok_err, why = clean_error(lambda: download._reencode(junk, "opus", ("-c:a", "libopus", "-b:a", "96k")))
+        ok_err, why = clean_error(lambda: ytdlp_run._reencode(junk, "opus", ("-c:a", "libopus", "-b:a", "96k")))
         check("a re-encode ffmpeg cannot do: a clean error naming it, nothing left but the source",
               ok_err and "encoding to opus failed" in why
               and sorted(p.name for p in junk_dir.iterdir()) == [junk.name], why)
         (junk_dir / "junk [AAAAAAAAAAA].encoding.opus").symlink_to(_home / "elsewhere.opus")
-        ok_err, why = clean_error(lambda: download._reencode(junk, "opus", ("-c:a", "libopus")))
+        ok_err, why = clean_error(lambda: ytdlp_run._reencode(junk, "opus", ("-c:a", "libopus")))
         check("... a temporary-file name that is a symlink is refused (nothing written through it)",
               ok_err and not (_home / "elsewhere.opus").exists(), why)
         staging = _home / "stage-m4a-auto"
         staging.mkdir()
-        ok, path, msg, _info = download._download_once(tone.as_uri(), staging, "m4a", audio_quality="auto")
+        ok, path, msg, _info = ytdlp_run._download_once(tone.as_uri(), staging, "m4a", audio_quality="auto")
         check("m4a at auto: YouTube's own AAC stream is kept as it is (no re-encode)",
               ok and stream_of(path).get("codec_name") == "aac", msg)
         small, big = (_home / "stage-mp3-128k").iterdir(), (_home / "stage-mp3-320k").iterdir()
         check("... and 320k mp3 is bigger than 128k mp3",
               next(small).stat().st_size < next(big).stat().st_size)
     finally:
-        download._download_once.__globals__.update(saved_globals)
-        download._postprocessor_classes.cache_clear()     # built from the real yt-dlp: rebuilt for the stand-ins
+        ytdlp_run._download_once.__globals__.update(saved_globals)
+        ytdlp_run._postprocessor_classes.cache_clear()     # built from the real yt-dlp: rebuilt for the stand-ins
 else:
     print("  SKIP  real format conversions: ffmpeg, ffprobe or yt-dlp is not installed here")
 
@@ -876,8 +878,8 @@ class FakeYDL:
 
 
 FAKE_YT_DLP = types.SimpleNamespace(YoutubeDL=FakeYDL, postprocessor=types.SimpleNamespace(PostProcessor=FakePP))
-download._yt_dlp = lambda: FAKE_YT_DLP
-download._check_ytdlp_version = lambda enforce=False: None
+ytdlp_run._yt_dlp = lambda: FAKE_YT_DLP
+ytdlp_run._check_ytdlp_version = lambda enforce=False: None
 staging = _home / "staging"
 staging.mkdir()
 URL = "https://music.youtube.com/watch?v=AAAAAAAAAAA"
@@ -887,7 +889,7 @@ def once(**kw):
     """Run _download_once in a fresh staging folder; returns (ok, path, message)."""
     for leftover in staging.iterdir():
         leftover.unlink()
-    ok, path, msg, _info = download._download_once(URL, staging, "m4a", artist="Daft Punk", album="Homework",
+    ok, path, msg, _info = ytdlp_run._download_once(URL, staging, "m4a", artist="Daft Punk", album="Homework",
                                                    title="Around the World", track_number=1, track_total=7, **kw)
     return ok, path, str(msg)
 
@@ -914,7 +916,7 @@ for mode, wanted in (("nofile", "produced no file"), ("exe", "unexpected extensi
     check(f"{mode}: refused or failed, with the reason ({wanted})", not ok and wanted in msg, msg)
 check("... and the file outside was not touched", (_home / "outside.m4a").read_bytes() == b"audio")
 lib = LibraryIndex(LIB)
-task = download.TrackTask(video_id="AAAAAAAAAAB", url="https://music.youtube.com/watch?v=AAAAAAAAAAB",
+task = download_types.TrackTask(video_id="AAAAAAAAAAB", url="https://music.youtube.com/watch?v=AAAAAAAAAAB",
                           title="Around the World (Radio Edit)", artist="../../Daft Punk", album="Homework/..",
                           track_number=2, track_total=7, library_root=str(LIB))
 SCENARIO.update(mode="ok", title="Around the World (Radio Edit)")
@@ -936,7 +938,7 @@ if FFMPEG:
     url, ok, msg, question = download._download_track_safely(task, lib, staging, mode="park", answer="youtube")
     check("... answered 're-tag': re-tagged in place", ok and msg.startswith("retagged"), msg)
 SCENARIO.update(mode="signin")
-signin_task = download.TrackTask(video_id="AAAAAAAAAAE", url="https://music.youtube.com/watch?v=AAAAAAAAAAE",
+signin_task = download_types.TrackTask(video_id="AAAAAAAAAAE", url="https://music.youtube.com/watch?v=AAAAAAAAAAE",
                                  title="Revolution 909", library_root=str(LIB))
 os.environ.pop("YTMUSIC_NO_COOKIE_FALLBACK", None)
 url, ok, msg, question = download._download_track_safely(signin_task, lib, staging, mode="park")

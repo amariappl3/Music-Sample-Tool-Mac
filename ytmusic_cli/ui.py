@@ -33,7 +33,10 @@ class TerminalUI:
         `error` marks warnings and problems, and also the side notes the
         command line always printed to stderr (so they do not mix with
         output that scripts read).
-        Called by: most functions that report progress, e.g. _report_album_shortfall().
+        Called by: the functions that report progress or errors, in commands_album, commands_player, commands_queue,
+            constants, cookie_files, cookies_command, download, hardening, keyring_logins, login_errors, playback,
+            secret_files, settings, signin, storage, theme, tool_commands, ytmusic_api (through the object get_ui
+            returns; the window's QtUI overrides it).
         """
         print(text, file=sys.stderr if error else sys.stdout)
 

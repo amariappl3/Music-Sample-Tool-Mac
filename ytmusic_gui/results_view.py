@@ -63,7 +63,10 @@ class ResultDelegate(QStyledItemDelegate):
     _PAD = 7          # pixels around and between the parts of a row
 
     def _fonts(self, base: QFont) -> tuple[QFont, QFont]:
-        """(bold title font, small bold font for the kind and the marks), from the list's font."""
+        """(bold title font, small bold font for the kind and the marks), from the list's font.
+
+        Called by: ResultDelegate.paint(), ResultDelegate.sizeHint().
+        """
         title = QFont(base)
         title.setBold(True)
         small = QFont(base)
@@ -74,14 +77,20 @@ class ResultDelegate(QStyledItemDelegate):
         return title, small
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> QSize:
-        """Two lines of text plus padding."""
+        """Two lines of text plus padding.
+
+        Called by: Qt, whenever the list lays out a row.
+        """
         title, _small = self._fonts(option.font)
         height = QFontMetrics(title).height() + option.fontMetrics.height() + 3 * self._PAD
         return QSize(200, height)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem,
               index: QModelIndex | QPersistentModelIndex) -> None:
-        """Draw the row: background and selection (Qt's), then the kind, the two lines and the marks."""
+        """Draw the row: background and selection (Qt's), then the kind, the two lines and the marks.
+
+        Called by: Qt, once for each visible row when the list is drawn.
+        """
         result = index.data(Qt.ItemDataRole.UserRole)
         if not isinstance(result, services.SearchResult):
             super().paint(painter, option, index)
@@ -169,7 +178,10 @@ class ResultsView(QWidget):
     focus_changed = Signal()
 
     def __init__(self, empty_hint: str, report: Callable[[str, bool], None], parent: Optional[QWidget] = None) -> None:
-        """`empty_hint` shows while the list is empty; `report(message, is_error)` shows what copying did."""
+        """`empty_hint` shows while the list is empty; `report(message, is_error)` shows what copying did.
+
+        Called by: BrowsePanel.__init__(), SearchPanel.__init__().
+        """
         super().__init__(parent)
         self._empty_hint = empty_hint
         self._ready = False
@@ -232,7 +244,12 @@ class ResultsView(QWidget):
         self.update_buttons()
 
     def selected(self) -> Optional[services.SearchResult]:
-        """The result selected in the list, or None."""
+        """The result selected in the list, or None.
+
+        Called by: MainWindow._note_follow(), ResultsView._double_clicked(), ResultsView._selected_item(),
+        ResultsView.add_selected(), ResultsView.download_selected(), ResultsView.open_selected(),
+        ResultsView.play_selected(), ResultsView.update_buttons().
+        """
         item = self.results.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
@@ -248,7 +265,10 @@ class ResultsView(QWidget):
         return (chosen.type, chosen.id) if isinstance(chosen, services.SearchResult) else None
 
     def _heading_item(self, _pos: QPoint) -> Optional[copy_menu.Item]:
-        """(kind, ID) of the album, playlist, artist or song the list shows, or None (a search, charts)."""
+        """(kind, ID) of the album, playlist, artist or song the list shows, or None (a search, charts).
+
+        Called by: ResultsView.__init__() (handed on as a callback).
+        """
         return services.listing_item(self.listing)
 
     def _shown(self) -> list[tuple[services.SearchResult, tuple[str, ...]]]:
@@ -264,7 +284,9 @@ class ResultsView(QWidget):
     def snapshot(self) -> tuple[str, list[tuple[services.SearchResult, tuple[str, ...]]],
                                 Optional[services.Listing]]:
         """What is shown now (heading, rows, listing). Taken when Open is asked for, before the
-        heading says "Opening ...", and handed to remember() once the new list arrives."""
+        heading says "Opening ...", and handed to remember() once the new list arrives.
+        Called by: BrowsePanel._show_rows(), ResultsView.remember(), SearchPanel.open_target().
+        """
         return self.heading.text(), self._shown(), self.listing
 
     def remember(self, shown: Optional[tuple[str, list[tuple[services.SearchResult, tuple[str, ...]]],
@@ -272,6 +294,8 @@ class ResultsView(QWidget):
         """Keep `shown` (a snapshot(); default: what is shown now) so Back can return to it.
 
         Called just before an opened list replaces it; a failed Open keeps nothing.
+
+        Called by: BrowsePanel._show_rows(), SearchPanel.open_target().
         """
         heading, rows, listing = shown if shown is not None else self.snapshot()
         if rows or listing is not None:
@@ -280,12 +304,19 @@ class ResultsView(QWidget):
         self.update_buttons()
 
     def forget(self) -> None:
-        """A new search or lookup: Back starts afresh."""
+        """A new search or lookup: Back starts afresh.
+
+        Called by: BrowsePanel._show_rows(), SearchPanel.search(), SearchPanel.show_last_search(),
+        SearchPanel.show_results().
+        """
         self._history.clear()
         self.update_buttons()
 
     def back(self) -> None:
-        """Show the list from before the last Open."""
+        """Show the list from before the last Open.
+
+        Called by: Qt (a slot connected in ResultsView.__init__()).
+        """
         if not self._history:
             return
         heading, rows, listing = self._history.pop()
@@ -313,6 +344,8 @@ class ResultsView(QWidget):
 
         `listing`: the album or playlist these rows come from, for Add all /
         Download all (None: a search, or rows that are not one whole thing).
+
+        Called by: ResultsView.show_listing(), SearchPanel.show_last_search(), SearchPanel.show_results().
         """
         self.listing = listing
         self._fill([(result, marks(result, downloaded or set())) for result in shown], hint)
@@ -321,7 +354,10 @@ class ResultsView(QWidget):
         self.focus_changed.emit()
 
     def show_listing(self, listing: services.Listing, downloaded: Optional[set[str]] = None) -> None:
-        """Show what a link, Open, a lookup or the charts gave (services.Listing)."""
+        """Show what a link, Open, a lookup or the charts gave (services.Listing).
+
+        Called by: BrowsePanel._show_rows(), SearchPanel.open_target().
+        """
         title = listing.title or listing.kind.capitalize()
         heading = f"{title}  \u00b7  {listing.subtitle}" if listing.subtitle else title
         if listing.unavailable:
@@ -330,12 +366,19 @@ class ResultsView(QWidget):
                        hint="Nothing playable here." if not listing.results else "", listing=listing)
 
     def _row_changed(self, *_items: object) -> None:
-        """Another row was selected: update the buttons and tell the Notes box."""
+        """Another row was selected: update the buttons and tell the Notes box.
+
+        Called by: Qt (a slot connected in ResultsView.__init__()).
+        """
         self.update_buttons()
         self.focus_changed.emit()
 
     def update_buttons(self) -> None:
-        """Each button only for the rows it can act on; Add all / Download all only for a whole album or playlist."""
+        """Each button only for the rows it can act on; Add all / Download all only for a whole album or playlist.
+
+        Called by: ResultsView.__init__(), ResultsView._row_changed(), ResultsView.back(), ResultsView.forget(),
+        ResultsView.remember(), ResultsView.set_ready(), ResultsView.show_rows().
+        """
         chosen = self.selected() if self._ready else None
         kind = chosen.type if chosen is not None else ""
         self.play_button.setEnabled(kind in PLAYABLE)
@@ -353,7 +396,10 @@ class ResultsView(QWidget):
     # ---- acting on the rows ---------------------------------------------
 
     def _double_clicked(self, _item: QListWidgetItem) -> None:
-        """Play a song or video; open an album, playlist or artist."""
+        """Play a song or video; open an album, playlist or artist.
+
+        Called by: Qt (a slot connected in ResultsView.__init__()).
+        """
         chosen = self.selected()
         if chosen is None or not self._ready:
             return
@@ -363,31 +409,46 @@ class ResultsView(QWidget):
             self.open_selected()
 
     def play_selected(self) -> None:
-        """Ask for the selected song or video to be played."""
+        """Ask for the selected song or video to be played.
+
+        Called by: ResultsView._double_clicked(), and Qt (a slot connected in ResultsView.__init__()).
+        """
         chosen = self.selected()
         if chosen is not None and self._ready and chosen.type in PLAYABLE:
             self.play_requested.emit(chosen)
 
     def add_selected(self) -> None:
-        """Ask for the selected song, album or playlist to be added to the queue."""
+        """Ask for the selected song, album or playlist to be added to the queue.
+
+        Called by: Qt (a slot connected in ResultsView.__init__()).
+        """
         chosen = self.selected()
         if chosen is not None and self._ready and chosen.type in QUEUE_KIND:
             self.add_requested.emit(chosen.url or chosen.id, QUEUE_KIND[chosen.type], chosen.title)
 
     def download_selected(self) -> None:
-        """Ask for the selected song, album or playlist to be downloaded."""
+        """Ask for the selected song, album or playlist to be downloaded.
+
+        Called by: Qt (a slot connected in ResultsView.__init__()).
+        """
         chosen = self.selected()
         if chosen is not None and self._ready and chosen.type in QUEUE_KIND:
             self.download_requested.emit(chosen.url or chosen.id, QUEUE_KIND[chosen.type], chosen.title)
 
     def open_selected(self) -> None:
-        """Ask for the selected album, playlist or artist to be listed here."""
+        """Ask for the selected album, playlist or artist to be listed here.
+
+        Called by: ResultsView._double_clicked(), and Qt (a slot connected in ResultsView.__init__()).
+        """
         chosen = self.selected()
         if chosen is not None and self._ready and chosen.type in OPENABLE:
             self.open_requested.emit(chosen.url or chosen.id, chosen.title)
 
     def _whole(self, signal: SignalInstance) -> None:
-        """Add all / Download all: the album or playlist being shown, as one item."""
+        """Add all / Download all: the album or playlist being shown, as one item.
+
+        Called by: Qt (a slot connected in ResultsView.__init__()).
+        """
         listing = self.listing
         if listing is not None and self._ready and listing.whole_kind and listing.target:
             signal.emit(listing.target, listing.whole_kind, listing.title or listing.target)

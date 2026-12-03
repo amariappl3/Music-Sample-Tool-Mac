@@ -37,7 +37,9 @@ class QueuePanel(QWidget, DeferredRefresh):
     def __init__(self, work: JobRunner, poll: JobRunner, report: Callable[[str, bool], None],
                  login: Callable[[], Optional[str]], parent: QWidget | None = None) -> None:
         """`work` runs changes, `poll` re-reads the queue; `report(message, is_error)` shows results;
-        `login()` is the window's login for Play queue (the sidebar's; None = anonymous first)."""
+        `login()` is the window's login for Play queue (the sidebar's; None = anonymous first).
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self._work, self._poll, self._report, self._login = work, poll, report, login
         self._root: Optional[Path] = None
@@ -124,7 +126,10 @@ class QueuePanel(QWidget, DeferredRefresh):
         self._timer.stop()
 
     def _update_buttons(self) -> None:
-        """Buttons only work when there is something to act on."""
+        """Buttons only work when there is something to act on.
+
+        Called by: QueuePanel.__init__(), QueuePanel.set_ready(), QueuePanel.show_state().
+        """
         ready, has = self._root is not None, bool(self._entries)
         self.play_button.setEnabled(ready and has)
         self.remove_button.setEnabled(ready and self.entries.currentRow() >= 0)
@@ -141,6 +146,9 @@ class QueuePanel(QWidget, DeferredRefresh):
 
         If the poller is busy, the refresh is remembered and runs as soon as
         it is free (_poll_idle), so a refresh asked after a change is never lost.
+
+        Called by: DeferredRefresh._poll_idle(), QueuePanel._run(), QueuePanel.set_ready(), and Qt (a slot connected in
+        MainWindow._connect_signals(), QueuePanel.__init__()).
         """
         root = self._root
         if root is None:
@@ -160,6 +168,8 @@ class QueuePanel(QWidget, DeferredRefresh):
         then the list is left as it is (redrawing 1,000 rows took ~35 ms, and
         it scrolled you back to the top every time). When it did change, the
         scroll position is kept.
+
+        Called by: JobRunner, on the window's thread, when the job that QueuePanel.refresh() submitted ends.
         """
         shown = (tuple((e.video_id, e.label(), e.source) for e in state.entries), state.playing_index,
                  state.shuffle_saved, tuple(sorted(state.refused.items())))
@@ -207,34 +217,52 @@ class QueuePanel(QWidget, DeferredRefresh):
         return self._entries[row] if 0 <= row < len(self._entries) else None
 
     def _selected_entry(self) -> Optional[str]:
-        """The video ID of the selected entry, or None."""
+        """The video ID of the selected entry, or None.
+
+        Called by: QueuePanel._current_item(), QueuePanel.remove_selected(), QueuePanel.show_state().
+        """
         item = self.entries.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     # ---- changing the queue -----------------------------------------------
 
     def _run(self, work: Callable[[], object], done: Callable[[object], None], label: str) -> None:
-        """Run a change on the work runner; refresh the list afterwards, also on failure."""
+        """Run a change on the work runner; refresh the list afterwards, also on failure.
+
+        Called by: QueuePanel.clear(), QueuePanel.play_queue(), QueuePanel.remove_selected(), QueuePanel.shuffle().
+        """
         def finished(value: object) -> None:
-            """Window part: pass the result to done, then refresh."""
+            """Window part: pass the result to done, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that QueuePanel._run() submitted ends.
+            """
             done(value)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: report the failure, then refresh."""
+            """Window part: report the failure, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that QueuePanel._run() submitted fails.
+            """
             self._report(message, True)
             self.refresh()
         self._work.submit(work, finished, failed, label)
 
     def play_queue(self) -> None:
-        """Play the queue from the selected entry (or entry 1)."""
+        """Play the queue from the selected entry (or entry 1).
+
+        Called by: Qt (a slot connected in QueuePanel.__init__()).
+        """
         root = self._root
         if root is None or not self._entries:
             return
         start = max(self.entries.currentRow(), 0) + 1
 
         def done(result: object) -> None:
-            """Window part: check the result type, then report the start (including a login retry)."""
+            """Window part: check the result type, then report the start (including a login retry).
+
+            Called by: JobRunner, on the window's thread, when the job that QueuePanel.play_queue() submitted ends.
+            """
             if not isinstance(result, services.QueueStartResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueStartResult, got {type(result).__name__}")
             if result.login_retry:
@@ -252,7 +280,10 @@ class QueuePanel(QWidget, DeferredRefresh):
                   done, "Play queue")
 
     def _add_typed(self) -> None:
-        """Ask MainWindow to add what is typed (queue add TARGET --kind --index)."""
+        """Ask MainWindow to add what is typed (queue add TARGET --kind --index).
+
+        Called by: Qt (a slot connected in QueuePanel.__init__()).
+        """
         target = clean(self.add_target.text())
         if target and self._root is not None:
             self.add_requested.emit(target, str(self.add_kind.currentData()), self.add_index.value())
@@ -263,6 +294,8 @@ class QueuePanel(QWidget, DeferredRefresh):
         The queue may have changed since the list was drawn (a terminal can
         change it too); removing "entry N" then would remove another track.
         So the track is checked right before removing.
+
+        Called by: Qt (a slot connected in QueuePanel.__init__()).
         """
         root, number, expected = self._root, self.entries.currentRow() + 1, self._selected_entry()
         if root is None or number < 1 or expected is None:
@@ -270,11 +303,17 @@ class QueuePanel(QWidget, DeferredRefresh):
 
         def work() -> services.QueueRemoveResult:
             # The check that N is still `expected` happens inside the queue's lock (queue_remove).
-            """Worker part: remove entry N; the expected track is checked inside the queue's lock."""
+            """Worker part: remove entry N; the expected track is checked inside the queue's lock.
+
+            Called by: JobRunner, on its background thread, as the job that QueuePanel.remove_selected() submitted.
+            """
             return services.queue_remove(root, number, expected_video_id=expected)
 
         def done(result: object) -> None:
-            """Window part: check the result type, then report the removal."""
+            """Window part: check the result type, then report the removal.
+
+            Called by: JobRunner, on the window's thread, when the job that QueuePanel.remove_selected() submitted ends.
+            """
             if not isinstance(result, services.QueueRemoveResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueRemoveResult, got {type(result).__name__}")
             self._report(f"Removed {result.removed.label()}. Queue now has {result.total}.", False)
@@ -286,13 +325,18 @@ class QueuePanel(QWidget, DeferredRefresh):
 
         No question first: the order from before the first shuffle is kept,
         so Undo shuffle can always put it back.
+
+        Called by: Qt (a slot connected in QueuePanel.__init__()).
         """
         root = self._root
         if root is None:
             return
 
         def done(result: object) -> None:
-            """Window part: check the result type, then report the shuffle or its undo."""
+            """Window part: check the result type, then report the shuffle or its undo.
+
+            Called by: JobRunner, on the window's thread, when the job that QueuePanel.shuffle() submitted ends.
+            """
             if not isinstance(result, services.QueueShuffleResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueShuffleResult, got {type(result).__name__}")
             if result.undone:
@@ -317,7 +361,10 @@ class QueuePanel(QWidget, DeferredRefresh):
                   "Undo shuffle" if undo else "Shuffle")
 
     def clear(self, clear_all: bool) -> None:
-        """Clear the queue (keeping the playing track), or everything with `clear_all`; asks first."""
+        """Clear the queue (keeping the playing track), or everything with `clear_all`; asks first.
+
+        Called by: Qt (a slot connected in QueuePanel.__init__()).
+        """
         root = self._root
         if root is None:
             return
@@ -327,7 +374,10 @@ class QueuePanel(QWidget, DeferredRefresh):
             return
 
         def done(result: object) -> None:
-            """Window part: check the result type, then report what was cleared and what was kept."""
+            """Window part: check the result type, then report what was cleared and what was kept.
+
+            Called by: JobRunner, on the window's thread, when the job that QueuePanel.clear() submitted ends.
+            """
             if not isinstance(result, services.QueueClearResult):   # a real check (python -O drops asserts)
                 raise TypeError(f"expected a QueueClearResult, got {type(result).__name__}")
             kept = f"; kept {result.kept.label()} (playing now)" if result.kept else ""

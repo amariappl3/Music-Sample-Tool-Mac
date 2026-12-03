@@ -32,7 +32,10 @@ class LoginsPanel(QWidget):
 
     def __init__(self, logins: JobRunner, report: Callable[[str, bool], None],
                  parent: Optional[QWidget] = None) -> None:
-        """`logins` runs every action here; `report(message, is_error)` shows results."""
+        """`logins` runs every action here; `report(message, is_error)` shows results.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self._runner, self._report = logins, report
         self._settings: Optional[services.LoginSettings] = None
@@ -44,7 +47,10 @@ class LoginsPanel(QWidget):
 
 
     def _build_widgets(self) -> None:
-        """Create the status box, the login and cookie-profile controls and their tooltips."""
+        """Create the status box, the login and cookie-profile controls and their tooltips.
+
+        Called by: LoginsPanel.__init__().
+        """
         self.status = QPlainTextEdit()
         self.status.setReadOnly(True)
         self.status.setPlaceholderText("The state of your logins appears here once the window is ready.")
@@ -83,7 +89,10 @@ class LoginsPanel(QWidget):
                                            "encrypt them with your password (the plain copies are then deleted)")
 
     def _build_layout(self) -> None:
-        """Place the controls: the explanation, the status, the login and sign-in rows, then the cookie profiles."""
+        """Place the controls: the explanation, the status, the login and sign-in rows, then the cookie profiles.
+
+        Called by: LoginsPanel.__init__().
+        """
         folder_row = QWidget()
         folder_layout = QHBoxLayout(folder_row)
         for widget in (self.folder_label, self.folder_change_button, self.folder_default_button):
@@ -127,7 +136,10 @@ class LoginsPanel(QWidget):
         layout.addWidget(self.profiles)
 
     def _connect_signals(self) -> None:
-        """Connect every control to its action. Checkboxes use clicked, never toggled, so refresh() never triggers a setting."""
+        """Connect every control to its action. Checkboxes use clicked, never toggled, so refresh() never triggers a setting.
+
+        Called by: LoginsPanel.__init__().
+        """
         self.use_button.clicked.connect(self.use_selected)
         self.signin_button.clicked.connect(self.sign_in)
         self.logout_button.clicked.connect(self.log_out)
@@ -152,14 +164,20 @@ class LoginsPanel(QWidget):
         Called by: MainWindow once started, and after every action here.
         """
         def work() -> tuple[list[str], list[tuple[str, str]], services.LoginSettings]:
-            """Worker part: read the saved-login overview, the login choices and the settings."""
+            """Worker part: read the saved-login overview, the login choices and the settings.
+
+            Called by: JobRunner, on its background thread, as the job that LoginsPanel.refresh() submitted.
+            """
             return services.login_overview(), services.login_choices(), services.login_settings()
 
         self._runner.submit(work, self.show_state,
                             lambda message, bug: self._report(message, True), "Read logins")
 
     def show_state(self, state: tuple[list[str], list[tuple[str, str]], services.LoginSettings]) -> None:
-        """Show what refresh() read, keeping the chosen login selected where possible."""
+        """Show what refresh() read, keeping the chosen login selected where possible.
+
+        Called by: JobRunner, on the window's thread, when the job that LoginsPanel.refresh() submitted ends.
+        """
         lines, choices, settings = state
         self._settings = settings
         self.status.setPlainText("\n".join(lines))
@@ -183,22 +201,37 @@ class LoginsPanel(QWidget):
 
     def _run(self, work: Callable[[], Any], label: str,
              done: Optional[Callable[[Any], None]] = None) -> None:
-        """Run an action on the logins runner, report a failure, and refresh afterwards either way."""
+        """Run an action on the logins runner, report a failure, and refresh afterwards either way.
+
+        Called by: LoginsPanel._set_auth_file(), LoginsPanel.change_folder(), LoginsPanel.encrypt_old(),
+        LoginsPanel.import_profile(), LoginsPanel.log_out(), LoginsPanel.remove_profile(), LoginsPanel.set_keep(),
+        LoginsPanel.set_user_browsers(), LoginsPanel.sign_in(), LoginsPanel.test_keep(), LoginsPanel.use_selected(), and
+        Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         def finished(value: Any) -> None:
-            """Window part: pass the result to the caller's done (when given), then refresh."""
+            """Window part: pass the result to the caller's done (when given), then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that LoginsPanel._run() submitted ends.
+            """
             if done is not None:
                 done(value)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: show the failure, then refresh."""
+            """Window part: show the failure, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that LoginsPanel._run() submitted fails.
+            """
             self._report(message, True)
             self.refresh()
 
         self._runner.submit(work, finished, failed, label)
 
     def use_selected(self) -> None:
-        """Make the chosen login the default for downloads, playback or both."""
+        """Make the chosen login the default for downloads, playback or both.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         value, use_for = self.choices.currentData(), self.use_for.currentData()
         if value is None:
             return
@@ -206,13 +239,19 @@ class LoginsPanel(QWidget):
                   lambda message: self._report(str(message), False))
 
     def sign_in(self) -> None:
-        """Sign in with a browser; the questions on the way are dialogs."""
+        """Sign in with a browser; the questions on the way are dialogs.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals(), MainWindow._make_menus()).
+        """
         self._report("Signing in: choose a browser in the dialog. The tool waits until you "
                      "close the sign-in browser.", False)
         self._run(services.login_signin, "Sign in")
 
     def log_out(self) -> None:
-        """Delete one saved login, or every login this tool keeps; asks which, then asks again."""
+        """Delete one saved login, or every login this tool keeps; asks which, then asks again.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         saved = self._settings.saved_logins if self._settings is not None else []
         options = [f"The saved login '{name}'" for name in saved]
         options.append("EVERY login this tool keeps (saved logins, cookie profiles, opened logins)")
@@ -229,20 +268,32 @@ class LoginsPanel(QWidget):
         self._run(lambda: services.login_logout(name, everything=everything), "Log out")
 
     def set_keep(self, on: bool) -> None:
-        """Turn gpg-agent's 15-minute hold of the password on or off (from a click on the box)."""
+        """Turn gpg-agent's 15-minute hold of the password on or off (from a click on the box).
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         self._run(lambda: services.login_keep(on), "Keep password")
 
     def test_keep(self) -> None:
-        """Run `cookies keep test`; its steps appear in the log."""
+        """Run `cookies keep test`; its steps appear in the log.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         def done(passed: Any) -> None:
-            """Window part: report whether the keep self-test passed."""
+            """Window part: report whether the keep self-test passed.
+
+            Called by: JobRunner, on the window's thread, when the job that LoginsPanel.test_keep() submitted ends.
+            """
             self._report("The self-test passed." if passed else
                          "The self-test FAILED; see the steps above.", not passed)
 
         self._run(services.login_keep_test, "Keep test", done)
 
     def set_user_browsers(self, on: bool) -> None:
-        """Allow (after a warning) or refuse sign-in browsers owned by you."""
+        """Allow (after a warning) or refuse sign-in browsers owned by you.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         if on and not ask_yes_no(
                 self, "Browsers owned by you",
                 "Allow sign-in browsers installed as you (for example in your home folder)?\n"
@@ -253,7 +304,10 @@ class LoginsPanel(QWidget):
         self._run(lambda: services.login_user_browsers(on), "Sign-in browsers")
 
     def choose_auth_file(self) -> None:
-        """Pick the ytmusicapi auth file (browser.json) used for album lookups after a refusal."""
+        """Pick the ytmusicapi auth file (browser.json) used for album lookups after a refusal.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         path, _filter = QFileDialog.getOpenFileName(
             self, "Choose your ytmusicapi auth file (browser.json)", str(Path.home()),
             "JSON files (*.json);;All files (*)")
@@ -261,12 +315,18 @@ class LoginsPanel(QWidget):
             self._set_auth_file(path)
 
     def _set_auth_file(self, path: Optional[str]) -> None:
-        """Save (or with None, forget) the auth file; it is checked like --auth."""
+        """Save (or with None, forget) the auth file; it is checked like --auth.
+
+        Called by: LoginsPanel.choose_auth_file(), and Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         self._run(lambda: services.login_set_auth_file(path), "Auth file",
                   lambda message: self._report(str(message), False))
 
     def import_profile(self) -> None:
-        """`cookies import PATH --name --force --for`: pick a cookies.txt, copy it in as a profile."""
+        """`cookies import PATH --name --force --for`: pick a cookies.txt, copy it in as a profile.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         path, _filter = QFileDialog.getOpenFileName(
             self, "Choose a cookies.txt export", str(Path.home()), "Cookie files (*.txt);;All files (*)")
         if not path:
@@ -278,14 +338,20 @@ class LoginsPanel(QWidget):
                   "Import profile")
 
     def change_folder(self) -> None:
-        """`cookies folder PATH`: choose a new folder (inside your home folder) for saved profiles."""
+        """`cookies folder PATH`: choose a new folder (inside your home folder) for saved profiles.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         path = QFileDialog.getExistingDirectory(self, "Choose the folder for cookie profiles",
                                                 str(Path.home()))
         if path:
             self._run(lambda: services.login_folder(path), "Profile folder")
 
     def encrypt_old(self) -> None:
-        """`cookies encrypt-old`: confirm, then encrypt the older plain profiles (the password is asked)."""
+        """`cookies encrypt-old`: confirm, then encrypt the older plain profiles (the password is asked).
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         names = self._settings.legacy if self._settings is not None else []
         if names and ask_yes_no(self, "Encrypt older profiles",
                                 "Encrypt these profiles with your password: " + ", ".join(names)
@@ -293,7 +359,10 @@ class LoginsPanel(QWidget):
             self._run(services.login_encrypt_old, "Encrypt older profiles")
 
     def remove_profile(self) -> None:
-        """`cookies remove NAME`: pick a saved profile, confirm, delete it."""
+        """`cookies remove NAME`: pick a saved profile, confirm, delete it.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
         names = self._settings.profiles if self._settings is not None else []
         if not names:
             return

@@ -25,6 +25,8 @@ def _qt_message(kind: QtMsgType, _context: QMessageLogContext, message: str) -> 
     on, so they are kept out of the terminal and shown only with
     YTMUSIC_TRACE=1. Qt's critical and fatal messages still print, as errors.
     Installed by: main().
+
+    Called by: main(), which installs it as Qt's message handler.
     """
     if kind in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
         print(f"Qt error: {message}", file=sys.stderr, flush=True)

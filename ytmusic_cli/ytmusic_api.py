@@ -29,7 +29,7 @@ from .storage import (
     _first_artist_name, _is_transient, _match_playlist_row, _normalize_title_for_match,
     _row_track_number, LastSearch, LastSearchCache, library_root_from_arg, LibraryIndex, PersistentQueue,
 )
-from .download import _ytdlp_flat_playlist
+from .ytdlp_run import _ytdlp_flat_playlist
 from .ui import get_ui
 
 
@@ -281,6 +281,9 @@ class YouTubeMusic:
                            disk
             use_tracker    False for --no-tracker
             library_root   the --outdir value
+
+        Called by: _run_command(), _album_report(), _cmd_download(), _resolve_key(), _queue_cmd_add(),
+        services.make_client().
         """
         if not isinstance(language, str) or not language.strip():
             raise YTMusicWrapperError("Language must be a non-empty string.")
@@ -324,12 +327,17 @@ class YouTubeMusic:
     @property
     def library(self) -> LibraryIndex:
         """The LibraryIndex for this library folder.
+
+        Called by: _download_and_wait(), services.in_library().
         """
         return self._library
 
     @property
     def library_root(self) -> Path:
         """The library folder as a Path.
+
+        Called by: services.play_result(), services.start_download(), _cmd_play(), _fill_from_library(),
+        _album_report(), _download_in_background(), _download_and_wait().
         """
         return self._library_root
 
@@ -354,8 +362,9 @@ class YouTubeMusic:
         success commit the reservation; on failure release it. Every error
         leaves here as YTMusicWrapperError.
 
-        Called by: 11 functions, e.g. YouTubeMusic._fetch_album_playlist(),
-        YouTubeMusic.get_album(), YouTubeMusic.get_artist().
+        Called by: YouTubeMusic.search(), suggestions(), partial_matches(),
+        get_song(), get_album(), get_artist(), get_playlist(), get_related_tracks(),
+        get_lyrics(), get_charts(), _fetch_album_playlist().
         """
         name = endpoint_key or getattr(func, "__name__", "request")
         yt_tracker = self._yt_tracker
@@ -502,8 +511,8 @@ class YouTubeMusic:
             kind      one of SEARCH_KINDS, or None for everything
             persist   True saves the results for --use-last / --from-cache
 
-        Called by: 11 functions, e.g. YouTubeMusic.find_album_track(),
-        YouTubeMusic.partial_matches(), YouTubeMusic.search_or_reuse().
+        Called by: services.search(), cli._cmd_search(), YouTubeMusic.search_or_reuse(),
+        YouTubeMusic.partial_matches(), YouTubeMusic.find_album_track().
         """
         query = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
         if not query:

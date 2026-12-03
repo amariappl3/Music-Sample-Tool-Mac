@@ -43,12 +43,18 @@ class Note:
 
     @property
     def kind(self) -> str:
-        """song, album, playlist or artist."""
+        """song, album, playlist or artist.
+
+        Called by: _note_json(), update_all_copies(), export_bundle().
+        """
         return self.key.split(":", 1)[0]
 
     @property
     def item_id(self) -> str:
-        """The YouTube Music ID part of the key."""
+        """The YouTube Music ID part of the key.
+
+        Called by: _note_json(), update_all_copies(), export_bundle().
+        """
         return self.key.split(":", 1)[1]
 
 
@@ -143,7 +149,11 @@ class NotesStore:
     """
 
     def __init__(self, folder: Optional[Path] = None) -> None:
-        """A store for notes.json in `folder` (None: the settings folder, looked up at each use)."""
+        """A store for notes.json in `folder` (None: the settings folder, looked up at each use).
+
+        Called by: _cmd_note(), _refresh_copies(), _cmd_note_files(), update_copies(), update_all_copies(),
+        export_bundle(), import_bundle(), and once for the window's store (services._NOTES).
+        """
         self._folder = folder
         # The last file read: (device, inode, size, modified time) -> its notes. Selecting a
         # row reads the notes; this skips parsing the file again when it has not changed.
@@ -151,7 +161,10 @@ class NotesStore:
 
     @property
     def path(self) -> Path:
-        """Where the notes are kept."""
+        """Where the notes are kept.
+
+        Called by: NotesStore._read().
+        """
         return (self._folder or _config_dir()) / _NOTES_NAME
 
     def _read(self) -> dict[str, dict[str, Any]]:
@@ -161,6 +174,7 @@ class NotesStore:
         YTMusicWrapperError: it is never read past, and never overwritten.
         Entries with a bad key or bad fields are left out (not shown, and
         dropped at the next save; the file stays valid JSON either way).
+        Called by: NotesStore.all(), NotesStore.get(), NotesStore.set().
         """
         path = self.path
         try:
@@ -198,12 +212,18 @@ class NotesStore:
         return {key: dict(entry) for key, entry in kept.items()}
 
     def get(self, key: str) -> Optional[Note]:
-        """The note for `key`, or None. Raises only for an unreadable notes file."""
+        """The note for `key`, or None. Raises only for an unreadable notes file.
+
+        Called by: services.note_get(), _cmd_note(), update_copies().
+        """
         entry = self._read().get(key)
         return Note(key, entry["title"], entry["text"], entry["updated"]) if entry else None
 
     def all(self) -> list[Note]:
-        """Every note, newest first."""
+        """Every note, newest first.
+
+        Called by: _cmd_note(), update_all_copies(), export_bundle(), import_bundle().
+        """
         notes = [Note(k, e["title"], e["text"], e["updated"]) for k, e in self._read().items()]
         return sorted(notes, key=lambda n: n.updated, reverse=True)
 
@@ -218,6 +238,8 @@ class NotesStore:
         and nothing is written, so one never silently replaces the other.
         Raises YTMusicWrapperError for a bad key, a note over the limit, too
         many notes, or a notes file that cannot be read.
+
+        Called by: services.note_set(), _cmd_note(), import_bundle().
         """
         if not _valid_key(key):
             raise YTMusicWrapperError("That is not something a note can be kept for.")

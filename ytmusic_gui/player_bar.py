@@ -28,7 +28,10 @@ class _ClickJumpsStyle(QProxyStyle):
 
     def styleHint(self, hint: QStyle.StyleHint, option: Optional[QStyleOption] = None,
                   widget: Optional[QWidget] = None, returnData: Optional[QStyleHintReturn] = None) -> int:
-        """Left click sets the value where you click; every other hint is Fusion's."""
+        """Left click sets the value where you click; every other hint is Fusion's.
+
+        Called by: Qt, whenever the slider asks the style how it should behave.
+        """
         if hint == QStyle.StyleHint.SH_Slider_AbsoluteSetButtons:
             return Qt.MouseButton.LeftButton.value
         return super().styleHint(hint, option, widget, returnData)
@@ -46,7 +49,10 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
 
     def __init__(self, player: JobRunner, poll: JobRunner,
                  report: Callable[[str, bool], None], parent: QWidget | None = None) -> None:
-        """`player` runs the buttons, `poll` the status; `report(message, is_error)` shows results."""
+        """`player` runs the buttons, `poll` the status; `report(message, is_error)` shows results.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self.setObjectName("playerBar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -117,7 +123,10 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         self._set_enabled(False)
 
     def _button(self, name: str, size: int) -> QToolButton:
-        """An icon button, `size` pixels square, reachable by Tab; `name` is what screen readers say."""
+        """An icon button, `size` pixels square, reachable by Tab; `name` is what screen readers say.
+
+        Called by: PlayerBar.__init__().
+        """
         button = QToolButton()
         button.setAccessibleName(name)
         button.setIconSize(QSize(size - 12, size - 12))
@@ -127,7 +136,10 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         return button
 
     def _paint_icons(self) -> None:
-        """(Re)draw the icons in the palette's colours. Called at start and when the theme changes."""
+        """(Re)draw the icons in the palette's colours. Called at start and when the theme changes.
+
+        Called by: PlayerBar.__init__(), ThemedWidget.changeEvent().
+        """
         pal = self.palette()
         text, on_accent = pal.color(QPalette.ColorRole.ButtonText), pal.color(QPalette.ColorRole.HighlightedText)
         off = pal.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText)
@@ -139,7 +151,10 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         self._show_play_state()
 
     def _show_play_state(self) -> None:
-        """The big button shows Pause while playing, Play otherwise."""
+        """The big button shows Pause while playing, Play otherwise.
+
+        Called by: PlayerBar._paint_icons(), PlayerBar.show_status().
+        """
         playing = self._running and not self._paused
         self.pause_button.setIcon(self._pause_icon if playing else self._play_icon)
 
@@ -154,6 +169,9 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         Only one question is out at a time: if the poller is busy, the
         refresh is remembered and runs as soon as it is free (_poll_idle),
         so a refresh asked after a button press is never lost.
+
+        Called by: DeferredRefresh._poll_idle(), PlayerBar._act(), PlayerBar._seek_now(), and Qt (a slot connected in
+        PlayerBar.__init__()).
         """
         if self._poll.busy:
             self._again = True
@@ -164,7 +182,10 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
 
 
     def _user_holds_bar(self) -> bool:
-        """True while you drag the bar, or a jump is on its way: refreshes then leave it alone."""
+        """True while you drag the bar, or a jump is on its way: refreshes then leave it alone.
+
+        Called by: PlayerBar.show_status().
+        """
         return self.progress.isSliderDown() or self._seek_timer.isActive() or self._seeking
 
     def show_status(self, status: services.PlayerStatus) -> None:
@@ -192,19 +213,28 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
             self.changed.emit()
 
     def _set_enabled(self, running: bool) -> None:
-        """The buttons only work while a player runs."""
+        """The buttons only work while a player runs.
+
+        Called by: PlayerBar.__init__(), PlayerBar.show_status().
+        """
         for button in (self.previous_button, self.pause_button, self.next_button, self.stop_button):
             button.setEnabled(running)
 
     # ---- jumping in the track ----------------------------------------------
 
     def _seek_soon(self, _action: int) -> None:
-        """A key or a click moved the bar: jump shortly, unless a drag is going on (then on release)."""
+        """A key or a click moved the bar: jump shortly, unless a drag is going on (then on release).
+
+        Called by: Qt (a slot connected in PlayerBar.__init__()).
+        """
         if not self.progress.isSliderDown():
             self._seek_timer.start()
 
     def _seek_now(self) -> None:
-        """Send one jump to where the bar is now (on the player runner)."""
+        """Send one jump to where the bar is now (on the player runner).
+
+        Called by: Qt (a slot connected in PlayerBar.__init__()).
+        """
         self._seek_timer.stop()
         length = self._length
         if not self._running or not length:
@@ -213,14 +243,20 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         self._seeking = True
 
         def done(result: object) -> None:
-            """Window part: clear the seeking flag, report when no player is running, then refresh."""
+            """Window part: clear the seeking flag, report when no player is running, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that PlayerBar._seek_now() submitted ends.
+            """
             self._seeking = False
             if result is None:
                 self._report("No player is running.", True)
             self.refresh()
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: clear the seeking flag, report the failure, then refresh."""
+            """Window part: clear the seeking flag, report the failure, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that PlayerBar._seek_now() submitted fails.
+            """
             self._seeking = False
             self._report(message, True)
             self.refresh()
@@ -228,19 +264,31 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         self._player.submit(lambda: services.player_seek(seconds), done, failed, "Jump")
 
     def play_pause(self) -> None:
-        """Pause or resume (Space, the media key, Playback > Play / Pause)."""
+        """Pause or resume (Space, the media key, Playback > Play / Pause).
+
+        Called by: Qt (a slot connected in PlayerBar.__init__()).
+        """
         self._act(services.player_pause, "Play/Pause")
 
     def next_track(self) -> None:
-        """Go to the next track (Ctrl+Right)."""
+        """Go to the next track (Ctrl+Right).
+
+        Called by: Qt (a slot connected in PlayerBar.__init__()).
+        """
         self._act(services.player_skip, "Next")
 
     def previous_track(self) -> None:
-        """Go to the previous track (Ctrl+Left)."""
+        """Go to the previous track (Ctrl+Left).
+
+        Called by: Qt (a slot connected in PlayerBar.__init__()).
+        """
         self._act(services.player_back, "Previous")
 
     def stop_player(self) -> None:
-        """Close the player (Playback > Stop)."""
+        """Close the player (Playback > Stop).
+
+        Called by: Qt (a slot connected in PlayerBar.__init__()).
+        """
         self._act(services.player_quit, "Stop")
 
     def _act(self, action: Callable[[], object], label: str) -> None:
@@ -252,7 +300,10 @@ class PlayerBar(ThemedWidget, DeferredRefresh):
         Called by: the buttons, and MainWindow's Playback menu and shortcuts.
         """
         def done(result: object) -> None:
-            """Explain the result in the log."""
+            """Explain the result in the log.
+
+            Called by: JobRunner, on the window's thread, when the job that PlayerBar._act() submitted ends.
+            """
             if result is None or (label == "Stop" and result is False):
                 self._report("No player is running.", True)
             elif label == "Play/Pause":

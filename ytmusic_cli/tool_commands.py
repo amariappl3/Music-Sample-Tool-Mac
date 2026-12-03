@@ -89,7 +89,10 @@ def _untrusted_config(kind: str) -> Optional[Path]:
     me = os.getuid()
 
     def unsafe(path: Path) -> bool:
-        """True if `path` exists and another account owns it or can change it."""
+        """True if `path` exists and another account owns it or can change it.
+
+        Called by: _untrusted_config().
+        """
         try:
             st = path.stat()
         except OSError:

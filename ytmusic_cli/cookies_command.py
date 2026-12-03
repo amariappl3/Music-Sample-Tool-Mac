@@ -442,7 +442,10 @@ def _keep_self_test() -> int:
     """
     results: list[tuple[str, bool, str]] = []
     def check(label: str, ok: bool, detail: str = "") -> bool:
-        """Record and print one step's PASS/FAIL; return `ok`."""
+        """Record and print one step's PASS/FAIL; return `ok`.
+
+        Called by: _keep_self_test(), once for each numbered step of the self-test.
+        """
         results.append((label, ok, detail))
         get_ui().say(f"  [{'PASS' if ok else 'FAIL'}] {label}" + (f" ({detail})" if detail else ""))
         return ok

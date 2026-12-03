@@ -49,7 +49,10 @@ def _library_problem(root: Path) -> tuple[Path, str] | None:
     me = os.getuid()
 
     def judge(path: Path) -> str:
-        """Why one path is unsafe, or ""."""
+        """Why one path is unsafe, or "".
+
+        Called by: _library_problem(), for the library folder and then for every file and folder in it.
+        """
         st = os.lstat(path)
         if stat.S_ISLNK(st.st_mode):
             return "is a symlink"
@@ -388,7 +391,9 @@ _AAC_BITS_PER_SAMPLE_PER_CHANNEL = 6
 
 
 def default_quality(audio_format: str) -> str:
-    """The built-in default quality of `audio_format` ("auto" for an unknown one)."""
+    """The built-in default quality of `audio_format` ("auto" for an unknown one).
+    Called by: convert_options().
+    """
     return DEFAULT_AUDIO_QUALITIES.get(audio_format, "auto")
 
 

@@ -58,8 +58,8 @@ def _expand_user(text: str) -> Path:
 def _strip_control(value: str) -> str:
     """Remove control characters (newlines, escape codes ...) from text.
 
-    Called by: 22 functions, e.g. LastSearch.matches(),
-    SearchResult.__str__(), YouTubeMusic.get_charts().
+    Called by: the code that shows text from outside (titles, file names, replies), in cli, convert,
+        cookie_files, hardening, models, notes, secret_files, services, storage, tool_commands, ytmusic_api.
     """
     return _CONTROL_RE.sub("", value or "")
 
@@ -80,7 +80,10 @@ def _safe_terminal_text(value: Any) -> str:
     Called by: main() and _FriendlyParser.error() (cli.py), for every error message.
     """
     def visible(match: "re.Match[str]") -> str:
-        """The escape code for one unsafe character."""
+        """The escape code for one unsafe character.
+
+        Called by: _safe_terminal_text(), through re.sub, once per unsafe character.
+        """
         code = ord(match.group())
         return f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}"
     return _TERMINAL_UNSAFE_RE.sub(visible, str(value))
@@ -89,8 +92,7 @@ def _safe_terminal_text(value: Any) -> str:
 def _strip_invisible(value: str) -> str:
     """Remove zero-width and text-direction characters that hide in titles.
 
-    Called by: 5 functions, e.g. _clamp_text(), _looks_like_id_or_url(),
-    _sanitize_query().
+    Called by: _clamp_text(), _looks_like_id_or_url(), extract_id(), sanitize_fs_component(), _sanitize_query().
     """
     return _INVISIBLE_RE.sub("", value or "")
 
@@ -112,8 +114,8 @@ def _clamp_text(value: str, limit: int = _MAX_METADATA) -> str:
     This is the one function nearly all outside text passes through
     (titles, artist names, error messages) before it is stored or printed.
 
-    Called by: 46 functions, e.g. LastSearchCache.load(),
-    LastSearchCache.save(), LibraryIndex._load_locked().
+    Called by: almost every module that takes in text from outside, to cap its length; most often ytmusic_api,
+        commands_download, storage.
     """
     return _strip_control(_strip_invisible(str(value or ""))).strip()[:limit]
 
@@ -140,8 +142,8 @@ def _safe_metadata_value(value: str) -> str:
     A value starting with "-" could be mistaken for a command-line option
     by ffmpeg, so the dash is replaced with "_".
 
-    Called by: 6 functions, e.g. QueueEntry.label(), SearchResult.__str__(),
-    download._tag_values(), download._check_tags_with_acoustid().
+    Called by: _LiteralMetadataPP.__init__(), _check_tags_with_acoustid(), _tag_values(), QueueEntry.label(),
+        SearchResult.__str__(), _prompt_conflict_resolution_locked(), _retag_existing().
     """
     cleaned = _clamp_text(value)
     return "_" + cleaned[1:] if cleaned.startswith("-") else cleaned
@@ -150,8 +152,11 @@ def _safe_metadata_value(value: str) -> str:
 def _is_valid_id(value: Any) -> bool:
     """True if `value` looks like a YouTube ID (6-128 letters, digits, _ or -).
 
-    Called by: 8 functions, e.g. LastSearchCache.load(),
-    LibraryIndex._load_locked(), PersistentQueue._load_locked().
+    Called by: _task_from_dict(), playable_target(), queue_entry_for(), _ytdlp_flat_playlist(), _valid_key(),
+        LastSearchCache.load(), LibraryIndex._load_locked(), PersistentQueue._entries_from(),
+        YouTubeMusic._read_album_playlist(), YouTubeMusic.fill_from_other_versions(), YouTubeMusic.get_album(),
+        YouTubeMusic.get_playlist(), YouTubeMusic.get_related_tracks(), _album_candidate_facts(),
+        _album_other_versions(), _album_report_from_page().
     """
     return isinstance(value, str) and bool(_RAW_ID_RE.match(value))
 
@@ -285,8 +290,10 @@ def _read_small_file(path: Path, limit: int, *, follow_symlinks: bool = False,
     file owned by someone else. The file is opened once and checked through
     that handle, so it cannot be swapped between the check and the read.
 
-    Called by: 7 functions, e.g. _checked_cookie_file(), _cookies_import(),
-    _load_cookie_config().
+    Called by: _checked_cookie_file(), _cookie_file_bytes(), _cookie_location(), _load_cookie_config(),
+        _cookies_import(), _cookies_remove(), _encrypt_old_profile(), _notice_active(), _safe_json_load(),
+        read_job_log(), read_edit_file(), NotesStore._read(), read_log(), read_session_refusals(),
+        _resolve_acoustid_key(), load(), _clear_all_logins(), _read_last_socket_text().
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
     if not follow_symlinks:
@@ -459,8 +466,10 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
     _safe_script_interpreter() passes. Raises YTMusicWrapperError when nothing passes. The answer is
     remembered in _RESOLVED_TOOLS.
 
-    Called by: 7 functions, e.g. MpvSession._open_persistent_now(),
-    download._mpv_version_answered(), download._ydl_base_options().
+    Called by: _probe(), _run_ffmpeg(), _mpv_version_answered(), _reencode(), _ydl_base_options(),
+        _desktop_notice(), _resolve_ytdlp(), _agent_command(), _gpg_base(), _secret_tool(), _stop_tool_agent(),
+        _write_comment(), MpvSession._open_persistent_now(), _acoustid_ready(), _harden_acoustid(),
+        _retag_existing(), _mpv_common_args(), _Git.__init__().
     """
     if name in _RESOLVED_TOOLS:
         return _RESOLVED_TOOLS[name]
@@ -567,9 +576,7 @@ def _trace(where: str, what: str) -> None:
       - inside the background downloader the line goes to its private
         trace file (<runtime>/ytmusic-cli/downloader.trace), not stderr.
 
-    Called by: most functions that take a decision, e.g.
-    MpvSession.append_and_verify(), MpvSession._open_persistent_now(),
-    DownloaderSession._run_entry().
+    Called by: almost every module, at its decision points; most often background, download, keyring_logins.
     """
     if not _env_flag("YTMUSIC_TRACE"):
         return
@@ -801,8 +808,11 @@ def _version_tuple(text: str) -> tuple[int, int, int, int]:
 def song_url(video_id: str) -> str:
     """The YouTube Music link for a video ID.
 
-    Called by: 12 functions, e.g. YouTubeMusic._rebuild_album_rows(),
-    YouTubeMusic._to_result(), YouTubeMusic.get_album().
+    Called by: _task_from_dict(), _collect_download(), playable_target(), _refresh_targets(), _sidecar_text(),
+        _write_comment(), copy_forms(), open_link(), _sanitize_queue_target(),
+        YouTubeMusic._rebuild_album_rows(), YouTubeMusic._to_result(), YouTubeMusic.get_album(),
+        YouTubeMusic.get_playlist(), YouTubeMusic.get_related_tracks(), YouTubeMusic.get_song(),
+        YouTubeMusic.resolve_playlist(), YouTubeMusic.resolve_song_entry().
     """
     return f"{BASE_URL}/watch?v={video_id}"
 

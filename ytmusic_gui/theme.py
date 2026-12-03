@@ -80,6 +80,8 @@ def _palette(spec: dict[str, str]) -> QPalette:
 
     QPalette(button, window) first works out the bevel shades (light, mid,
     dark, shadow) that Fusion draws with; the roles are then set one by one.
+
+    Called by: apply().
     """
     pal = QPalette(QColor(spec["button"]), QColor(spec["window"]))
     role = QPalette.ColorRole
@@ -102,7 +104,10 @@ def _palette(spec: dict[str, str]) -> QPalette:
 
 
 def _spec(dark: bool, accent: str) -> dict[str, str]:
-    """The full colour table for a mode and an accent (an unknown accent: lavender)."""
+    """The full colour table for a mode and an accent (an unknown accent: lavender).
+
+    Called by: apply(), colors().
+    """
     light_part, dark_part = _ACCENTS.get(accent, _ACCENTS[DEFAULT_ACCENT])
     return {**(_DARK if dark else _LIGHT), **(dark_part if dark else light_part)}
 
@@ -120,7 +125,10 @@ def apply(app: QApplication, dark: bool, accent: str = DEFAULT_ACCENT) -> None:
 
 
 def _system_dark(app: QApplication) -> bool:
-    """True when the desktop asks for dark; when it does not say, how Qt started (install())."""
+    """True when the desktop asks for dark; when it does not say, how Qt started (install()).
+
+    Called by: _follow_system(), set_theme().
+    """
     scheme = QGuiApplication.styleHints().colorScheme()
     if scheme == Qt.ColorScheme.Dark:
         return True
@@ -130,7 +138,10 @@ def _system_dark(app: QApplication) -> bool:
 
 
 def installed(app: QApplication) -> bool:
-    """True once install() ran (the tests make windows without it)."""
+    """True once install() ran (the tests make windows without it).
+
+    Called by: MainWindow._use_theme().
+    """
     return app.property("ytmusicStartedDark") is not None
 
 
@@ -168,7 +179,10 @@ def install(app: QApplication) -> None:
 
 
 def _follow_system(app: QApplication) -> None:
-    """The desktop switched light/dark: follow it if the mode is "system"."""
+    """The desktop switched light/dark: follow it if the mode is "system".
+
+    Called by: Qt (a slot connected in install()).
+    """
     if app.property("ytmusicMode") == "system":
         apply(app, _system_dark(app), str(app.property("ytmusicAccent") or DEFAULT_ACCENT))
 

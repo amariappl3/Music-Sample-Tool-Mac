@@ -83,6 +83,20 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
     - TEST Regression tests for each item above in tests/test_14_review_fixes.py, and a
            fix to the test that copies the project (a symlink loop in a scratch folder no
            longer stops the copy; links are copied, not followed).
+    - CHG  download.py (1,358 lines, over the 1,300-line limit) was split into four
+           modules. Code is moved, not changed: all 49 functions and classes are
+           identical in code (checked by syntax tree).
+             download.py        the per-track steps and download_tracks
+             ytdlp_run.py       running yt-dlp, ffmpeg and the version checks
+             library_moves.py   moving files into the library, and undoing a move
+             download_types.py  TrackTask, Question and the result tuples
+           Importers (cli, services, convert, commands_download, background, ytmusic_api,
+           playback) and the module map in __init__.py were updated; the tests that
+           replace a name now replace it in the module that uses it. No command, option
+           or message changed.
+    - CHG  Every function in the command-line package and the window (875 and 382 on
+           Mac) now has a "Called by:" line that names a real caller, checked by the
+           self-check. Six unused SearchPanel methods were removed.
 
 ## CHANGES IN 15.0.1 (over 15.0.0) — fixes from the code review: login copies, Python 3.14 only, queue and downloader state, child processes
 

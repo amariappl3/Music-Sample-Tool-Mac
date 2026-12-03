@@ -101,12 +101,16 @@ def _cmd_note(args: argparse.Namespace, use_json: bool, auth_path: Optional[str]
 
 
 def _library(args: argparse.Namespace) -> Path:
-    """The library folder (--outdir), looked up only when a command needs it (it is created if missing)."""
+    """The library folder (--outdir), looked up only when a command needs it (it is created if missing).
+    Called by: _cmd_note(), _refresh_copies().
+    """
     return library_root_from_arg(getattr(args, "outdir", _DEFAULT_LIBRARY))
 
 
 def _refresh_copies(key: str, args: argparse.Namespace, store: NotesStore) -> None:
-    """Keep the archival copies of `key` in step (if you keep them); a failure is a warning, the note is saved."""
+    """Keep the archival copies of `key` in step (if you keep them); a failure is a warning, the note is saved.
+    Called by: _cmd_note().
+    """
     if copies_setting() == (False, False):
         return
     try:

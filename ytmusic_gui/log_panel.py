@@ -15,7 +15,10 @@ class LogPanel(QPlainTextEdit):
     """A read-only, plain-text list of messages, newest at the bottom."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        """A read-only log box that keeps only its last _MAX_LINES lines."""
+        """A read-only log box that keeps only its last _MAX_LINES lines.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self.setReadOnly(True)
         self.setMaximumBlockCount(_MAX_LINES)
@@ -26,7 +29,9 @@ class LogPanel(QPlainTextEdit):
         """Add one message (several lines are fine). `error` marks it with "!".
 
         QPlainTextEdit only ever shows plain text, so text from YouTube cannot
-        format itself."""
+        format itself.
+        Called by: MainWindow.report().
+        """
         stamp = time.strftime("%H:%M:%S")
         mark = "!" if error else " "
         for line in (text.splitlines() or [""]):

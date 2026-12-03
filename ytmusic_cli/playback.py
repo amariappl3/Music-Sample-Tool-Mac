@@ -38,7 +38,7 @@ from .storage import (
 )
 from .mpv_cleanup import _reap_orphan_mpv, _remove_socket_dir
 from .cookie_files import _cookie_copy
-from .download import _check_mpv_version
+from .ytdlp_run import _check_mpv_version
 from .ui import get_ui
 from .login_errors import _residual_note
 from .refusal_log import read_session_refusals
@@ -71,6 +71,9 @@ class MpvSession:
                  sock_path: Optional[Path] = None,
                  stderr_pipe: Optional[Any] = None) -> None:
         """Wrap an already-connected socket. Use the class methods to get one.
+
+        Called by: MpvSession._connect(), the only place a session is built (reconnect(),
+        _open_persistent_now() and _prefetch_loop() all go through it).
         """
         self._sock = sock
         self._sock_path = sock_path
@@ -90,8 +93,10 @@ class MpvSession:
         than 1 MiB is not a reply: it is thrown away up to its end
         (_skipping_line), and the reply after it is still found.
 
-        Called by: 11 functions, e.g. MpvSession._get(), MpvSession._set(),
-        MpvSession.append().
+        Called by: _watch_queue(), MpvSession._get(), MpvSession._set(), MpvSession.append(), MpvSession.back(),
+            MpvSession.clear_playlist(), MpvSession.move(), MpvSession.ping(), MpvSession.quit(),
+            MpvSession.remove_index(), MpvSession.replace_playlist(), MpvSession.seek_to(), MpvSession.skip(),
+            MpvSession.stop().
         """
         if self._sock is None:
             raise YTMusicWrapperError("mpv IPC socket is not open.")
@@ -141,16 +146,19 @@ class MpvSession:
     def _get(self, prop: str) -> Any:
         """Read one mpv property, e.g. "pause" or "playlist-pos".
 
-        Called by: 11 functions, e.g. MpvSession.current_path(),
-        MpvSession.current_position(), MpvSession.debug_state().
+        Called by: MpvSession.back(), MpvSession.current_path(), MpvSession.current_position(),
+            MpvSession.debug_state(), MpvSession.has_current_track(), MpvSession.is_playing(),
+            MpvSession.media_title(), MpvSession.paused(), MpvSession.playlist_count(),
+            MpvSession.playlist_entry_url(), MpvSession.playlist_targets(), MpvSession.progress(),
+            MpvSession.skip(), _block_until_idle(), _prefetch_loop().
         """
         return self._send(["get_property", prop]).get("data")
 
     def _set(self, prop: str, value: Any) -> None:
         """Change one mpv property.
 
-        Called by: 5 functions, e.g. MpvSession.append_and_verify(),
-        MpvSession.pause_off(), MpvSession.pause_on().
+        Called by: queue_start(), MpvSession.append_and_verify(), MpvSession.pause_off(), MpvSession.pause_on(),
+            MpvSession.replace_playlist().
         """
         self._send(["set_property", prop, value])
 
@@ -415,8 +423,9 @@ class MpvSession:
     def reconnect(cls) -> Optional["MpvSession"]:
         """Connect to the remembered kept-alive mpv; None if there is none.
 
-        Called by: 8 functions, e.g. MpvSession._open_persistent_now(), MpvSession.refresh(),
-        commands_player.player_pause().
+        Called by: play_kept_alive(), player_back(), player_pause(), player_quit(), player_seek(), player_skip(),
+            player_status(), _playing_queue_index(), _refused_tracks(), _watch_queue(), queue_add(), queue_clear(),
+            queue_remove(), queue_shuffle(), queue_start(), MpvSession._open_persistent_now(), MpvSession.refresh().
         """
         sock_path = _read_last_socket()
         if sock_path is None:
@@ -554,8 +563,8 @@ class MpvSession:
     def current_position(self) -> int:
         """Index (0-based) of the playlist entry being played; -1 if none.
 
-        Called by: 5 functions, e.g. MpvSession._entry_state(),
-        MpvSession.append_and_verify(), MpvSession.replace_playlist().
+        Called by: player_status(), _playing_queue_index(), queue_clear(), queue_shuffle(), queue_start(),
+            MpvSession._entry_state(), MpvSession.append_and_verify(), MpvSession.replace_playlist().
         """
         pos = self._get("playlist-pos")
         return pos if isinstance(pos, int) else -1
@@ -676,7 +685,10 @@ class MpvSession:
         """
         played, length = self._get("time-pos"), self._get("duration")
         def seconds(value: Any) -> Optional[float]:
-            """A number of seconds, or None when mpv gave something else."""
+            """A number of seconds, or None when mpv gave something else.
+
+            Called by: MpvSession.progress().
+            """
             return float(value) if isinstance(value, (int, float)) and value >= 0 else None
         return seconds(played), seconds(length)
 
@@ -1074,7 +1086,10 @@ class ForegroundStartFailed(YTMusicWrapperError):
     """
 
     def __init__(self, stderr_tail: str, mpv_state: str, probe: str) -> None:
-        """Keep the three explanations; the message stays the one 13.1.0 printed."""
+        """Keep the three explanations; the message stays the one 13.1.0 printed.
+
+        Called by: play_with_mpv(), which raises it.
+        """
         super().__init__("foreground playback failed to start")
         self.stderr_tail, self.mpv_state, self.probe = stderr_tail, mpv_state, probe
 

@@ -35,7 +35,10 @@ class JobRunner(QObject):
     _finished = Signal(object, object)
 
     def __init__(self, name: str, parent: Optional[QObject] = None) -> None:
-        """Start the background thread. `name` appears in thread lists and traces."""
+        """Start the background thread. `name` appears in thread lists and traces.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self.name = name
         self._jobs: "queue.Queue[Optional[tuple]]" = queue.Queue()
@@ -111,7 +114,10 @@ class JobRunner(QObject):
         return not self._thread.is_alive()
 
     def _loop(self) -> None:
-        """The background thread: take a job, run it, send the outcome back. Runs until stop()."""
+        """The background thread: take a job, run it, send the outcome back. Runs until stop().
+
+        Called by: the background thread that JobRunner.__init__() starts.
+        """
         while True:
             job = self._jobs.get()
             if job is None:
@@ -152,6 +158,8 @@ class JobRunner(QObject):
         the cancel message instead of its result: Esc said "never mind".
         A callback that raises is a bug: it is reported through `problem`
         (the window's log) as well as printed, never lost.
+
+        Called by: Qt (a slot connected in JobRunner.__init__()).
         """
         self._pending -= 1
         kind, value, ticket, discard, label = outcome

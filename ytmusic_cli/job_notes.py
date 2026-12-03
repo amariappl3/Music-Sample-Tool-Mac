@@ -44,6 +44,8 @@ class JobNotes:
 
     def __init__(self) -> None:
         """Start an empty collector.
+
+        Called by: job_scope().
         """
         self.texts: list[str] = []
         self.dropped = 0

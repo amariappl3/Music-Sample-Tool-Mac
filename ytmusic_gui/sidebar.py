@@ -32,7 +32,10 @@ class Sidebar(ThemedWidget):
     page_chosen = Signal(int)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
-        """Pages first, the login box at the bottom. Starts on Listen."""
+        """Pages first, the login box at the bottom. Starts on Listen.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self.setFixedWidth(_WIDTH)
         self.pages = QListWidget()
@@ -74,7 +77,10 @@ class Sidebar(ThemedWidget):
         self._layout.addWidget(box, 1)
 
     def _paint_icons(self) -> None:
-        """(Re)draw the page icons in the palette's colours (the selected page's in the accent's text colour)."""
+        """(Re)draw the page icons in the palette's colours (the selected page's in the accent's text colour).
+
+        Called by: Sidebar.__init__(), ThemedWidget.changeEvent().
+        """
         pal = self.palette()
         text = pal.color(QPalette.ColorRole.WindowText)
         off = pal.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText)
@@ -89,11 +95,17 @@ class Sidebar(ThemedWidget):
         self.pages.setCurrentRow(index)
 
     def current(self) -> int:
-        """The page shown now."""
+        """The page shown now.
+
+        Called by: the GUI tests (tests/test_14_gui.py); the program itself does not use it.
+        """
         return self.pages.currentRow()
 
     def set_count(self, index: int, count: int) -> None:
-        """Show a count after a page's name ("Downloads (2)"); 0 shows the name alone."""
+        """Show a count after a page's name ("Downloads (2)"); 0 shows the name alone.
+
+        Called by: MainWindow._show_waiting().
+        """
         name = PAGES[index][0]
         item = self.pages.item(index)
         if item is not None:

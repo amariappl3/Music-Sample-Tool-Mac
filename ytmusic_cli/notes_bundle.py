@@ -58,12 +58,16 @@ class BundleReport:
 
 
 def _note_file_name(key: str) -> str:
-    """notes/<kind>_<ID>.txt for a checked key."""
+    """notes/<kind>_<ID>.txt for a checked key.
+    Called by: export_bundle().
+    """
     return f"notes/{key.replace(':', '_')}.txt"
 
 
 def _rel_ok(rel: str) -> bool:
-    """True if `rel` is a safe relative path for a track: plain names, no "..", an audio file type."""
+    """True if `rel` is a safe relative path for a track: plain names, no "..", an audio file type.
+    Called by: _import_tracks(), export_bundle().
+    """
     if not rel or len(rel) > _MAX_REL_PATH or "\\" in rel or _CONTROL_RE.search(rel):
         return False
     path = PurePosixPath(rel)
@@ -75,7 +79,9 @@ def _rel_ok(rel: str) -> bool:
 
 
 def _output_path(path: Path) -> Path:
-    """The bundle to write: a .zip that does not exist yet, in a folder that does."""
+    """The bundle to write: a .zip that does not exist yet, in a folder that does.
+    Called by: export_bundle().
+    """
     path = Path(os.path.expanduser(str(path)))
     if path.suffix.lower() != ".zip":
         path = path.with_name(path.name + ".zip")
@@ -157,7 +163,9 @@ def export_bundle(path: Path, library_root: Path, keys: Optional[list[str]] = No
 
 
 def _read_manifest(bundle: zipfile.ZipFile) -> dict[str, Any]:
-    """The bundle's manifest, read with a size cap (the zip header's own size is not trusted)."""
+    """The bundle's manifest, read with a size cap (the zip header's own size is not trusted).
+    Called by: import_bundle().
+    """
     try:
         member = bundle.getinfo(_MANIFEST)
     except KeyError:
@@ -182,7 +190,9 @@ def _read_manifest(bundle: zipfile.ZipFile) -> dict[str, Any]:
 
 
 def _read_member(bundle: zipfile.ZipFile, member: zipfile.ZipInfo, limit: int) -> bytes:
-    """One small member's bytes, never more than `limit` (counted while reading)."""
+    """One small member's bytes, never more than `limit` (counted while reading).
+    Called by: _read_manifest().
+    """
     if stat.S_ISLNK(member.external_attr >> 16):
         raise YTMusicWrapperError(f"{member.filename}: a link inside a bundle is never followed.")
     out = bytearray()
@@ -201,6 +211,7 @@ def _copy_member(bundle: zipfile.ZipFile, member: zipfile.ZipInfo, dest: Path, r
     renamed only when complete and within the caps. The bytes are counted as
     they are read (the zip's own size field is not trusted): more than
     min(_MAX_TRACK_BYTES, room), or the disk getting nearly full, stops it.
+    Called by: _import_tracks().
     """
     if stat.S_ISLNK(member.external_attr >> 16):
         raise YTMusicWrapperError("a link inside a bundle is never followed")
@@ -232,7 +243,9 @@ def _copy_member(bundle: zipfile.ZipFile, member: zipfile.ZipInfo, dest: Path, r
 
 def _safe_destination(library_root: Path, rel: str) -> Path:
     """Where a track goes: library_root/rel. Each folder on the way is made one at a time and must be a
-    real folder (never a link), so nothing is ever made or written outside the library."""
+    real folder (never a link), so nothing is ever made or written outside the library.
+    Called by: _import_tracks().
+    """
     root = library_root.resolve()
     root.mkdir(parents=True, exist_ok=True)
     parts = PurePosixPath(rel).parts
@@ -308,7 +321,9 @@ def import_bundle(path: Path, library_root: Path, *, replace: bool = False, with
 
 def _import_tracks(bundle: zipfile.ZipFile, manifest: dict[str, Any], library_root: Path,
                    report: BundleReport) -> None:
-    """Copy the bundle's tracks that are not in the library yet into it, and record them."""
+    """Copy the bundle's tracks that are not in the library yet into it, and record them.
+    Called by: import_bundle().
+    """
     library = LibraryIndex(library_root)
     total = 0
     for key, entry in manifest.get("audio", {}).items():

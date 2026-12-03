@@ -267,7 +267,7 @@ def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple
              so the menu can say why instead of hiding them
     Root-owned programs are always usable; programs owned by you only with
     `cookies user-browsers on`.
-    Called by: _installed_signin_browsers(), _choose_signin_browser().
+    Called by: _choose_signin_browser().
     """
     allow_user = _user_browsers_allowed()
     found: list[tuple[str, str, str, bool]] = []
@@ -308,11 +308,6 @@ def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple
                 text += ", OWNED BY YOU: see warning"
             found.append((name, f"{base_label} ({text})", program, chromium))
     return found, skipped
-
-
-def _installed_signin_browsers() -> list[tuple[str, str, str, bool]]:
-    """The usable sign-in browsers (see _signin_browser_scan). Called by: other code needing only the list."""
-    return _signin_browser_scan()[0]
 
 
 def _check_browser_program(program: str, label: str) -> None:
@@ -802,7 +797,7 @@ def _prepare_login(args: argparse.Namespace, use_json: bool) -> None:
     `download` (not --status/--stop): --cookies or a "use once" sign-in is
     opened now and used from the start (args.cookie_source). Your SAVED
     login is not: downloads start anonymously, and the saved login is
-    offered only after a sign-in error (download.py, _download_one and the
+    offered only after a sign-in error (ytdlp_run.py, _download_one and the
     background downloader's "login" question).
     `play` and `queue play|sync`: nothing is opened here. Whether a login
     is needed is known only once the tracks are: a login is opened only

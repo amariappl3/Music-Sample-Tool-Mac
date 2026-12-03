@@ -119,7 +119,10 @@ class SettingsDialog(QDialog):
     """Library folder, tracker, auth file. OK checks the auth file before anything is saved."""
 
     def __init__(self, current: WindowSettings, parent: Optional[QWidget] = None) -> None:
-        """Start from `current` (what the dialog does not show, the log and the theme, is kept)."""
+        """Start from `current` (what the dialog does not show, the log and the theme, is kept).
+
+        Called by: MainWindow.edit_settings().
+        """
         super().__init__(parent)
         self._current = current
         self.setWindowTitle("Settings")
@@ -176,20 +179,29 @@ class SettingsDialog(QDialog):
         self.auth_button.clicked.connect(self._choose_auth)
 
     def _choose_outdir(self) -> None:
-        """Pick the library folder."""
+        """Pick the library folder.
+
+        Called by: Qt (a slot connected in SettingsDialog.__init__()).
+        """
         path = QFileDialog.getExistingDirectory(self, "Choose the library folder", str(Path.home()))
         if path:
             self.outdir.setText(path)
 
     def _choose_auth(self) -> None:
-        """Pick a ytmusicapi auth file."""
+        """Pick a ytmusicapi auth file.
+
+        Called by: Qt (a slot connected in SettingsDialog.__init__()).
+        """
         path, _filter = QFileDialog.getOpenFileName(self, "Choose a ytmusicapi auth file",
                                                     str(Path.home()), "JSON files (*.json);;All files (*)")
         if path:
             self.auth.setText(path)
 
     def _ok(self) -> None:
-        """Accept only settings that can be used: the auth file passes the --auth checks."""
+        """Accept only settings that can be used: the auth file passes the --auth checks.
+
+        Called by: Qt (a slot connected in SettingsDialog.__init__()).
+        """
         try:
             check_auth(clean(self.auth.text()) or None)
         except YTMusicWrapperError as exc:

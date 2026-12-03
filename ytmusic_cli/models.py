@@ -34,6 +34,8 @@ class SearchResult:
 
     def __str__(self) -> str:
         """The one-line text shown by `search`, e.g. "[song] Artist - Title  URL".
+
+        Called by: _cmd_search(), _cmd_play() and _print_partial_matches(), which print one result's line.
         """
         who = ", ".join(_safe_metadata_value(a) for a in self.artists if a)
         label = f"{who} - {_safe_metadata_value(self.title)}" if who else _safe_metadata_value(self.title)
@@ -124,8 +126,9 @@ class AlbumResolution:
     def missing_slots(self) -> list[int]:
         """Positions (0-based) that still have no video ID.
 
-        Called by: 9 functions, e.g. AlbumResolution.needs_fill(),
-        YouTubeMusic.fill_from_other_versions(), _fill_strictly().
+        Called by: _fill_from_library(), _album_report(), _album_loose_plan(),
+        _prompt_album_fill(), _fill_by_search(), AlbumResolution.needs_fill(),
+        _debug_missing_rows(), _fill_strictly(), YouTubeMusic.fill_from_other_versions().
         """
         return [i for i, vid in enumerate(self.slots) if vid is None]
 

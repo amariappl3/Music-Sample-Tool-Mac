@@ -30,7 +30,10 @@ class HelpPanel(QWidget):
     """Every help topic, and what is terminal-only."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
-        """Shows the overview first."""
+        """Shows the overview first.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self.topic = QComboBox()
         for name in services.help_topics():
@@ -47,6 +50,9 @@ class HelpPanel(QWidget):
         self.show_topic()
 
     def show_topic(self, *_args: object) -> None:
-        """Show the chosen topic (quick: the texts are part of the program)."""
+        """Show the chosen topic (quick: the texts are part of the program).
+
+        Called by: HelpPanel.__init__().
+        """
         name = self.topic.currentData()
         self.text.setPlainText(services.help_text(str(name)) if name is not None else TERMINAL_ONLY)

@@ -71,6 +71,7 @@ def check(name, cond, detail=""):
 constants = importlib.import_module("ytmusic_cli.constants")
 hardening = importlib.import_module("ytmusic_cli.hardening")
 download = importlib.import_module("ytmusic_cli.download")
+ytdlp_run = importlib.import_module("ytmusic_cli.ytdlp_run")
 cleanup = importlib.import_module("ytmusic_cli.mpv_cleanup")
 bundles = importlib.import_module("ytmusic_cli.notes_bundle")
 notes = importlib.import_module("ytmusic_cli.notes")
@@ -240,21 +241,21 @@ def version_output(first_line: str, resolve_ok: bool = True) -> str:
     """What _check_mpv_version() prints for an mpv whose --version starts with `first_line`."""
     fake.write_text(f"#!/bin/sh\necho '{first_line}'\n")
     fake.chmod(0o755)
-    download._MPV_VERSION_SETTLED = False
-    saved = download._resolve_tool
+    ytdlp_run._MPV_VERSION_SETTLED = False
+    saved = ytdlp_run._resolve_tool
 
     def resolve(name, trusted):
         """Stand-in for _resolve_tool: the fake mpv, or the error a missing mpv gives."""
         if not resolve_ok:
             raise Err("mpv not found")
         return str(fake)
-    download._resolve_tool = resolve
+    ytdlp_run._resolve_tool = resolve
     buf = io.StringIO()
     try:
         with redirect_stderr(buf):
-            download._check_mpv_version()
+            ytdlp_run._check_mpv_version()
     finally:
-        download._resolve_tool = saved
+        ytdlp_run._resolve_tool = saved
     return buf.getvalue()
 
 
@@ -270,10 +271,10 @@ slow = ROOT / "slow-mpv"
 slow.write_text("#!/bin/sh\nsleep 5\necho 'mpv v0.42.0'\n")
 slow.chmod(0o755)
 saved_fake, saved_timeout = fake, None
-download._MPV_VERSION_SETTLED = False
-saved = download._resolve_tool
-download._resolve_tool = lambda name, trusted: str(slow)
-_real_run = download.subprocess.run
+ytdlp_run._MPV_VERSION_SETTLED = False
+saved = ytdlp_run._resolve_tool
+ytdlp_run._resolve_tool = lambda name, trusted: str(slow)
+_real_run = ytdlp_run.subprocess.run
 
 
 def _short_run(*args, **kwargs):
@@ -282,17 +283,17 @@ def _short_run(*args, **kwargs):
     return _real_run(*args, **kwargs)
 
 
-download.subprocess.run = _short_run
+ytdlp_run.subprocess.run = _short_run
 buf = io.StringIO()
 try:
     with redirect_stderr(buf):
-        download._check_mpv_version()
-    first_settled = download._MPV_VERSION_SETTLED
+        ytdlp_run._check_mpv_version()
+    first_settled = ytdlp_run._MPV_VERSION_SETTLED
     with redirect_stderr(buf):
-        download._check_mpv_version()
+        ytdlp_run._check_mpv_version()
 finally:
-    download.subprocess.run = _real_run
-    download._resolve_tool = saved
+    ytdlp_run.subprocess.run = _real_run
+    ytdlp_run._resolve_tool = saved
 said = buf.getvalue()
 check("version: a slow mpv gets its own warning (not 'could not read')",
       "did not answer" in said and "could not read" not in said, said)
@@ -794,7 +795,7 @@ print("11. a crash inside the downloader's bookkeeping or at start-up is reporte
 import argparse                                                       # noqa: E402
 import threading                                                      # noqa: E402
 from ytmusic_cli import background, cli                               # noqa: E402
-from ytmusic_cli.download import Question, TrackTask                  # noqa: E402
+from ytmusic_cli.download_types import Question, TrackTask  # noqa: E402
 
 _reports: list = []
 background.DownloaderSession._sync_attention = lambda self: None

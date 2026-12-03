@@ -20,7 +20,7 @@ from .hardening import (
     extract_id, playlist_url, song_url,
 )
 from .tool_commands import _ytdlp_isolated
-from .download import _check_ytdlp_version
+from .ytdlp_run import _check_ytdlp_version
 from .models import QueueEntry, SearchResult
 from . import updates
 from .updates import UpdateStatus
@@ -83,7 +83,7 @@ __all__ = [
     "download_format_default", "set_download_format_default", "download_quality_default",
     "set_download_quality_default", "AUDIO_QUALITIES", "quality_problem",
     "AUDIO_SAMPLE_RATES", "AUDIO_CHANNELS",
-    "Note", "NoteChanged", "note_key_for", "note_key_for_listing", "note_get", "note_set", "notes_file",
+    "Note", "NoteChanged", "note_key_for", "note_key_for_listing", "note_get", "note_set",
     "BundleReport", "notes_copies_choice", "set_notes_copies", "notes_update_copies", "notes_export", "notes_import",
     "login_import", "login_folder", "login_remove_profile",
     "LoginSettings", "login_settings", "login_overview", "login_choices", "login_use", "login_signin", "login_logout",
@@ -443,7 +443,7 @@ def download_job_log(job_id: int) -> str:
 def playback_reason(stderr_tail: str = "", probe: str = "") -> str:
     """Why playback failed, in one line (a yt-dlp safety refusal first). See playback.playback_reason().
 
-    Called by: ytmusic_gui.queue_panel, ytmusic_gui.search_panel.
+    Called by: QueuePanel.play_queue() and SearchPanel.play_result() (their done callbacks).
     """
     return _playback.playback_reason(stderr_tail, probe)
 
@@ -962,24 +962,28 @@ def note_key_for_listing(listing: "Listing") -> Optional[str]:
 
 
 def note_get(key: str) -> Optional[Note]:
-    """The note for `key`, or None. Raises YTMusicWrapperError for an unreadable notes file."""
+    """The note for `key`, or None. Raises YTMusicWrapperError for an unreadable notes file.
+
+    Called by: NotesBox._load().
+    """
     return _NOTES.get(key)
 
 
 def note_set(key: str, text: str, title: str = "", *, expected: Optional[float] = None) -> Optional[Note]:
-    """Save (or, with empty text, delete) the note for `key`; see NotesStore.set (NoteChanged)."""
+    """Save (or, with empty text, delete) the note for `key`; see NotesStore.set (NoteChanged).
+
+    Called by: NotesBox.save(), NotesBox._take_edit_file().
+    """
     return _NOTES.set(key, text, title, expected=expected)
-
-
-def notes_file() -> Path:
-    """Where the notes are kept (shown in the Notes box's tooltip)."""
-    return _NOTES.path
 
 
 # ---- notes: archival copies and bundles ------------------------------
 
 def notes_copies_choice() -> str:
-    """Which archival copies are kept: none, file, tags or both (note_copies.py)."""
+    """Which archival copies are kept: none, file, tags or both (note_copies.py).
+
+    Called by: SettingsDialog.__init__().
+    """
     from .note_copies import copies_choice
     return copies_choice()
 

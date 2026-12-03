@@ -29,7 +29,8 @@ from .constants import (
     DEFAULT_CHANNELS, DEFAULT_SAMPLE_RATE, SAMPLE_RATE_HZ, YTMusicWrapperError, default_quality, encoding_problem,
 )
 from .cookie_files import _load_cookie_config, _save_cookie_config
-from .download import _BIT_DEPTH_ARGS, _OWN_ENCODERS, _is_convert_leftover
+from .library_moves import _is_convert_leftover
+from .ytdlp_run import _BIT_DEPTH_ARGS, _OWN_ENCODERS
 from .job_notes import note
 from .hardening import _clamp_text, _ensure_not_symlink, _expand_user, _resolve_tool, _strip_control
 from .note_copies import sidecar_path
@@ -134,7 +135,9 @@ class Cancelled(Exception):
 
 
 def _shown(text: str, limit: int = 100) -> str:
-    """A file name (or any text from the disk) made fit to show: no control characters, cut to `limit`."""
+    """A file name (or any text from the disk) made fit to show: no control characters, cut to `limit`.
+    Called by: _add_folder(), _convert_locked(), _place(), convert_file(), sweep_temp_files().
+    """
     return _clamp_text(_strip_control(text), limit)
 
 
@@ -228,7 +231,10 @@ def find_audio_files(paths: list[str], recursive: bool = False) -> FoundFiles:
     seen: set[str] = set()
 
     def add(path: Path) -> bool:
-        """Add one file once; False when the file limit stops the search."""
+        """Add one file once; False when the file limit stops the search.
+
+        Called by: find_audio_files(), once for each file it meets (one given directly, and each one found inside a folder).
+        """
         key = str(path)
         if key in seen:
             return True
@@ -305,12 +311,16 @@ def _add_folder(folder: Path, recursive: bool, add: Callable[[Path], bool], foun
 # ---- ffprobe and ffmpeg --------------------------------------------------------------------------
 
 def _tool_env() -> dict[str, str]:
-    """The few environment variables the tools get (no LD_*, no BASH_ENV, no proxies)."""
+    """The few environment variables the tools get (no LD_*, no BASH_ENV, no proxies).
+    Called by: _probe(), _run_ffmpeg().
+    """
     return {key: os.environ[key] for key in _SAFE_ENV_KEYS if key in os.environ}
 
 
 def _number(value: object) -> Optional[float]:
-    """`value` as a positive, finite number, or None."""
+    """`value` as a positive, finite number, or None.
+    Called by: _probe().
+    """
     try:
         number = float(str(value))
     except (TypeError, ValueError):
@@ -363,7 +373,9 @@ def _probe(path: Path) -> _Probe:
 
 
 def _bytes_needed(options: ConvertOptions, probe: _Probe) -> int:
-    """About the most the new file can take, for the free-space check (an over-estimate, never an under-estimate)."""
+    """About the most the new file can take, for the free-space check (an over-estimate, never an under-estimate).
+    Called by: _convert_locked(), _output_limits().
+    """
     seconds = probe.duration or 0.0
     if options.format in ("wav", "flac"):
         rate = int(SAMPLE_RATE_HZ.get(options.sample_rate, "0")) or max(probe.sample_rate, 48000)
@@ -375,7 +387,9 @@ def _bytes_needed(options: ConvertOptions, probe: _Probe) -> int:
 
 
 def _stop(proc: "subprocess.Popen[bytes]") -> None:
-    """End ffmpeg now (and wait for it, so no zombie is left)."""
+    """End ffmpeg now (and wait for it, so no zombie is left).
+    Called by: _run_ffmpeg().
+    """
     with contextlib.suppress(OSError):
         proc.kill()
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
@@ -434,7 +448,9 @@ def _run_ffmpeg(source: Path, tmp: Path, options: ConvertOptions, probe: _Probe,
 # ---- putting the result in place ---------------------------------------------------------------
 
 def _new_temp(source: Path, audio_format: str) -> Path:
-    """Make an empty, private temporary file beside `source` (it never exists beforehand); returns its path."""
+    """Make an empty, private temporary file beside `source` (it never exists beforehand); returns its path.
+    Called by: _convert_locked().
+    """
     for _ in range(20):
         tmp = source.with_name(f".{secrets.token_hex(6)}{_TEMP_MARK}{audio_format}")
         try:
@@ -473,7 +489,9 @@ def _place(tmp: Path, wanted: Path) -> Path:
 
 
 def _unchanged(path: Path, before: os.stat_result) -> bool:
-    """True when `path` is still the same file it was (same size, time and identity)."""
+    """True when `path` is still the same file it was (same size, time and identity).
+    Called by: _convert_locked().
+    """
     try:
         now = os.lstat(path)
     except OSError:

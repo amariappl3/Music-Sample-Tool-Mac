@@ -269,7 +269,7 @@ check("a failing lookup gives [] instead of an error", services.did_you_mean(Fak
 
 print("8. downloads for the window (14.0.1)")
 from ytmusic_cli import commands_download, cookie_files  # noqa: E402
-from ytmusic_cli.download import TrackTask  # noqa: E402
+from ytmusic_cli.download_types import TrackTask  # noqa: E402
 SENT: list = []
 STATUS = {"ok": True, "threads": [{"thread": 1, "running": "Song", "waiting": 2}],
           "questions": [{"id": 3, "kind": "exists", "title": "Song", "answered": False,
@@ -850,7 +850,9 @@ cookie_files.store_download_format("m4a")
 
 print("18. download quality: per format, checked everywhere (14.3.2; 15.0.0: sample rate and channels moved to convert)")
 from dataclasses import asdict  # noqa: E402
-from ytmusic_cli import background, download  # noqa: E402
+from ytmusic_cli import background  # noqa: E402
+from ytmusic_cli import ytdlp_run  # noqa: E402
+from ytmusic_cli import download_types  # noqa: E402
 from ytmusic_cli.constants import (  # noqa: E402
     AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DEFAULT_AUDIO_QUALITIES, quality_problem, sample_rate_problem,
 )
@@ -905,25 +907,25 @@ cookie_files._save_cookie_config(cfg)
 check("... even when it is not a dict", cookie_files.saved_download_quality("mp3") == "192k")
 cookie_files.store_download_quality("mp3", "192k")
 check("... and saving over it leaves a clean quality entry", "download_quality" not in cookie_files._load_cookie_config())
-plan = download._encoding_plan("mp3", "192k")
+plan = ytdlp_run._encoding_plan("mp3", "192k")
 check("mp3: a bitrate is yt-dlp's preferredquality (kbps), its own conversion",
       plan.extract_quality == "192" and not plan.own and plan.extract_args == ())
 check("flac/wav: fixed bit-depth options (flac 16bit: s16; wav 24bit: pcm_s24le)",
-      download._encoding_plan("flac", "16bit").extract_args == ("-sample_fmt", "s16")
-      and download._encoding_plan("wav", "24bit").extract_args == ("-c:a", "pcm_s24le"))
-plan = download._encoding_plan("m4a", "96k")
+      ytdlp_run._encoding_plan("flac", "16bit").extract_args == ("-sample_fmt", "s16")
+      and ytdlp_run._encoding_plan("wav", "24bit").extract_args == ("-c:a", "pcm_s24le"))
+plan = ytdlp_run._encoding_plan("m4a", "96k")
 check("m4a/opus with a bitrate: the tool re-encodes itself (yt-dlp would copy and ignore it)",
       plan.own and plan.own_args == ("-c:a", "aac", "-b:a", "96k")
-      and download._encoding_plan("opus", "32k").own_args == ("-c:a", "libopus", "-b:a", "32k"))
+      and ytdlp_run._encoding_plan("opus", "32k").own_args == ("-c:a", "libopus", "-b:a", "32k"))
 check("m4a/opus at auto: YouTube's stream, untouched (no own step)",
-      download._encoding_plan("m4a", "auto") == download._EncodingPlan())
+      ytdlp_run._encoding_plan("m4a", "auto") == ytdlp_run._EncodingPlan())
 for args in (("m4a", "24bit"), ("opus", "16bit"), ("mp3", "999k")):
     try:
-        download._encoding_plan(*args)
+        ytdlp_run._encoding_plan(*args)
         check(f"a bad pairing is refused again just before yt-dlp runs {args}", False)
     except services.YTMusicWrapperError:
         check(f"a bad pairing is refused again just before yt-dlp runs {args}", True)
-task = download.TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
+task = download_types.TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
                           title="t", audio_format="flac", audio_quality="24bit")
 got = background._task_from_dict(asdict(task))
 check("the background downloader takes a quality that fits the format", got.audio_quality == "24bit")

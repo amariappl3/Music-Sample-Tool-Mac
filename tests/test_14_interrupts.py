@@ -54,6 +54,8 @@ def check(name, cond, detail=""):
 
 tagging = importlib.import_module("ytmusic_cli.tagging")
 download = importlib.import_module("ytmusic_cli.download")
+library_moves = importlib.import_module("ytmusic_cli.library_moves")
+download_types = importlib.import_module("ytmusic_cli.download_types")
 storage = importlib.import_module("ytmusic_cli.storage")
 
 VID = "AAAAAAAAAAA"
@@ -79,7 +81,7 @@ def make_task(library_root: Path, *, skip_existing: bool = True) -> "download.Tr
     skip_existing=False is --no-skip-existing: a track already in the library goes straight to
     the replace step, without the "already downloaded" question first.
     """
-    return download.TrackTask(
+    return download_types.TrackTask(
         video_id=VID, url=f"https://music.youtube.com/watch?v={VID}", title="Around the World",
         artist="Daft Punk", album="Homework", track_number=1, track_total=None,
         library_root=str(library_root), verify_sidecar=True, skip_existing=skip_existing)
@@ -247,7 +249,7 @@ link = sweep_root / ".yt-staging-link"
 os.symlink(outside, link)
 os.utime(link, (OLD_TIME, OLD_TIME), follow_symlinks=False)
 
-actions = download.sweep_leftovers(sweep_root)
+actions = library_moves.sweep_leftovers(sweep_root)
 check("sweep: an old unfinished download folder is deleted, a recent one kept",
       not old_staging.exists() and new_staging.exists())
 check("sweep: an old retag copy is deleted, a recent one kept",

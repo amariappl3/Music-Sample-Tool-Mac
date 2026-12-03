@@ -52,7 +52,10 @@ def _cmd_update(args: argparse.Namespace, use_json: bool) -> int:
     out = sys.stderr if use_json else sys.stdout
 
     def say(line: str) -> None:
-        """One progress line, made safe for the terminal."""
+        """One progress line, made safe for the terminal.
+
+        Called by: _cmd_update(), and updates.check and updates.apply_update (passed as their log= callback).
+        """
         print(_safe_terminal_text(line), file=out, flush=True)
 
     status = updates.check(log=say)

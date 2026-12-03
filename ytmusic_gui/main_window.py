@@ -68,7 +68,10 @@ class MainWindow(QMainWindow):
     update_line = Signal(str)
 
     def __init__(self, ui: QtUI, *, outdir: str, auth: Optional[str], use_tracker: bool) -> None:
-        """Build the panels and runners. Nothing slow happens here (see start())."""
+        """Build the panels and runners. Nothing slow happens here (see start()).
+
+        Called by: main().
+        """
         super().__init__()
         self._ui = ui
         self._settings = window_settings.load()
@@ -90,7 +93,10 @@ class MainWindow(QMainWindow):
         self._connect_signals(ui)
 
     def _create_panels(self) -> None:
-        """Create the runners, the sidebar, the panels and the notes box, in the order the panels need them."""
+        """Create the runners, the sidebar, the panels and the notes box, in the order the panels need them.
+
+        Called by: MainWindow.__init__().
+        """
         self.work = JobRunner("work", self)
         self.player = JobRunner("player", self)
         self.poll = JobRunner("poll", self)
@@ -124,7 +130,10 @@ class MainWindow(QMainWindow):
         self.sidebar.add_notes(self.notes)
 
     def _build_layout(self) -> None:
-        """Place the panels in the pages, the log splitter and the sidebar, and set the window's central widget."""
+        """Place the panels in the pages, the log splitter and the sidebar, and set the window's central widget.
+
+        Called by: MainWindow.__init__().
+        """
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self.search)
         split.addWidget(self.queue)
@@ -152,7 +161,10 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(body)
 
     def _build_status_bar(self) -> None:
-        """Create the busy label and the log button on the status bar."""
+        """Create the busy label and the log button on the status bar.
+
+        Called by: MainWindow.__init__().
+        """
         self.busy_label = plain_label("")
         self.log_button = QToolButton()
         self.log_button.setObjectName("logButton")
@@ -171,7 +183,10 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.log_button)
 
     def _connect_signals(self, ui: QtUI) -> None:
-        """Hand the window to the bridge and connect every panel to what it reacts to."""
+        """Hand the window to the bridge and connect every panel to what it reacts to.
+
+        Called by: MainWindow.__init__().
+        """
         ui.parent_window = self
         ui.message.connect(self.report)
         for runner in self._runners:
@@ -199,7 +214,10 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _page(title: str, widget: QWidget) -> QWidget:
-        """A page: its name as a heading, then the panel."""
+        """A page: its name as a heading, then the panel.
+
+        Called by: MainWindow._build_layout().
+        """
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(12, 10, 12, 4)
@@ -210,7 +228,10 @@ class MainWindow(QMainWindow):
         return page
 
     def _make_menus(self) -> None:
-        """File, View, Playback, Logins and Help. Every action is also reachable without the mouse."""
+        """File, View, Playback, Logins and Help. Every action is also reachable without the mouse.
+
+        Called by: MainWindow.__init__().
+        """
         bar = self.menuBar()
         file_menu = bar.addMenu("&File")
         self.update_action = file_menu.addAction("&Check for updates ...")
@@ -289,7 +310,10 @@ class MainWindow(QMainWindow):
                      "share one queue, player, downloader and set of logins."))
 
     def _make_shortcuts(self) -> None:
-        """Keys that are not menu items: Ctrl+F, Space in the lists, the media keys."""
+        """Keys that are not menu items: Ctrl+F, Space in the lists, the media keys.
+
+        Called by: MainWindow.__init__().
+        """
         QShortcut(QKeySequence("Ctrl+F"), self, self.focus_search)
         # Space only where nothing is typed and no button has focus (a focused
         # button must still be pressed by Space): the two lists (common.HintList).
@@ -314,12 +338,18 @@ class MainWindow(QMainWindow):
                 self._note_follow(self.browse.view)
 
     def _note_saved(self, key: str) -> None:
-        """A note was saved: its archival copies follow a little later (see _COPIES_AFTER_MS)."""
+        """A note was saved: its archival copies follow a little later (see _COPIES_AFTER_MS).
+
+        Called by: Qt (a slot connected in MainWindow._create_panels()).
+        """
         self._copies_due.add(key)
         self._copies_timer.start()
 
     def _write_note_copies(self, now: bool = False) -> None:
-        """Write the archival copies of the notes saved lately (on the work runner; `now`: here, at closing)."""
+        """Write the archival copies of the notes saved lately (on the work runner; `now`: here, at closing).
+
+        Called by: MainWindow.closeEvent(), and Qt (a slot connected in MainWindow._create_panels()).
+        """
         self._copies_timer.stop()
         keys, root = sorted(self._copies_due), self._library_root
         self._copies_due.clear()
@@ -327,7 +357,11 @@ class MainWindow(QMainWindow):
             return
 
         def done(problems: object) -> None:
-            """Window part: report each problem the notes archive copy had."""
+            """Window part: report each problem the notes archive copy had.
+
+            Called by: JobRunner, on the window's thread, when the job that MainWindow._write_note_copies() submitted
+            ends.
+            """
             for line in problems if isinstance(problems, list) else []:
                 self.report(f"Notes: the archival copy was not written: {line}", True)
 
@@ -338,7 +372,10 @@ class MainWindow(QMainWindow):
                              lambda message, bug: self.report(message, True), "Copy notes")
 
     def export_notes(self) -> None:
-        """File > Export notes: every note, and the tracks of the song notes, to a new .zip bundle."""
+        """File > Export notes: every note, and the tracks of the song notes, to a new .zip bundle.
+
+        Called by: Qt (a slot connected in MainWindow._make_menus()).
+        """
         root = self._library_root
         if root is None:
             self.report("Wait until the window is ready (the library is being opened).", True)
@@ -354,7 +391,10 @@ class MainWindow(QMainWindow):
         self.notes.save()
 
         def done(report: object) -> None:
-            """Window part: report the export result and each skipped note."""
+            """Window part: report the export result and each skipped note.
+
+            Called by: JobRunner, on the window's thread, when the job that MainWindow.export_notes() submitted ends.
+            """
             if isinstance(report, services.BundleReport):
                 self.report(f"Exported {report.notes} note(s) and {report.tracks} track(s) to {report.path}")
                 for line in report.skipped:
@@ -364,7 +404,10 @@ class MainWindow(QMainWindow):
                          lambda message, bug: self.report(message, True), "Export notes")
 
     def import_notes(self) -> None:
-        """File > Import notes: a bundle's notes into yours, its tracks into your library."""
+        """File > Import notes: a bundle's notes into yours, its tracks into your library.
+
+        Called by: Qt (a slot connected in MainWindow._make_menus()).
+        """
         root = self._library_root
         if root is None:
             self.report("Wait until the window is ready (the library is being opened).", True)
@@ -378,7 +421,10 @@ class MainWindow(QMainWindow):
         self.notes.save()
 
         def done(report: object) -> None:
-            """Window part: report the import result, and how many notes were kept as the person's own text."""
+            """Window part: report the import result, and how many notes were kept as the person's own text.
+
+            Called by: JobRunner, on the window's thread, when the job that MainWindow.import_notes() submitted ends.
+            """
             if isinstance(report, services.BundleReport):
                 self.report(f"Imported {report.notes} note(s) and {report.tracks} track(s) from {report.path}"
                             + (f"; {report.kept} note(s) you had with other text kept as yours" if report.kept
@@ -399,7 +445,10 @@ class MainWindow(QMainWindow):
             self.report(f"The text editor choice could not be saved: {exc}", True)
 
     def _note_follow(self, view: ResultsView) -> None:
-        """Point the Notes box at `view`'s selected row and the list it shows."""
+        """Point the Notes box at `view`'s selected row and the list it shows.
+
+        Called by: MainWindow._show_page(), and Qt (a slot connected in MainWindow._connect_signals()).
+        """
         chosen = view.selected()
         self.notes.show_listing(view.listing)
         if chosen is None:
@@ -408,7 +457,10 @@ class MainWindow(QMainWindow):
             self.notes.show_row(chosen.type, chosen.id, chosen.title)
 
     def _note_follow_queue(self) -> None:
-        """Point the Notes box at the queue entry selected (a song)."""
+        """Point the Notes box at the queue entry selected (a song).
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         entry = self.queue.selected_entry()
         if entry is not None:
             self.notes.show_listing(None)
@@ -435,40 +487,65 @@ class MainWindow(QMainWindow):
                 self.report(f"The theme could not be saved: {exc}", True)
 
     def search_for(self, words: str) -> None:
-        """Search for `words` on the Listen page (a suggestion double-clicked on the Browse page)."""
+        """Search for `words` on the Listen page (a suggestion double-clicked on the Browse page).
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         self.sidebar.select(LISTEN)
         self.search.words.setText(words)
         self.search.search()
 
     def focus_search(self) -> None:
-        """Ctrl+F: the Listen page, cursor in the search box, its words selected."""
+        """Ctrl+F: the Listen page, cursor in the search box, its words selected.
+
+        Called by: MainWindow._make_shortcuts() (handed on as a callback).
+        """
         self.sidebar.select(LISTEN)
         self.search.words.setFocus()
         self.search.words.selectAll()
 
     def _choose_login(self) -> None:
-        """Logins > Choose this window's login: open the sidebar's login list."""
+        """Logins > Choose this window's login: open the sidebar's login list.
+
+        Called by: Qt (a slot connected in MainWindow._make_menus()).
+        """
         self.sidebar.login.setFocus()
         self.sidebar.login.showPopup()
 
     def play_pause(self) -> None:
-        """Space, the media key and Playback > Play / Pause."""
+        """Space, the media key and Playback > Play / Pause.
+
+        Called by: MainWindow._make_menus() (handed on as a callback), and Qt (a slot connected in
+        MainWindow._make_shortcuts()).
+        """
         self.player_bar.play_pause()
 
     def next_track(self) -> None:
-        """Ctrl+Right, the media key and Playback > Next track."""
+        """Ctrl+Right, the media key and Playback > Next track.
+
+        Called by: MainWindow._make_menus(), MainWindow._make_shortcuts() (handed on as a callback).
+        """
         self.player_bar.next_track()
 
     def previous_track(self) -> None:
-        """Ctrl+Left, the media key and Playback > Previous track."""
+        """Ctrl+Left, the media key and Playback > Previous track.
+
+        Called by: MainWindow._make_menus(), MainWindow._make_shortcuts() (handed on as a callback).
+        """
         self.player_bar.previous_track()
 
     def stop_player(self) -> None:
-        """Playback > Stop."""
+        """Playback > Stop.
+
+        Called by: MainWindow._make_menus() (handed on as a callback).
+        """
         self.player_bar.stop_player()
 
     def cancel_waiting(self) -> None:
-        """Esc: drop the work jobs still waiting (each says so in the log; workers.py)."""
+        """Esc: drop the work jobs still waiting (each says so in the log; workers.py).
+
+        Called by: Qt (a slot connected in MainWindow._make_menus()).
+        """
         count = self.work.cancel_waiting()
         if count:
             self.statusBar().showMessage("Cancelling the waiting jobs (a play, add or download that "
@@ -477,7 +554,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Nothing to cancel.", _STATUS_MS)
 
     def _message(self, title: str, text: str) -> None:
-        """A plain-text message box (Help > Keyboard shortcuts, About)."""
+        """A plain-text message box (Help > Keyboard shortcuts, About).
+
+        Called by: Qt (a slot connected in MainWindow._make_menus()).
+        """
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle(title)
@@ -507,7 +587,10 @@ class MainWindow(QMainWindow):
                 self.report(f"Whether the log is shown could not be saved: {exc}", True)
 
     def _show_log_button(self) -> None:
-        """The [Log] button: "Hide log", "Show log", or the problems you have not seen."""
+        """The [Log] button: "Hide log", "Show log", or the problems you have not seen.
+
+        Called by: MainWindow.report(), MainWindow.set_log_visible().
+        """
         problems = self._unseen_problems
         if self.log_action.isChecked():
             text = "Hide log"
@@ -521,12 +604,18 @@ class MainWindow(QMainWindow):
         self.log_button.style().polish(self.log_button)
 
     def _set_login_choices(self, choices: object) -> None:
-        """Give the logins the Logins page read to the window's login (in the sidebar)."""
+        """Give the logins the Logins page read to the window's login (in the sidebar).
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         if isinstance(choices, list):
             self.sidebar.login.set_choices(choices)
 
     def edit_settings(self) -> None:
-        """The Settings dialog; OK saves (0600) and reconnects with the new settings."""
+        """The Settings dialog; OK saves (0600) and reconnects with the new settings.
+
+        Called by: Qt (a slot connected in MainWindow._make_menus()).
+        """
         current = window_settings.WindowSettings(self._outdir, self._use_tracker, self._auth,
                                                  self._settings.show_log, self._settings.theme_mode,
                                                  self._settings.theme_accent, self._settings.notes_editor)
@@ -543,7 +632,11 @@ class MainWindow(QMainWindow):
         if copies is not None and root is not None:
 
             def copies_done(value: object) -> None:
-                """Window part: report the copy-writing result and each problem it found."""
+                """Window part: report the copy-writing result and each problem it found.
+
+                Called by: JobRunner, on the window's thread, when the job that MainWindow.edit_settings() submitted
+                ends.
+                """
                 if isinstance(value, tuple):
                     message, count, problems = value
                     self.report(message + (f" Copies written for {count} song(s)." if copies != "none" else ""))
@@ -560,6 +653,12 @@ class MainWindow(QMainWindow):
 
     def report(self, message: str, error: bool = False) -> None:
         """Show a message in the log and the status bar. Errors are marked "!".
+
+        Called by: MainWindow._save_notes_editor(), MainWindow._update_applied(), MainWindow._update_checked(),
+        MainWindow._update_failed(), MainWindow._use_theme(), MainWindow._write_note_copies(),
+        MainWindow.edit_settings(), MainWindow.export_notes(), MainWindow.import_notes(), MainWindow.set_log_visible(),
+        MainWindow.start(), MainWindow._create_panels() (handed on as a callback), and Qt (a slot connected in
+        MainWindow._connect_signals()).
         """
         self.log.add(message, error)
         first_line = message.splitlines()[0] if message else ""
@@ -569,11 +668,17 @@ class MainWindow(QMainWindow):
             self._show_log_button()
 
     def _show_waiting(self, count: int) -> None:
-        """Show the number of waiting download questions next to "Downloads" in the sidebar."""
+        """Show the number of waiting download questions next to "Downloads" in the sidebar.
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         self.sidebar.set_count(DOWNLOADS, count)
 
     def _show_busy(self, busy: bool) -> None:
-        """Show a busy pointer while the work runner has work; clear the job's name when done."""
+        """Show a busy pointer while the work runner has work; clear the job's name when done.
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         if busy:
             self.setCursor(Qt.CursorShape.BusyCursor)
         else:
@@ -581,7 +686,10 @@ class MainWindow(QMainWindow):
             self.busy_label.setText("")
 
     def _show_job(self, label: str) -> None:
-        """Name the job the work runner has started (status bar); Esc cancels what waits behind it."""
+        """Name the job the work runner has started (status bar); Esc cancels what waits behind it.
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         self.busy_label.setText(f"Working: {label or 'a job'} ...  (Esc: cancel waiting jobs)")
 
     def start(self) -> None:
@@ -598,14 +706,20 @@ class MainWindow(QMainWindow):
         self.browse.set_ready(None)
 
         def work() -> tuple[services.YouTubeMusic, Path]:
-            """Worker part: start up the library and create the YouTube Music client."""
+            """Worker part: start up the library and create the YouTube Music client.
+
+            Called by: JobRunner, on its background thread, as the job that MainWindow.start() submitted.
+            """
             services.startup(outdir)
             client = services.make_client(auth=window_settings.check_auth(auth),
                                           use_tracker=use_tracker, outdir=outdir)
             return client, services.library_root(outdir)
 
         def ready(value: tuple[services.YouTubeMusic, Path]) -> None:
-            """Window part: store the client and library folder, and hand them to the panels."""
+            """Window part: store the client and library folder, and hand them to the panels.
+
+            Called by: JobRunner, on the window's thread, when the job that MainWindow.start() submitted ends.
+            """
             client, root = value
             self._library_root = root
             self.search.set_ready(client, root)
@@ -618,7 +732,10 @@ class MainWindow(QMainWindow):
             self.search.words.setFocus()
 
         def failed(message: str, bug: bool) -> None:
-            """Window part: show the start-up failure, with a dialog that names the problem."""
+            """Window part: show the start-up failure, with a dialog that names the problem.
+
+            Called by: JobRunner, on the window's thread, when the job that MainWindow.start() submitted fails.
+            """
             self.report(message, True)
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Critical)
@@ -635,7 +752,10 @@ class MainWindow(QMainWindow):
     # the runner's thread, delivered on the window's thread, in order, before the job's on_done.
 
     def update_app(self) -> None:
-        """File > Check for updates ..., or the Update button: check on the update runner, then ask."""
+        """File > Check for updates ..., or the Update button: check on the update runner, then ask.
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals(), MainWindow._make_menus()).
+        """
         if self._updating:
             self._show_update_dialog()
             return
@@ -646,13 +766,19 @@ class MainWindow(QMainWindow):
         self._show_update_dialog()
 
         def check_work() -> services.UpdateStatus:
-            """Worker part: services.check_updates(), each line sent to the dialog as it arrives."""
+            """Worker part: services.check_updates(), each line sent to the dialog as it arrives.
+
+            Called by: JobRunner, on its background thread, as the job that MainWindow.update_app() submitted.
+            """
             return services.check_updates(self.update_line.emit)
 
         self.update_runner.submit(check_work, self._update_checked, self._update_failed, "Check for updates")
 
     def _update_checked(self, status: object) -> None:
-        """Window part: say what the check found; when an update is waiting, ask, then install it."""
+        """Window part: say what the check found; when an update is waiting, ask, then install it.
+
+        Called by: JobRunner, on the window's thread, when the job that MainWindow.update_app() submitted ends.
+        """
         if not isinstance(status, services.UpdateStatus):
             self._update_failed("Unexpected answer from the updater.", True)
             return
@@ -677,7 +803,10 @@ class MainWindow(QMainWindow):
         self._set_updating(True, "Updating ...")
 
         def apply_work() -> int:
-            """Worker part: services.apply_update(), each line sent to the dialog as it arrives."""
+            """Worker part: services.apply_update(), each line sent to the dialog as it arrives.
+
+            Called by: JobRunner, on its background thread, as the job that MainWindow._update_checked() submitted.
+            """
             return services.apply_update(status, self.update_line.emit)
 
         self.update_runner.submit(apply_work, self._update_applied, self._update_failed, "Update")
@@ -687,6 +816,8 @@ class MainWindow(QMainWindow):
 
         The modules already loaded are the old version, and the ones loaded later would be the new
         one, so nothing more is run in this window: it asks to be closed and reopened.
+
+        Called by: JobRunner, on the window's thread, when the job that MainWindow._update_checked() submitted ends.
         """
         if code == 0:
             self.search.set_ready(None, None)
@@ -702,34 +833,50 @@ class MainWindow(QMainWindow):
             self._update_finished("Failed. The lines above say what state the folder was left in.")
 
     def _update_failed(self, message: str, bug: bool = False) -> None:
-        """Window part: the update job raised (UpdateError, or a bug when `bug`); show why."""
+        """Window part: the update job raised (UpdateError, or a bug when `bug`); show why.
+
+        Called by: MainWindow._update_checked(), and JobRunner, on the window's thread, when the job that
+        MainWindow.update_app() submitted fails.
+        """
         self.report(f"Update: {message}", True)
         self._update_finished(("Unexpected error: " if bug else "") + message)
 
     def _update_finished(self, message: str, done: bool = False) -> None:
-        """End the run: the message in the dialog, the button usable again (unless an update is installed)."""
+        """End the run: the message in the dialog, the button usable again (unless an update is installed).
+
+        Called by: MainWindow._update_applied(), MainWindow._update_checked(), MainWindow._update_failed().
+        """
         self._set_updating(False, "Update")
         if done:
             self.update_button.setEnabled(False)
             self.update_action.setEnabled(False)
         if self._update_dialog is not None:
-            self._update_dialog.finished(message)
+            self._update_dialog.mark_finished(message)
 
     def _set_updating(self, busy: bool, label: str) -> None:
-        """Mark an update check or install as running (or not) on the button and the menu."""
+        """Mark an update check or install as running (or not) on the button and the menu.
+
+        Called by: MainWindow._update_checked(), MainWindow._update_finished(), MainWindow.update_app().
+        """
         self._updating = busy
         self.update_button.setText(label)
         self.update_button.setEnabled(not busy)
         self.update_action.setEnabled(not busy)
 
     def _show_update_dialog(self) -> None:
-        """Show this run's update dialog and bring it to the front."""
+        """Show this run's update dialog and bring it to the front.
+
+        Called by: MainWindow.closeEvent(), MainWindow.update_app().
+        """
         if self._update_dialog is not None:
             self._update_dialog.show()
             self._update_dialog.raise_()
 
     def _update_line_arrived(self, line: str) -> None:
-        """Window part: one line from the updater into the dialog."""
+        """Window part: one line from the updater into the dialog.
+
+        Called by: Qt (a slot connected in MainWindow._connect_signals()).
+        """
         if self._update_dialog is not None:
             self._update_dialog.append(line)
 
@@ -738,6 +885,8 @@ class MainWindow(QMainWindow):
 
         The player keeps playing (keep-alive); the window says so in the log
         if it is running.
+
+        Called by: Qt, when the window is closed.
         """
         if self._updating:
             event.ignore()

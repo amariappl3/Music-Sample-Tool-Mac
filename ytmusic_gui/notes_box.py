@@ -27,7 +27,10 @@ SaveEditorChoice = Callable[[str], None]
 
 
 def editor_choices() -> list[tuple[str, str]]:
-    """(id, label) of every editor that can be chosen: the built-in one first, then the installed ones."""
+    """(id, label) of every editor that can be chosen: the built-in one first, then the installed ones.
+
+    Called by: EditorChoiceDialog.__init__(), SettingsDialog.__init__().
+    """
     return [(note_editors.BUILT_IN, "Only the built-in editor (no outside program)")] + [
         (e.id, e.label) for e in note_editors.installed_editors()]
 
@@ -36,7 +39,10 @@ class EditorChoiceDialog(QDialog):
     """Which text editor "Open in text editor" uses. Shown the first time the pop-out editor opens."""
 
     def __init__(self, current: Optional[str], parent: Optional[QWidget] = None) -> None:
-        """The dialog that picks the text editor for notes, set to the current choice."""
+        """The dialog that picks the text editor for notes, set to the current choice.
+
+        Called by: NotesBox.pop_out().
+        """
         super().__init__(parent)
         self.setWindowTitle("Text editor for notes")
         self.choice = QComboBox()
@@ -58,7 +64,10 @@ class EditorChoiceDialog(QDialog):
         layout.addWidget(buttons)
 
     def chosen(self) -> str:
-        """The id picked (BUILT_IN for none)."""
+        """The id picked (BUILT_IN for none).
+
+        Called by: NotesBox.pop_out().
+        """
         return str(self.choice.currentData() or note_editors.BUILT_IN)
 
 
@@ -66,7 +75,10 @@ class NotesPopout(QDialog):
     """The big editor: the same note as the box (one shared text), plus "Open in text editor"."""
 
     def __init__(self, box: "NotesBox") -> None:
-        """A pop-out window that edits one note; it saves through the notes box it came from."""
+        """A pop-out window that edits one note; it saves through the notes box it came from.
+
+        Called by: NotesBox.pop_out().
+        """
         super().__init__(box.window())
         self.setWindowTitle("Note")
         self.setModal(False)
@@ -105,7 +117,10 @@ class NotesBox(QWidget):
 
     def __init__(self, report: Callable[[str, bool], None], editor_choice: Optional[EditorChoice] = None,
                  save_editor_choice: Optional[SaveEditorChoice] = None, parent: Optional[QWidget] = None) -> None:
-        """The notes box. It reports through `report`; the two optional callables let tests replace the editor dialogs."""
+        """The notes box. It reports through `report`; the two optional callables let tests replace the editor dialogs.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self._report = report
         self._editor_choice = editor_choice or (lambda: note_editors.BUILT_IN)
@@ -179,7 +194,10 @@ class NotesBox(QWidget):
     # ---- what the note is on ----------------------------------------------
 
     def show_row(self, kind: str, item_id: str, title: str) -> None:
-        """The selected row changed (kind, ID, title of the row; kind "" for no row)."""
+        """The selected row changed (kind, ID, title of the row; kind "" for no row).
+
+        Called by: MainWindow._note_follow(), MainWindow._note_follow_queue().
+        """
         key = services.note_key_for(kind, item_id) if kind else None
         self._targets[_ROW] = (key, title, "song" if kind == "video" else kind) if key else None
         self._refresh_controls()
@@ -189,6 +207,8 @@ class NotesBox(QWidget):
         """A list was opened (or None: a search, related tracks, charts, nothing open).
 
         A different list starts on its own note: "Each track" goes off.
+
+        Called by: MainWindow._note_follow().
         """
         key = services.note_key_for_listing(listing) if listing is not None else None
         old = self._targets[_LISTING]
@@ -201,11 +221,17 @@ class NotesBox(QWidget):
         self._load()
 
     def _refresh_controls(self) -> None:
-        """"Each track" only when a whole list has a note; Pop out only when there is a note to edit."""
+        """"Each track" only when a whole list has a note; Pop out only when there is a note to edit.
+
+        Called by: NotesBox.__init__(), NotesBox.show_listing(), NotesBox.show_row().
+        """
         self.each_track.setVisible(self._targets[_LISTING] is not None)
 
     def _chosen(self) -> Optional[tuple[str, str, str]]:
-        """The note to show: the list's (unless "Each track" is on), else the row's."""
+        """The note to show: the list's (unless "Each track" is on), else the row's.
+
+        Called by: NotesBox._load().
+        """
         listing = self._targets[_LISTING]
         if listing is not None and not self.each_track.isChecked():
             return listing
@@ -214,7 +240,10 @@ class NotesBox(QWidget):
     # ---- showing and saving -------------------------------------------------
 
     def _load(self) -> None:
-        """Save what was typed for the old item, then show the chosen item's note."""
+        """Save what was typed for the old item, then show the chosen item's note.
+
+        Called by: NotesBox.__init__(), NotesBox.reload(), NotesBox.show_listing(), NotesBox.show_row().
+        """
         chosen = self._chosen()
         key, title, kind = chosen if chosen is not None else (None, "", "")
         if key == self._key and key is not None:
@@ -250,13 +279,19 @@ class NotesBox(QWidget):
             self._dirty = False
 
     def _show_subject(self, text: str) -> None:
-        """The item's name, in the box and in the pop-out (plain text: a title is never HTML)."""
+        """The item's name, in the box and in the pop-out (plain text: a title is never HTML).
+
+        Called by: NotesBox._load().
+        """
         self.subject.setText(text)
         if self.popout is not None:
             self.popout.subject.setText(text)
 
     def _set_editable(self, on: bool) -> None:
-        """Typing allowed or not, in the box and the pop-out alike."""
+        """Typing allowed or not, in the box and the pop-out alike.
+
+        Called by: NotesBox._load().
+        """
         self.text.setEnabled(on)
         self.pop_button.setEnabled(on)
         if self.popout is not None:
@@ -264,7 +299,10 @@ class NotesBox(QWidget):
             self.popout.external_button.setEnabled(on)
 
     def _typed(self) -> None:
-        """A key was pressed (in the box or the pop-out): save a moment after the typing stops."""
+        """A key was pressed (in the box or the pop-out): save a moment after the typing stops.
+
+        Called by: Qt (a slot connected in NotesBox.__init__()).
+        """
         if self._filling or self._key is None:
             return
         self._dirty = True
@@ -306,7 +344,11 @@ class NotesBox(QWidget):
         self.note_saved.emit(self._key)
 
     def _set_state(self, message: str, *, error: bool = False) -> None:
-        """The line under the box (and the pop-out): saved, not saved yet, or what went wrong."""
+        """The line under the box (and the pop-out): saved, not saved yet, or what went wrong.
+
+        Called by: NotesBox._load(), NotesBox._take_edit_file(), NotesBox._typed(), NotesBox.open_external(),
+        NotesBox.save().
+        """
         for label in (self.state, self.popout.state if self.popout is not None else None):
             if label is None:
                 continue
@@ -319,7 +361,10 @@ class NotesBox(QWidget):
     # ---- the pop-out editor and an outside text editor -------------------------------
 
     def pop_out(self) -> None:
-        """Open the bigger editor on this note. The first time ever, ask which text editor to offer."""
+        """Open the bigger editor on this note. The first time ever, ask which text editor to offer.
+
+        Called by: NotesBox._typed(), and Qt (a slot connected in NotesBox.__init__()).
+        """
         if self._key is None:
             return
         if self._editor_choice() is None:          # never chosen: ask now (Cancel: the built-in one, ask again later)
@@ -340,11 +385,17 @@ class NotesBox(QWidget):
         self.popout.activateWindow()
 
     def is_popped_out(self) -> bool:
-        """True while the pop-out editor is open."""
+        """True while the pop-out editor is open.
+
+        Called by: NotesBox._typed().
+        """
         return self.popout is not None and self.popout.isVisible()
 
     def open_external(self) -> None:
-        """Open this note in the chosen text editor, on a private copy that is watched for saves."""
+        """Open this note in the chosen text editor, on a private copy that is watched for saves.
+
+        Called by: Qt (a slot connected in NotesPopout.__init__()).
+        """
         if self._key is None:
             return
         self.save()
@@ -370,7 +421,10 @@ class NotesBox(QWidget):
         self._set_state(f"Open in {editor.label}: save there and the note here follows.")
 
     def _edit_dir_changed(self, _folder: str) -> None:
-        """An editor saved by replacing the file (a new file): watch the new one, then read it."""
+        """An editor saved by replacing the file (a new file): watch the new one, then read it.
+
+        Called by: Qt (a slot connected in NotesBox.__init__()).
+        """
         for path in self._edit_files.values():
             if path.exists() and str(path) not in self._watcher.files():
                 self._watcher.addPath(str(path))
@@ -422,7 +476,10 @@ class NotesBox(QWidget):
         self._load()
 
     def close_editing(self) -> None:
-        """The window closes: take the editors' last saves, save, close the pop-out, delete the copies."""
+        """The window closes: take the editors' last saves, save, close the pop-out, delete the copies.
+
+        Called by: MainWindow.closeEvent().
+        """
         self._edit_timer.stop()
         self._take_edit_file()
         self.save()
@@ -433,15 +490,24 @@ class NotesBox(QWidget):
     # ---- for the tests ---------------------------------------------------
 
     def current_key(self) -> Optional[str]:
-        """The key of the note shown (None: none)."""
+        """The key of the note shown (None: none).
+
+        Called by: the GUI tests (tests/test_14_gui.py); the program itself does not use it.
+        """
         return self._key
 
     def is_saving_pending(self) -> bool:
-        """True while typed text waits to be saved."""
+        """True while typed text waits to be saved.
+
+        Called by: the GUI tests (tests/test_14_gui.py); the program itself does not use it.
+        """
         return self._dirty and self._timer.isActive()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Escape leaves the box (the note is saved as usual)."""
+        """Escape leaves the box (the note is saved as usual).
+
+        Called by: Qt, for each key pressed while this widget has the focus.
+        """
         if event.key() == Qt.Key.Key_Escape:
             self.save()
             self.text.clearFocus()

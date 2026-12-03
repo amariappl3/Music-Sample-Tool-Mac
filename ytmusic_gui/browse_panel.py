@@ -37,7 +37,10 @@ class BrowsePanel(QWidget):
 
     def __init__(self, work: JobRunner, report: Callable[[str, bool], None],
                  parent: Optional[QWidget] = None) -> None:
-        """`work` runs the lookups; `report(message, is_error)` shows problems."""
+        """`work` runs the lookups; `report(message, is_error)` shows problems.
+
+        Called by: MainWindow._create_panels().
+        """
         super().__init__(parent)
         self._work, self._report = work, report
         self._client: Optional[services.YouTubeMusic] = None
@@ -99,7 +102,10 @@ class BrowsePanel(QWidget):
         self.view.set_ready(client is not None)
 
     def _kind_changed(self, *_args: object) -> None:
-        """--limit only counts for playlist and related; show their default."""
+        """--limit only counts for playlist and related; show their default.
+
+        Called by: BrowsePanel.__init__().
+        """
         what = str(self.what.currentData())
         self.limit.setEnabled(what in _LIMIT_DEFAULT)
         self.limit.setValue(_LIMIT_DEFAULT.get(what, 100))
@@ -107,19 +113,29 @@ class BrowsePanel(QWidget):
     # ---- running a lookup -------------------------------------------------
 
     def _failed(self, message: str, bug: bool) -> None:
-        """A lookup did not work: say so in the heading and in the log."""
+        """A lookup did not work: say so in the heading and in the log.
+
+        Called by: JobRunner, on the window's thread, when the job that BrowsePanel._show_rows(),
+        BrowsePanel._show_text(), BrowsePanel.suggest() submitted fails.
+        """
         self.view.heading.setText("Cancelled." if message.startswith(CANCELLED) else "That did not work.")
         self.answer.setPlainText("")
         self._report(message, True)
 
     def _show_text(self, work: Callable[[], str], label: str) -> None:
-        """Run `work` on the work runner and show its text (lyrics, the raw answer)."""
+        """Run `work` on the work runner and show its text (lyrics, the raw answer).
+
+        Called by: BrowsePanel.charts(), BrowsePanel.look_up().
+        """
         self.area.setCurrentIndex(_TEXT)
         self.answer.setPlainText(f"{label} ...")
         self._work.submit(work, self.answer.setPlainText, self._failed, label, discard_on_esc=True)
 
     def _show_rows(self, work: Callable[[], services.Listing], label: str, *, remember: bool = False) -> None:
-        """Run `work` on the work runner and show its rows (with the "In library" marks)."""
+        """Run `work` on the work runner and show its rows (with the "In library" marks).
+
+        Called by: BrowsePanel.charts(), BrowsePanel.look_up(), BrowsePanel.open_target().
+        """
         client = self._client
         if client is None:
             return
@@ -128,12 +144,18 @@ class BrowsePanel(QWidget):
         self.view.heading.setText(f"{label} ...")
 
         def rows() -> tuple[services.Listing, set[str]]:
-            """Worker part: fetch the listing and find which of its results are already in the library."""
+            """Worker part: fetch the listing and find which of its results are already in the library.
+
+            Called by: JobRunner, on its background thread, as the job that BrowsePanel._show_rows() submitted.
+            """
             listing = work()
             return listing, services.in_library(client, listing.results)
 
         def done(value: tuple[services.Listing, set[str]]) -> None:
-            """Window part: show the fetched listing, remembering the view first when this was a new search."""
+            """Window part: show the fetched listing, remembering the view first when this was a new search.
+
+            Called by: JobRunner, on the window's thread, when the job that BrowsePanel._show_rows() submitted ends.
+            """
             if remember:
                 self.view.remember(before)
             else:
@@ -143,7 +165,10 @@ class BrowsePanel(QWidget):
         self._work.submit(rows, done, self._failed, label, discard_on_esc=True)
 
     def look_up(self) -> None:
-        """song|album|artist|playlist|lyrics|related ID_OR_URL [--limit N]."""
+        """song|album|artist|playlist|lyrics|related ID_OR_URL [--limit N].
+
+        Called by: Qt (a slot connected in BrowsePanel.__init__()).
+        """
         client, target = self._client, clean(self.target.text())
         if client is None or not target:
             return
@@ -156,7 +181,10 @@ class BrowsePanel(QWidget):
                             f"Looking up the {what}")
 
     def open_target(self, target: str, title: str = "") -> None:
-        """Open (or double-click) on an album, playlist or artist row: list what it holds; Back returns."""
+        """Open (or double-click) on an album, playlist or artist row: list what it holds; Back returns.
+
+        Called by: Qt (a slot connected in BrowsePanel.__init__()).
+        """
         client = self._client
         if client is not None:
             limit = self.limit.value()
@@ -164,7 +192,10 @@ class BrowsePanel(QWidget):
                             remember=True)
 
     def suggest(self) -> None:
-        """suggest QUERY: the suggestions as a list (double-click one to search for it)."""
+        """suggest QUERY: the suggestions as a list (double-click one to search for it).
+
+        Called by: Qt (a slot connected in BrowsePanel.__init__()).
+        """
         client, words = self._client, clean(self.words.text(), _MAX_QUERY)
         if client is None or not words:
             return
@@ -173,7 +204,10 @@ class BrowsePanel(QWidget):
         self.suggestions.set_hint("Asking for suggestions ...")
 
         def done(found: list[str]) -> None:
-            """Window part: show the suggestions for the typed words, or a 'No suggestions.' hint."""
+            """Window part: show the suggestions for the typed words, or a 'No suggestions.' hint.
+
+            Called by: JobRunner, on the window's thread, when the job that BrowsePanel.suggest() submitted ends.
+            """
             self.suggestions.set_hint("No suggestions.")
             for text in found:
                 self.suggestions.addItem(QListWidgetItem(text))
@@ -182,13 +216,19 @@ class BrowsePanel(QWidget):
                           "Asking for suggestions", discard_on_esc=True)
 
     def _suggestion_chosen(self, item: QListWidgetItem) -> None:
-        """Double-click on a suggestion: search for it on the Listen page (search_requested)."""
+        """Double-click on a suggestion: search for it on the Listen page (search_requested).
+
+        Called by: Qt (a slot connected in BrowsePanel.__init__()).
+        """
         words = clean(item.text(), _MAX_QUERY)
         if words:
             self.search_requested.emit(words)
 
     def charts(self) -> None:
-        """charts --country CODE."""
+        """charts --country CODE.
+
+        Called by: Qt (a slot connected in BrowsePanel.__init__()).
+        """
         client, country = self._client, clean(self.country.text(), 8) or "US"
         if client is None:
             return

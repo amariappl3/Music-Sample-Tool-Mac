@@ -188,7 +188,10 @@ def _start_helper(action: Callable[[], Any]) -> tuple[threading.Thread, dict[str
     outcome: dict[str, Any] = {}
 
     def run() -> None:
-        """The call itself; its result or its exception is handed back through `outcome`."""
+        """The call itself; its result or its exception is handed back through `outcome`.
+
+        Called by: the helper thread that _start_helper() starts (it is the thread's target).
+        """
         try:
             outcome["value"] = action()
         except BaseException as exc:     # noqa: BLE001 - re-raised in the caller's thread
@@ -214,7 +217,9 @@ def _bounded_call(action: Callable[[], Any], limit: float) -> tuple[bool, Any]:
 
 
 def _failure_box(lines: list[str]) -> str:
-    """Print a boxed failure window to stderr (the user cannot miss it) and return its text."""
+    """Print a boxed failure window to stderr (the user cannot miss it) and return its text.
+    Called by: _keychain_call().
+    """
     width = max(len(line) for line in lines) + 4
     rows = ["+" + "-" * width + "+"]
     rows += [f"|  {line.ljust(width - 2)}|" for line in lines]
@@ -287,7 +292,9 @@ def keychain_store(name: str, sealed: bytes) -> None:
 
 
 def _stored_text(keyring: Any, name: str) -> Optional[str]:
-    """The Keychain's text for a login name, read without the recheck (used by the verify steps)."""
+    """The Keychain's text for a login name, read without the recheck (used by the verify steps).
+    Called by: keychain_delete(), keychain_store().
+    """
     return keyring.get_password(KEYCHAIN_SERVICE, f"login:{name}")  # type: ignore[attr-defined]
 
 

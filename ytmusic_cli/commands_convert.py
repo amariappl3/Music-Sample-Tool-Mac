@@ -77,7 +77,10 @@ def _cmd_convert(args: argparse.Namespace, use_json: bool) -> int:
     results: list[ConvertResult] = []
 
     def show(done: int, total: int, result: ConvertResult) -> None:
-        """Remember one finished file and print its line (not with --json)."""
+        """Remember one finished file and print its line (not with --json).
+
+        Called by: convert.convert_files, once per finished file (passed as progress=).
+        """
         results.append(result)
         if not use_json:
             print(f"[{done}/{total}] {_LABELS[result.status]} {_safe_terminal_text(result.message)}")
