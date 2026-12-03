@@ -788,6 +788,8 @@ class MainWindow(QMainWindow):
             self.report(f"Update: {status.blocked_reason}", True)
             self._update_finished(f"Not updated: {status.blocked_reason}")
             return
+        if status.stale:
+            self.report(f"Update: warning: {status.stale}", True)
         if not status.behind:
             self.report(f"Update: up to date ({status.current}).")
             self._update_finished(f"Up to date ({status.current}).")

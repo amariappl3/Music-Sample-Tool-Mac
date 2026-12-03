@@ -4,8 +4,8 @@ Each check names what it guards against; "(before: ...)" is what the code did
 before the fix, so a FAIL there means that problem is back. Covers:
   1. mpv's yt-dlp launcher: a failed options save is traced (never on
      stdout, which mpv reads), leaves no .tmp file, and an answer whose
-     a field mpv reads holds a control character (CVE-2026-123095 on an old
-     mpv) or is not readable JSON, is refused;
+     a field mpv reads holds a control character (the ytdl_hook playlist-
+     injection pattern on an old mpv) or is not readable JSON, is refused;
   2. the mpv version check says so when the version cannot be read;
   3. the symlink guard refuses a path it cannot check;
   4. stray mpv cleanup stops only our own players: the exact name mpv, a
@@ -161,9 +161,9 @@ for label, answer in (
         ("a line break in the title (mpv writes titles into playlists)", {"title": "a" + NL + "b", "url": "https://a"}),
         ("a tab in a url (mpv refuses every control character)", {"webpage_url": "https://www.youtube.com/x" + TAB + "y"})):
     proc = fresh_run(json.dumps(answer))
-    check(f"launcher refuses an answer with {label} (CVE-2026-123095)",
+    check(f"launcher refuses an answer with {label} (ytdl_hook playlist injection)",
           proc.returncode == 1 and proc.stdout == b"" and b"control character" in proc.stderr
-          and b"CVE-2026-123095" in proc.stderr,
+          and b"playlist-injection" in proc.stderr and b"CVE-" not in proc.stderr,
           (proc.returncode, proc.stdout[:60], proc.stderr[:160]))
 TEXT_FIELD = json.dumps({"id": "x", "url": "https://rr1.googlevideo.com/a", "description": "two" + NL + "lines",
                          "tags": ["a" + NL + "b"], "comments": [{"text": "x" + NL + "y"}]})
@@ -362,8 +362,10 @@ def version_output(first_line: str, resolve_ok: bool = True) -> str:
     return buf.getvalue()
 
 
-check("version: 0.41.0 gets the CVE warning", "mpv 0.41.0 is vulnerable" in version_output("mpv v0.41.0 Copyright"))
-check("version: '0.37.0' (no v) gets the CVE warning", "mpv 0.37.0 is vulnerable" in version_output("mpv 0.37.0 Copyright"))
+check("version: 0.41.0 gets the old-mpv warning",
+      "mpv 0.41.0 does not refuse control characters" in version_output("mpv v0.41.0 Copyright"))
+check("version: '0.37.0' (no v) gets the old-mpv warning",
+      "mpv 0.37.0 does not refuse control characters" in version_output("mpv 0.37.0 Copyright"))
 check("version: 0.42.0 prints nothing", version_output("mpv v0.42.0 Copyright") == "")
 said = version_output("something else entirely")
 check("version: an unreadable version is said (before: silent)", "could not read mpv's version" in said, said)

@@ -15,6 +15,7 @@ import fcntl
 import json
 import math
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -310,6 +311,21 @@ def _add_folder(folder: Path, recursive: bool, add: Callable[[Path], bool], foun
 
 # ---- ffprobe and ffmpeg --------------------------------------------------------------------------
 
+_PROBE_WHITELIST = ",".join(sorted(_CONTAINERS))
+_DEMUXER_NAME_RE = re.compile(r"\A[a-z0-9_]+(?:,[a-z0-9_]+)*\Z")
+
+
+def _demuxer_whitelist(probe: "_Probe") -> str:
+    """The -format_whitelist for ffmpeg: the container name ffprobe reported (checked against _CONTAINERS).
+
+    Raises YTMusicWrapperError for a name that is not plain demuxer names (it goes on ffmpeg's command line).
+    Called by: _run_ffmpeg().
+    """
+    if not _DEMUXER_NAME_RE.match(probe.container) or not set(probe.container.split(",")) & _CONTAINERS:
+        raise YTMusicWrapperError("ffprobe named a format this tool does not read")
+    return probe.container
+
+
 def _tool_env() -> dict[str, str]:
     """The few environment variables the tools get (no LD_*, no BASH_ENV, no proxies).
     Called by: _probe(), _run_ffmpeg().
@@ -336,7 +352,10 @@ def _probe(path: Path) -> _Probe:
     is only noted (the video is left out). Called by: _convert_locked() (the file, then the new file).
     """
     ffprobe = _resolve_tool("ffprobe", _TRUSTED_FFPROBE)
-    cmd = [ffprobe, "-v", "error", "-protocol_whitelist", "file", "-probesize", "10000000",
+    # -format_whitelist: ffprobe may only use a demuxer for one of _CONTAINERS, so an odd format's parser
+    # never runs on the file at all (the name it reports is checked again below).
+    cmd = [ffprobe, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", _PROBE_WHITELIST,
+           "-probesize", "10000000",
            "-analyzeduration", "10000000", "-print_format", "json", "-show_format", "-show_streams",
            "-i", f"file:{path}"]
     try:
@@ -418,8 +437,9 @@ def _run_ffmpeg(source: Path, tmp: Path, options: ConvertOptions, probe: _Probe,
     local files only, and is given at most as long as the file's length asks for. Called by: _convert_locked().
     """
     ffmpeg = _resolve_tool("ffmpeg", _TRUSTED_FFMPEG)
+    # -format_whitelist with the demuxer ffprobe named: ffmpeg reads the file the same way, or refuses it.
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-y",
-           "-i", f"file:{source}", *ffmpeg_args(options, probe), *_output_limits(options, probe), f"file:{tmp}"]
+           "-format_whitelist", _demuxer_whitelist(probe), "-i", f"file:{source}", *ffmpeg_args(options, probe), *_output_limits(options, probe), f"file:{tmp}"]
     limit = max(_FFMPEG_TIMEOUT, (probe.duration or 0.0) * 0.5 + 120)
     deadline = time.monotonic() + limit
     try:

@@ -9,7 +9,10 @@ What it does, in order of the functions below:
 
     split()         picks the yt-dlp options and the link out of mpv's call
     cache_file()    where the answer for one link is kept (resolved-*.json)
-    load_fresh()    reuse a kept answer younger than 2 hours
+    keep_ttl()      how long a kept answer lasts: 2 hours, 30 minutes when a login is in use
+    without_cookies()  the copy of an answer that is kept: every cookie taken out
+    load_fresh()    reuse a kept answer younger than keep_ttl()
+    child_env()     the few environment variables the real yt-dlp gets
     resolve()       run the real yt-dlp (with the isolation options in EXTRA), give up after RESOLVE_TIMEOUT
                     seconds, and work out when the stream link may be opened
     answer_problem()  refuse an answer that holds a line break or control character in a field mpv reads
@@ -47,14 +50,31 @@ EXTRA: list[str] = []  # SET-BY-LOADER
 RESOLVE_TIMEOUT: float = 90.0  # SET-BY-LOADER
 
 FALLBACK_WAIT, MAX_WAIT, TTL = 5.0, 30.0, 7200.0
+# With a login in use, a kept answer lasts 30 minutes, not 2 hours (it holds no cookies, see without_cookies()).
+LOGIN_TTL = 1800.0
+LOGIN_OPTIONS = ("--cookies", "--cookies-from-browser")
+# The only environment variables the real yt-dlp is given. The same list as constants._YTDLP_ENV_KEYS (this
+# file cannot import it); tests/test_15_1_2_review.py checks that they are equal.
+CHILD_ENV_KEYS = (
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DENO_DIR",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "YTDLP_NO_PLUGINS", "YTMUSIC_TRACE", "NO_COLOR",
+)
+CHILD_ENV_PREFIXES = ("LC_",)
 TIMED_OUT = 124                           # the exit code `timeout` uses; mpv sees a failed yt-dlp
 ARGS_FILE_NAME = "ytdl-args.json"
 # Every control character (0 to 31 and 127), line breaks included. mpv 0.42 refuses
 # the same set in a playlist-entry URL, and older mpv builds do not check at all.
 CONTROL_CHARS = frozenset([chr(code) for code in range(32)] + [chr(127)])
-# Free text that mpv never reads (descriptions, tags, comments). Their subtrees are
+# Free text that is never parsed by mpv (descriptions, tags, comments). Their subtrees are
 # skipped, because they routinely contain line breaks. Every other string is checked,
 # so a field mpv does read cannot slip through by having an unexpected name.
+# Checked against mpv's player/lua/ytdl_hook.lua (2026-12): "description" is read only as a
+# tag. On the EDL path it is length-prefixed (edl_escape), so a line break cannot end the
+# entry; with manifests it is set as metadata/by-key with mp.set_property, never run as a
+# command. Chapters come from "chapters", never from "description". Skipping it is safe.
 FREE_TEXT_FIELDS = frozenset(["description", "tags", "categories", "comments"])
 MAX_ANSWER_DEPTH = 50
 
@@ -98,6 +118,50 @@ def cache_file(opts: list[str], url: str) -> str:
     return os.path.join(HERE, "resolved-" + digest + ".json")
 
 
+def keep_ttl(opts: list[str]) -> float:
+    """How long an answer for these options may be kept: LOGIN_TTL when they carry a login, else TTL.
+
+    Called by: prefetch(), answer_for_mpv().
+    """
+    for opt in opts:
+        if opt in LOGIN_OPTIONS or opt.startswith(tuple(name + "=" for name in LOGIN_OPTIONS)):
+            return LOGIN_TTL
+    return TTL
+
+
+def without_cookies(value: Any, depth: int = 0) -> Any:
+    """A copy of a yt-dlp answer with every "cookies" field and every Cookie header taken out.
+
+    Recent yt-dlp puts the cookies it would send in each format ("cookies") and older ones in http_headers;
+    the copy kept on disk must hold neither. mpv does not need them for YouTube's stream links, which are
+    signed and on another domain than the login's cookies. Deeper than MAX_ANSWER_DEPTH: None (not kept).
+    Called by: without_cookies(), prefetch().
+    """
+    if depth > MAX_ANSWER_DEPTH:
+        return None
+    if isinstance(value, dict):
+        kept: dict[str, Any] = {}
+        for name, item in value.items():
+            if name == "cookies":
+                continue
+            if name == "http_headers" and isinstance(item, dict):
+                item = {key: val for key, val in item.items() if str(key).lower() != "cookie"}
+            kept[name] = without_cookies(item, depth + 1)
+        return kept
+    if isinstance(value, list):
+        return [without_cookies(item, depth + 1) for item in value]
+    return value
+
+
+def child_env() -> dict[str, str]:
+    """The environment the real yt-dlp is given: only CHILD_ENV_KEYS and LC_* from mpv's.
+
+    Called by: resolve().
+    """
+    return {key: value for key, value in os.environ.items()
+            if key in CHILD_ENV_KEYS or key.startswith(CHILD_ENV_PREFIXES)}
+
+
 def save(path: str, obj: Any) -> None:
     """Write `obj` as JSON to `path` through a private temporary file, never over a link, then swap it in.
 
@@ -117,15 +181,15 @@ def save(path: str, obj: Any) -> None:
         raise
 
 
-def load_fresh(path: str) -> dict[str, Any] | None:
-    """The kept answer at `path` if it is younger than TTL and well formed, else None.
+def load_fresh(path: str, ttl: float = TTL) -> dict[str, Any] | None:
+    """The kept answer at `path` if it is younger than `ttl` seconds and well formed, else None.
 
     Called by: prefetch(), answer_for_mpv().
     """
     try:
         with open(path, encoding="utf-8") as handle:
             entry = json.load(handle)
-        if time.time() - float(entry["created"]) < TTL and isinstance(entry["text"], str):
+        if 0 <= time.time() - float(entry["created"]) < ttl and isinstance(entry["text"], str):
             return dict(entry)
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -171,8 +235,9 @@ def resolve(opts: list[str], url: str) -> tuple[int, str, float]:
     stderr says so (mpv's log shows it), and the exit code is TIMED_OUT with no output.
     Called by: prefetch(), answer_for_mpv().
     """
-    command = [sys.executable, "-P", "-c", BOOT] + list(EXTRA) + list(opts) + ["--", url]
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, start_new_session=True)
+    # -I: mpv passes on its whole environment, so PYTHON* variables are ignored; child_env() drops the rest.
+    command = [sys.executable, "-I", "-c", BOOT] + list(EXTRA) + list(opts) + ["--", url]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, start_new_session=True, env=child_env())
     try:
         out, _ = proc.communicate(timeout=RESOLVE_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -220,7 +285,7 @@ def field_problem(value: Any, depth: int) -> str | None:
                 return found
     elif isinstance(value, str) and not CONTROL_CHARS.isdisjoint(value):
         return ("contains a line break or control character in a field mpv reads "
-                "(the CVE-2026-123095 injection pattern)")
+                "(the ytdl_hook playlist-injection pattern)")
     return None
 
 
@@ -268,13 +333,14 @@ def prefetch(url: str) -> int:
     if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
         return 3
     path = cache_file(opts, url)
-    kept = load_fresh(path)
+    ttl = keep_ttl(opts)
+    kept = load_fresh(path, ttl)
     if kept is not None:
         if answer_problem(kept["text"]) is None:
             return 0
         forget(path)                     # kept, but refused: never used again
     for name in os.listdir(HERE):
-        if name.startswith("resolved-") and load_fresh(os.path.join(HERE, name)) is None:
+        if name.startswith("resolved-") and load_fresh(os.path.join(HERE, name), ttl) is None:
             try:
                 os.unlink(os.path.join(HERE, name))
             except OSError as exc:
@@ -284,7 +350,12 @@ def prefetch(url: str) -> int:
         if answer_problem(text) is not None:
             trace("look-ahead: a refused answer is not kept")
             return 1
-        save(path, {"created": time.time(), "ready_at": ready, "text": text})
+        try:
+            kept_text = json.dumps(without_cookies(json.loads(text)))
+        except (ValueError, TypeError, RecursionError):
+            trace("look-ahead: the answer could not be cleaned of cookies, so it is not kept")
+            return 1
+        save(path, {"created": time.time(), "ready_at": ready, "text": kept_text})
     return code
 
 
@@ -303,7 +374,7 @@ def answer_for_mpv(argv: list[str]) -> int:
         trace("could not save the options for the look-ahead helper (%s); "
               "the next track is not fetched early" % type(exc).__name__)
     cache_path = cache_file(opts, url)
-    entry = load_fresh(cache_path)
+    entry = load_fresh(cache_path, keep_ttl(opts))
     if entry is not None and answer_problem(entry["text"]) is not None:
         forget(cache_path)               # a kept answer that fails the check is never used
         trace("a kept answer was refused; asking yt-dlp again")

@@ -10,8 +10,8 @@ logic and the safety rules, not that macOS itself behaves as expected.
 On a real Mac, section 9 also runs LIVE checks against macOS (the private
 temp folder, FileVault, Apple's signature check on a system app, a
 Keychain round trip with a throw-away entry, psutil, and who macOS says is
-on the other end of a socket: stage 1 of the Mac peer check, see
-ytmusic_cli/macos.py, "WHO IS ON THE OTHER END OF A SOCKET").
+on the other end of a socket, which the Mac peer check relies on:
+hardening._mac_peer_check refuses another account).
 
 What it checks:
   1. on Linux, every Mac function answers "not here" without failing
@@ -26,8 +26,8 @@ What it checks:
   8. the orphan reaper without /proc (psutil), and a clear warning without psutil
   9. live checks on a real Mac (skipped elsewhere)
  10. the lock tool leaves Mac-only libraries out of the Linux lock
- 11. the Mac peer check (shadow stage): macOS's answer is read strictly, and
-     another account is warned about, never silently allowed
+ 11. the Mac peer check: macOS's answer is read strictly, and another account
+     is refused (and said once), never silently allowed
 Each check prints PASS, FAIL or SKIP; the exit code is the number of failures.
 """
 import contextlib
@@ -528,8 +528,8 @@ else:
             keyring_logins._discard_cookie_profile_key(
                 profile_name, keyring_logins._cookie_profile_key_id(profile_blob))
             keyring_logins._ask_new_password, keyring_logins._ask_password = old_new, old_ask
-    # Stage 1 of the peer check: does macOS's LOCAL_PEERCRED answer read as expected?
-    # If these fail, the layout in macos.py is wrong for this Mac: do NOT go on to stage 3.
+    # The peer check relies on this: does macOS's LOCAL_PEERCRED answer read as expected?
+    # If these fail, the layout in macos.py is wrong for this Mac, and the check cannot tell accounts apart.
     left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
     with left, right:
         check("macOS says who is on the other end of a socket pair: you (LOCAL_PEERCRED)",
@@ -549,7 +549,7 @@ else:
                   f"{macos.peer_uid(conn)!r} / {macos.peer_uid(client)!r}")
             rec = Recorder()
             set_ui(rec)
-            check("... the shadow check allows it without a warning",
+            check("... the peer check allows it without a warning",
                   hardening._peer_credentials_ok(conn) and not rec.said, str(rec.said))
             set_ui(TerminalUI())
     finally:
@@ -570,7 +570,7 @@ else:
           not {"psutil", "keyring"} & names and lock_dependencies.LOCK.name == "requirements.lock", str(names))
 
 # ---------------------------------------------------------------------------
-print("11. the Mac peer check, shadow stage (simulated on Linux)")
+print("11. the Mac peer check, refusing another account (simulated on Linux)")
 check("macOS's answer: version 0 gives its uid", macos.parse_xucred(struct.pack("=II", 0, 501) + bytes(68)) == 501)
 check("... another version, a short answer or no bytes: 'macOS did not say' (None), never a guess",
       [macos.parse_xucred(x) for x in (struct.pack("=II", 1, 501), b"\0" * 7, b"", None, "text")] == [None] * 5)
@@ -605,11 +605,11 @@ try:
             check("simulated Mac, you on the other end: allowed, macOS was asked, nothing said",
                   allowed and again and asked and not rec.said and "shadow" not in err.getvalue())
         elif name == "no answer":
-            check("... macOS gives no answer: allowed (shadow stage), with a trace line, no warning",
+            check("... macOS gives no answer: allowed (0700 folder), with a trace line, no warning",
                   allowed and not rec.said and "did not say" in err.getvalue(), err.getvalue())
         else:
-            check("... another account: allowed for now, but WARNED (once per run, naming the uid)",
-                  allowed and again and len(warned) == 1 and str(os.getuid() + 4242) in warned[0]
+            check("... another account: REFUSED, every time, and said once per run (naming the uid)",
+                  not allowed and not again and len(warned) == 1 and str(os.getuid() + 4242) in warned[0]
                   and rec.said[0][1], str(rec.said))
             check("... the trace never carries a path or the uid", "/" not in err.getvalue()
                   and str(os.getuid() + 4242) not in err.getvalue(), err.getvalue())

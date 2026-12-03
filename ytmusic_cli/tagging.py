@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    _acoustid, _FFMPEG_TIMEOUT, _MAX_PROMPT_INVALID,
+    _acoustid, _FFMPEG_TIMEOUT, _LIBRARY_DEMUXERS, _MAX_PROMPT_INVALID,
     _SAFE_KEY_RE, _TRUSTED_FFMPEG,
     _TRUSTED_FPCALC, YTMusicWrapperError,
 )
@@ -413,7 +413,7 @@ def _retag_existing(path: Path, artist: str, album: str, title: str,
     _ensure_not_symlink(tmp, "retag temp file")
     cmd = [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
-        "-n", "-i", f"file:{path}",
+        "-format_whitelist", _LIBRARY_DEMUXERS, "-n", "-i", f"file:{path}",
         "-metadata", f"artist={artist}",
         "-metadata", f"album={album}",
         "-metadata", f"title={title}",

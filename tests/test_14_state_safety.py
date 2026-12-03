@@ -401,12 +401,13 @@ if hasattr(cookie_files, "_warn_disk_not_encrypted"):                    # the M
           str(sorted(groups12)))
 
 source = inspect.getsource(downloader_client)
-check("the background downloader starts Python with -I (no PYTHON* variable or user folder steers it)",
-      '[sys.executable, "-I", str(_entry_script())' in source and '[sys.executable, "-P"' not in source)
-# The look-ahead helper keeps -P: with -I the speed test's skip check failed 2 runs in 7 on one laptop
-# (it passed every time without the helper); see CHANGELOG 15.0.2.
-check("the look-ahead helper still starts Python with -P",
-      '[sys.executable, "-P", str(_entry_script()), "_prefetch"' in inspect.getsource(playback))
+check("the background downloader starts Python with -I -S (no PYTHON* variable, user folder or unchecked .pth file)",
+      '[sys.executable, "-I", "-S", str(_entry_script())' in source and '[sys.executable, "-P"' not in source)
+# Review L2: the look-ahead helper starts as the launcher starts the program, -I -S. (15.0.2 had kept it on -P after
+# a flaky speed test with -I on one laptop; the speed test now runs with YTMUSIC_NO_PREFETCH, and -I -S starts as
+# fast as -P: about 100 ms either way.)
+check("the look-ahead helper starts Python with -I -S",
+      '[sys.executable, "-I", "-S", str(_entry_script()), "_prefetch"' in inspect.getsource(playback))
 
 launcher = Path(__file__).resolve().parent.parent / "ytmusic"
 text12 = launcher.read_text()
@@ -414,15 +415,17 @@ check("the launcher starts the program with -I -S (the entry file checks .pth an
       'exec "$PY" -I -S "$ENTRY"' in text12 and 'exec "$PY" -P "$ENTRY"' not in text12)
 check("the self-check starts the stress script with -P (its own folder is not put first on the search path)",
       'exec "$PY" -P "$DIR/tests/stress_' in text12)
-# S-L1: the Python programs started around mpv (yt-dlp's launcher, the helper that runs it) keep -P as well:
-# with -c Python puts the current folder first on the search path, so a file planted there would be imported.
+# S-L1 / review L2: the Python programs started around mpv (yt-dlp's launcher, the helper that runs it) use -I,
+# which includes -P: with -c Python would put the current folder first on the search path, and -I also ignores
+# PYTHON* variables (mpv passes on its whole environment) and the user site folder.
 import ytmusic_cli.tool_commands as _tool_commands12, ytmusic_cli.ytdl_launcher as _ytdl_launcher12  # noqa: E402
-check("yt-dlp's launcher script for mpv starts Python with -P -c",
-      "-P -c {shlex.quote(bootstrap)}" in inspect.getsource(_tool_commands12._ytdlp_for_mpv))
-check("our own yt-dlp calls start Python with -P -c", '[sys.executable, "-P", "-c", _YTDLP_BOOTSTRAP]'
+check("yt-dlp's launcher script for mpv starts Python with -I -c",
+      "-I -c {shlex.quote(bootstrap)}" in inspect.getsource(_tool_commands12._ytdlp_for_mpv))
+check("our own yt-dlp calls start Python with -I -c", '[sys.executable, "-I", "-c", _YTDLP_BOOTSTRAP]'
       in inspect.getsource(_tool_commands12._ytdlp_command))
-check("the launcher program's yt-dlp child starts Python with -P -c",
-      '[sys.executable, "-P", "-c", BOOT]' in inspect.getsource(_ytdl_launcher12.resolve))
+check("the launcher program's yt-dlp child starts Python with -I -c and a short environment",
+      '[sys.executable, "-I", "-c", BOOT]' in inspect.getsource(_ytdl_launcher12.resolve)
+      and "env=child_env()" in inspect.getsource(_ytdl_launcher12.resolve))
 check("the self-check, which starts Python normally, refuses unsafe .pth and sitecustomize files first",
       "site-packages/*.pth" in text12 and "sitecustomize.*" in text12 and "usercustomize.*" in text12)
 check("the self-check checks tests/ before running it", 'path_is_safe "$P" refuse' in text12 and "$DIR/tests/stress_" in text12)

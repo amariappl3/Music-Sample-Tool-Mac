@@ -290,7 +290,8 @@ def _dl_start_session() -> Optional[socket.socket]:
         _trace("_dl_start_session", "no session is running: starting one")
         try:
             _reap_child(subprocess.Popen(
-                [sys.executable, "-I", str(_entry_script()), "_downloader"],
+                # -I -S, as the `ytmusic` launcher starts the program (see playback._spawn_prefetcher).
+                [sys.executable, "-I", "-S", str(_entry_script()), "_downloader"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, cwd=str(lock_path.parent),
                 start_new_session=True, close_fds=True,

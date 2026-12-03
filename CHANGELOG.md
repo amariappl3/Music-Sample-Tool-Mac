@@ -57,7 +57,7 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
-## CHANGES SINCE 15.1.2 (not yet released) — review fixes: podcast limit, download --order, wording, tests
+## CHANGES SINCE 15.1.2 (not yet released) — review fixes: every open security item; podcast limit, download --order, wording, tests
 
     - SEC  The update signature check: gpg and gpgsm are replaced by /usr/bin/false with
            minTrustLevel=fully, and _Git.signed_by_known_key() refuses any signature header
@@ -76,8 +76,59 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
     - FIX  `--order` with any other download kind is an error ("applies only to --kind podcast")
            instead of being ignored.
     - FIX  "Result #N is a album" / "a artist" now reads "an album" / "an artist".
-    - TEST tests/test_15_1_2_review.py (19 checks) covers the four items above; both
-           stress runners run it.
+    - SEC  (review L2) The look-ahead helper and the background downloader start Python with -I -S, as the
+           launcher starts the program: no PYTHON* variable, no user site folder, and no .pth or
+           sitecustomize file runs before the entry file has checked it. Every yt-dlp the tool starts
+           (mpv's launcher script, the launcher's own yt-dlp child, the stream-error probe) runs with -I
+           and only a short list of environment variables (PATH, HOME, language, TMPDIR, XDG folders,
+           certificates, proxies, LC_*; constants._YTDLP_ENV_KEYS = ytdl_launcher.CHILD_ENV_KEYS).
+           LD_*, DYLD_*, NODE_OPTIONS, BASH_ENV and the rest no longer reach it. Not -S for yt-dlp:
+           with -c there is no entry file to check the start-up files, and yt-dlp is in those folders.
+           The look-ahead helper had been kept on -P since 15.0.2 after a flaky speed test; -I -S
+           starts as fast as -P (about 100 ms either way), and the speed test now runs without it.
+    - SEC  (review L1) Look-ahead answers kept on disk (resolved-*.json) hold no cookies: every
+           "cookies" field and Cookie header is taken out before saving (ytdl_launcher.without_cookies).
+           With a login in use they last 30 minutes instead of 2 hours, and an answer dated in the
+           future is never used. mpv-cookies.txt is unchanged: yt-dlp reads it for every track, and it
+           is deleted with mpv's private folder.
+    - SEC  (review L4) ffmpeg reads a library file only with the expected demuxers (-format_whitelist
+           mov,matroska,ogg,mp3,flac,wav) when it re-tags it, writes a note into it, or re-encodes a
+           download. A file that only claims to be audio, an ffconcat or HLS playlist named .m4a, is
+           refused instead of followed. `convert` runs ffprobe with a whitelist of the formats it
+           accepts, then gives ffmpeg exactly the demuxer ffprobe named.
+    - SEC  (review L5) The launcher (`ytmusic`) refuses a .venv/bin that another account could change
+           (it only warned), and follows .venv/bin/python to the real program: every link on the way
+           must be yours or root's, and the program and its folder must be yours or root's and not
+           writable by everyone. A group with other members that can write them gets a warning
+           (Homebrew often makes its folders writable by the "admin" group).
+    - SEC  (review I1) `update --check` and the window warn when the newest signed release on the
+           update branch is more than 180 days old, or when none of its newest 20 commits is signed:
+           someone controlling the network or the repository could keep serving an old, validly
+           signed release (a freeze attack). Only a signed commit's date counts, so an unsigned commit
+           dated today cannot hide an old release. `update --json` gives signed_age_days and stale.
+    - CHG  (review I9) The code no longer cites "CVE-2026-123095", which could not be found in any CVE
+           list. The messages describe the problem instead (mpv before 0.42.0 does not refuse control
+           characters in ytdl_hook playlist entries). Skipping "description" in the launcher's answer
+           check was checked against mpv's ytdl_hook.lua: it is only a tag, length-prefixed on the EDL
+           path and set with mp.set_property otherwise; chapters never come from it.
+    - SEC  (review I3) The Mac refuses a socket connection when macOS (LOCAL_PEERCRED) names another
+           account on the other end of the mpv or downloader socket, and says so once per run. It only
+           warned before. When macOS gives no answer the connection is allowed with a trace line, as
+           every socket is in a folder only you can open (hardening._mac_peer_check).
+    - SEC  (review L3) stress-mac.yml installs ruff, mypy and pip-audit from the committed
+           requirements-dev-macos.lock with --require-hashes. It used to build the lock during the run,
+           which only checked the downloaded files against themselves.
+    - FIX  stress-mac.yml ran tests/stress_15_1_0.py, which no longer exists; it runs stress_15_1_2.py.
+    - CHG  tools/lock_dev_tools.py and requirements-dev.in name the committed lock files (they named a
+           launcher/lock/ folder and a `ytmusic launcher dev-tools` command that do not exist).
+           tools/check_copies.py lists the new platform-only lock files.
+    - TEST tests/test_15_1_2_review.py (44 checks; both stress runners run it) covers the podcast and
+           wording fixes above and each security fix: the -I/-S flags and the short environment (run for real
+           through the launcher), cookie-free kept answers and their lifetime, the ffmpeg whitelist
+           (on real files when ffmpeg is installed), the launcher's Python checks (run with sh), and
+           the stale-update warning. test_14_fixes, test_14_state_safety and test_14_install expect
+           the new flags and wording.
+    - TEST test_14_macos.py section 11 expects another account to be refused.
 
 ## CHANGES IN 15.1.2 (over 15.1.1) — the Linux copy's review fixes: no-overwrite restores, --json never asks
 

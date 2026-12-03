@@ -5,9 +5,12 @@
 #   mypy       type checker                           (self-check A41)
 #   pip-audit  looks up known holes in your libraries (self-check H12)
 #
-# Install them into your venv with the locks that tools/lock_dev_tools.py writes:
-#   python tools/lock_dev_tools.py OUTDIR      (once, online, from this file)
-#   pip install --require-hashes -r OUTDIR/dev-linux-x86_64.txt   (macOS: dev-macos.txt)
+# Install them into your venv from the committed, hash-pinned locks (review L3: hashes recorded
+# and reviewed before an install, never made during it):
+#   pip install --require-hashes -r requirements-dev-linux-x86_64.lock   (ARM Linux: -aarch64.lock;
+#                                                                       macOS: requirements-dev-macos.lock)
+# After changing this file, remake them online and commit them with the change:
+#   python tools/lock_dev_tools.py OUTDIR [--family linux|macos], then copy OUTDIR's files over them.
 ruff
 mypy
 pip-audit

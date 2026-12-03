@@ -29,7 +29,7 @@ from .hardening import (
     _safe_remote_url, _safe_socket_path, _ToolMessage, _trace, _validate_host,
 )
 from .tool_commands import (
-    _mpv_common_args, _mpv_safe_url, _safe_mpv_ytdl_option, _ytdlp_binary_version, _ytdlp_command,
+    _mpv_common_args, _mpv_safe_url, _safe_mpv_ytdl_option, _ytdlp_binary_version, _ytdlp_child_env, _ytdlp_command,
     _ytdlp_for_mpv,
 )
 from .storage import (
@@ -952,9 +952,11 @@ def _spawn_prefetcher(sock_path: Path, ytdl_bin: Optional[str]) -> None:
     launcher = sock_path.parent / "yt-dlp"
     if ytdl_bin != str(launcher):
         return
+    # -I -S, as the `ytmusic` launcher starts the program: no PYTHON* variables, no user site folder, and the
+    # environment's start-up files (.pth, sitecustomize) run only after the entry file has checked them.
     with contextlib.suppress(OSError):
         _reap_child(subprocess.Popen(
-            [sys.executable, "-P", str(_entry_script()), "_prefetch", str(sock_path)],
+            [sys.executable, "-I", "-S", str(_entry_script()), "_prefetch", str(sock_path)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, cwd=str(sock_path.parent),
             start_new_session=True,
@@ -1283,7 +1285,7 @@ def _probe_stream_error(url: str) -> str:
                     cmd += ["--extractor-args", option[1]]
             cmd += ["--", _mpv_safe_url(url)]
             result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                                    errors="replace", timeout=60.0)
+                                    errors="replace", timeout=60.0, env=_ytdlp_child_env())
         if result.returncode == 0:
             return ""
         err = [ln for ln in (result.stderr or "").splitlines() if ln.strip()]

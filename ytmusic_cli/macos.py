@@ -34,7 +34,8 @@ _KEYCHAIN_ATTEMPTS = 3
 # longer than this leaves too little room for ".../ytmusic-cli/mpv/ytm-XXXXXXXX/mpv.sock".
 _MAX_TEMP_DIR_LEN = 60
 
-# LOCAL_PEERCRED (see "WHO IS ON THE OTHER END OF A SOCKET" above).
+# LOCAL_PEERCRED: who is on the other end of a local socket (peer_uid). hardening._mac_peer_check refuses
+# another account; when macOS gives no answer it allows the connection (the socket is in a 0700 folder).
 SOL_LOCAL = 0
 LOCAL_PEERCRED = 0x001
 _XUCRED_SIZE = 76
@@ -456,7 +457,7 @@ def peer_uid(sock: socket.socket) -> Optional[int]:
     Asks macOS with getsockopt(SOL_LOCAL, LOCAL_PEERCRED). On Linux those
     numbers mean something else, which fails or gives no xucred, so this
     answers None there; Linux uses SO_PEERCRED instead.
-    Called by: hardening._mac_peer_shadow().
+    Called by: hardening._mac_peer_check().
     """
     try:
         data = sock.getsockopt(SOL_LOCAL, LOCAL_PEERCRED, _XUCRED_SIZE)

@@ -41,6 +41,7 @@ import stat
 import subprocess  # nosec B404 - git, ssh-keygen and install.py only; list arguments, never a shell
 import sys
 import threading
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple, Optional
@@ -61,6 +62,13 @@ CANDIDATE_REF = "refs/ytmusic-update/candidate"
 
 #: Lock file in the git folder, so the command and the window cannot update at the same time.
 LOCK_NAME = "ytmusic-update.lock"
+
+#: Freeze attack (review I1): someone who controls the network or the repository can keep serving an
+#: old, validly signed release. check() warns when the newest SIGNED commit on the branch is older than
+#: this many days, or when none of the newest _STALE_SEARCH commits is signed. Only a signed commit's date
+#: counts: the signature covers it, so an unsigned commit with today's date cannot hide an old release.
+STALE_AFTER_DAYS = 180
+_STALE_SEARCH = 20
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 _VERSION_LINE_RE = re.compile(r'^__version__\s*=\s*"([^"\n]+)"', re.M)
@@ -149,6 +157,8 @@ class UpdateStatus:
     commit: Optional[str] = None
     blocked_reason: Optional[str] = None
     log: tuple[str, ...] = field(default_factory=tuple)
+    signed_age_days: Optional[int] = None
+    stale: Optional[str] = None
 
     def as_dict(self) -> dict[str, object]:
         """The status as JSON-ready data (`update --json`).
@@ -156,7 +166,8 @@ class UpdateStatus:
         Called by: cli._cmd_update().
         """
         return {"current": _text(self.current), "latest": _text(self.latest), "behind": self.behind,
-                "head": self.head, "commit": self.commit, "blocked_reason": self.blocked_reason}
+                "head": self.head, "commit": self.commit, "blocked_reason": self.blocked_reason,
+                "signed_age_days": self.signed_age_days, "stale": self.stale}
 
 
 def _text(version: Optional[Version]) -> Optional[str]:
@@ -360,6 +371,42 @@ def _signed_by_listed_key(git: _Git, commit: str) -> bool:
     return git.ok("verify-commit", commit)
 
 
+def _newest_signed_age(git: _Git, rev: str, now: float) -> Optional[int]:
+    """Whole days since the newest of the last _STALE_SEARCH first-parent commits of `rev` that a listed key
+    signed; None when none of them is (or git cannot list them). A date in the future counts as 0 days.
+
+    Called by: _staleness().
+    """
+    done = git.run("rev-list", "--first-parent", f"--max-count={_STALE_SEARCH}", rev, "--")
+    if done.returncode != 0:
+        return None
+    for sha in done.stdout.split():
+        if not _SHA_RE.match(sha) or not _signed_by_listed_key(git, sha):
+            continue
+        when = git.run("show", "-s", "--format=%ct", sha)
+        stamp = when.stdout.strip()
+        if when.returncode != 0 or not stamp.isdigit():
+            return None
+        return max(0, int((now - int(stamp)) // 86400))
+    return None
+
+
+def _staleness(git: _Git, rev: str, now: float) -> tuple[Optional[int], Optional[str]]:
+    """(days since the newest signed release, a warning or None) for the fetched branch.
+
+    Called by: check().
+    """
+    age = _newest_signed_age(git, rev, now)
+    if age is None:
+        return None, (f"none of the newest {_STALE_SEARCH} commits on the update branch is signed by a listed "
+                      "key, so how old the latest release is cannot be checked. If this persists, the update "
+                      "source may be frozen or replaced.")
+    if age > STALE_AFTER_DAYS:
+        return age, (f"the newest signed release is {age} days old. If you expected a newer one, your network "
+                     "or the repository may be serving an old copy (a freeze attack); check the project page.")
+    return age, None
+
+
 def _commit(git: _Git, rev: str) -> Optional[str]:
     """The full commit id `rev` names, or None. Called by: check(), apply_update(), _install()."""
     done = git.run("rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
@@ -516,6 +563,10 @@ def check(repo_dir: Optional[Path] = None, *, log: Optional[Log] = None,
         return done(found, "the fetched branch has no readable version.")
     say(f"newest: {latest} ({commit[:12]})")
     found = replace(found, commit=commit, latest=latest)
+    age, stale = _staleness(git, CANDIDATE_REF, time.time())
+    found = replace(found, signed_age_days=age, stale=stale)
+    if stale:
+        say(f"warning: {stale}")
 
     if commit == head or git.ok("merge-base", "--is-ancestor", commit, head):
         say("up to date.")

@@ -20,8 +20,8 @@ How it works (online, once per release, on any computer):
 Usage:   python tools/lock_dev_tools.py OUTDIR [--family linux|macos] [--python-version 3.14]
 The family decides which of the tool's locks is the constraint file and which platform
 files are written: linux -> dev-linux-x86_64.txt, dev-linux-aarch64.txt; macos -> dev-macos.txt
-(one file for Apple Silicon and Intel, like launcher/lock/req-macos.txt). Copy the files into
-the package's launcher/lock/ folder.
+(one file for Apple Silicon and Intel). Copy them over the package's committed locks,
+requirements-dev-<platform>.lock (for example dev-macos.txt -> requirements-dev-macos.lock), and commit them.
 """
 from __future__ import annotations
 
@@ -153,7 +153,7 @@ def lock_family(family: str, python_version: str, outdir: Path) -> list[Path]:
                     merged[name] = (version, old_hashes | hashes)
             lines = [f"# {filename}: made by tools/lock_dev_tools.py from requirements-dev.in (Python "
                      f"{python_version}).",
-                     "# Exact versions and SHA-256 of every wheel. `./ytmusic launcher dev-tools` installs these.",
+                     "# Exact versions and SHA-256 of every wheel. Install: pip install --require-hashes -r <this file>",
                      ""]
             for name in sorted(merged):
                 version, hashes = merged[name]

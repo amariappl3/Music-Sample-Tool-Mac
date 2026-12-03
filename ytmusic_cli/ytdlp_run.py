@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    _AUDIO_EXTS, _FFMPEG_TIMEOUT, _MIN_MPV_VERSION, _MIN_YTDLP_VERSION, _RAW_ID_RE, _TRUSTED_FFMPEG, _TRUSTED_MPV,
+    _AUDIO_EXTS, _FFMPEG_TIMEOUT, _LIBRARY_DEMUXERS, _MIN_MPV_VERSION, _MIN_YTDLP_VERSION, _RAW_ID_RE, _TRUSTED_FFMPEG, _TRUSTED_MPV,
     _UNSAFE_FS_CHARS, _yt_dlp, BASE_URL, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
@@ -121,7 +121,7 @@ _MPV_VERSION_SETTLED = False     # True once the check got an answer (a timeout 
 
 
 def _check_mpv_version() -> None:
-    """Warn once when mpv is older than 0.42.0 (CVE-2026-123095), or when its version cannot be read.
+    """Warn once when mpv is older than 0.42.0 (ytdl_hook playlist injection), or when its version cannot be read.
 
     Settled once mpv answered (or is missing): then it is not asked again in
     this run. A check that timed out is NOT settled, so the next start asks
@@ -154,24 +154,23 @@ def _mpv_version_answered() -> bool:
     except subprocess.TimeoutExpired:
         _trace("_check_mpv_version", "mpv --version did not finish in 3 s")
         get_ui().say("Warning: mpv did not answer `mpv --version` within 3 seconds (it may be slow, "
-                     "stuck or blocked), so its version is NOT checked for CVE-2026-123095 "
-                     "(ytdl_hook playlist injection). Run `mpv --version` by hand to see why.",
+                     "stuck or blocked), so its version is NOT checked (0.42.0 or later refuses "
+                     "control characters in playlist entries). Run `mpv --version` by hand to see why.",
                      error=True)
         return False
     except (OSError, ValueError) as exc:
         _trace("_check_mpv_version", f"mpv --version failed: {type(exc).__name__}")
         match = None
     if not match:
-        get_ui().say("Warning: could not read mpv's version, so it was not checked for "
-                     "CVE-2026-123095 (ytdl_hook playlist injection). mpv 0.42.0 or later "
-                     "is needed before playing URLs from untrusted sources.", error=True)
+        get_ui().say("Warning: could not read mpv's version, so it was not checked. mpv 0.42.0 or "
+                     "later refuses control characters in playlist entries (ytdl_hook playlist "
+                     "injection) and is needed before playing URLs from untrusted sources.", error=True)
         return True
     major, minor, patch = (int(g) for g in match.groups())
     if (major, minor, patch) < _MIN_MPV_VERSION:
-        get_ui().say(f"Warning: mpv {major}.{minor}.{patch} is vulnerable to "
-            "CVE-2026-123095 (ytdl_hook playlist injection). "
-            "Upgrade to mpv 0.42.0 or later before playing URLs "
-            "from untrusted sources.", error=True)
+        get_ui().say(f"Warning: mpv {major}.{minor}.{patch} does not refuse control characters in "
+            "playlist entries (ytdl_hook playlist injection; this tool's launcher refuses such answers "
+            "too). Upgrade to mpv 0.42.0 or later before playing URLs from untrusted sources.", error=True)
     return True
 
 
@@ -272,7 +271,7 @@ def _reencode(source: Path, audio_format: str, args: tuple[str, ...]) -> Path:
     # "-protocol_whitelist file" and the "file:" names: ffmpeg opens plain files only, never a network
     # address or a protocol a file's contents (or an odd file name) could name. Same as convert.py.
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-y",
-           "-i", f"file:{source}", "-map", "0:a:0", "-map_metadata", "0", "-vn", *args, f"file:{tmp}"]
+           "-format_whitelist", _LIBRARY_DEMUXERS, "-i", f"file:{source}", "-map", "0:a:0", "-map_metadata", "0", "-vn", *args, f"file:{tmp}"]
     try:
         subprocess.run(cmd, check=True, capture_output=True, shell=False, timeout=_FFMPEG_TIMEOUT)
     except subprocess.CalledProcessError as exc:

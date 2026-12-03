@@ -268,7 +268,7 @@ SECURITY NOTES
     - URLs containing newlines are rejected before reaching mpv, and so is
       a yt-dlp answer with a line break or control character in a field
       mpv reads (free text such as the description is not checked).
-    - When mpv starts, a version below 0.42.0 is reported (CVE-2026-123095),
+    - When mpv starts, a version below 0.42.0 is reported (playlist injection),
       and so is a version that cannot be read.
     - Queue/index files are re-validated on load.
     - yt-dlp ignores your yt-dlp config and plugins unless you allow

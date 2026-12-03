@@ -354,6 +354,10 @@ _EPISODE_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"   # what get_song calls
 # flac and wav are lossless containers, but YouTube's audio is already
 # compressed: they are bigger, not better. "best" keeps what YouTube sends.
 AUDIO_FORMATS = ("m4a", "mp3", "opus", "flac", "wav", "best")
+# The only ffmpeg demuxers (input formats) allowed for a file in the library, passed as -format_whitelist:
+# m4a/mp4 (mov), webm/mkv (matroska), opus (ogg), mp3, flac and wav. A file that only claims to be audio, an
+# ffconcat or HLS playlist named .m4a say, is refused by ffmpeg instead of being followed.
+_LIBRARY_DEMUXERS = "mov,matroska,ogg,mp3,flac,wav"
 DEFAULT_AUDIO_FORMAT = "m4a"
 # The quality each format can be saved at (--quality). Bitrates are what the encoder aims for, in kilobits per second; flac
 # and wav choose the bit depth (16-bit is CD's). "auto" keeps YouTube's own
@@ -600,6 +604,18 @@ _YTDLP_BOOTSTRAP = (
     "import sys; sys.path[:] = [p for p in sys.path if p not in ('', '.')]; "
     "import yt_dlp; sys.exit(yt_dlp.main())"
 )
+# The only environment variables a yt-dlp we start is given (tool_commands._ytdlp_child_env): what it needs to
+# find its helper programs (PATH: ffmpeg, deno), its cache, your language, certificates and a proxy you set.
+# Everything else (LD_*, DYLD_*, NODE_OPTIONS, BASH_ENV, PYTHON* ...) is left out. ytdl_launcher.py, which
+# cannot import this file, has the same list as CHILD_ENV_KEYS; tests/test_15_1_2_review.py keeps them equal.
+_YTDLP_ENV_KEYS = (
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DENO_DIR",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "YTDLP_NO_PLUGINS", "YTMUSIC_TRACE", "NO_COLOR",
+)
+_YTDLP_ENV_PREFIXES = ("LC_",)
 # How long mpv's yt-dlp launcher waits for the real yt-dlp to answer for one link before it stops it
 # (and everything it started). The launcher itself is ytmusic_cli/ytdl_launcher.py; yt-dlp normally
 # answers in a few seconds, and its own network time-out is 20 s per try.

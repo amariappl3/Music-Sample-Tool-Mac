@@ -117,7 +117,7 @@ HINTS = {
 }
 # Programs the tool cannot run without. Everything else only switches a feature off.
 REQUIRED = {"mpv"}
-# The oldest mpv the tool accepts (CVE-2026-123095 is fixed from 0.42.0). The same value
+# The oldest mpv the tool accepts (0.42.0 refuses control characters in ytdl_hook playlist entries). The same value
 # as constants.py _MIN_MPV_VERSION; tests/test_14_install.py checks that they agree.
 MIN_MPV = (0, 42, 0)
 # Shared libraries the window (PySide6) loads. Qt 6.5 and later need libxcb-cursor.

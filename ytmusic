@@ -108,14 +108,74 @@ path_is_safe() {
     return 0
 }
 
+# owner_is_me_or_root PATH: succeeds when PATH (a link itself, not where it leads) belongs to you or to root.
+owner_is_me_or_root() {
+    OWNER=$(ls -ldn "$1" 2>/dev/null | awk '{ print $3 }')
+    [ "$OWNER" = "$ME" ] || [ "$OWNER" = 0 ]
+}
+
+# program_is_safe PATH: the real Python program, or the folder it is in. It must belong to you or to root and
+# must not be writable by everyone; that refuses. A group with other members that can write it gets a warning
+# only: Homebrew on a Mac often makes its folders writable by the "admin" group.
+program_is_safe() {
+    P=$1
+    if ! owner_is_me_or_root "$P"; then
+        echo "ytmusic: $P (the Python program .venv uses) belongs to another account; not running it." >&2
+        echo "         Rebuild .venv with a Python that is yours or the system's:  python3 install.py" >&2
+        return 1
+    fi
+    if [ -n "$(find "$P" -maxdepth 0 -perm -o+w 2>/dev/null)" ]; then
+        echo "ytmusic: $P (the Python program .venv uses) can be changed by anyone; not running it." >&2
+        echo "         Fix its permissions (chmod o-w), then try again." >&2
+        return 1
+    fi
+    if [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ]; then
+        GID=$(ls -ldn "$P" 2>/dev/null | awk '{ print $4 }')
+        if ! group_is_only_me "$GID"; then
+            echo "ytmusic: warning: $P (the Python program .venv uses) can be changed by a group with" >&2
+            echo "         other members. Running anyway; to stop this warning: chmod g-w \"$P\"" >&2
+        fi
+    fi
+    return 0
+}
+
+# python_is_safe LINK: follow .venv/bin/python to the real program (at most 16 links). Every link on the way
+# must belong to you or to root (a link's own permission bits mean nothing); then the real program and the
+# folder it is in must pass program_is_safe. Another account must not be able to swap the Python we start.
+python_is_safe() {
+    T=$1
+    HOPS=0
+    while [ -L "$T" ]; do
+        if ! owner_is_me_or_root "$T"; then
+            echo "ytmusic: $T (a link to the Python program .venv uses) belongs to another account; not running it." >&2
+            return 1
+        fi
+        HOPS=$((HOPS + 1))
+        if [ "$HOPS" -gt 16 ]; then
+            echo "ytmusic: $1 leads through more than 16 links; not running it." >&2
+            return 1
+        fi
+        NEXT=$(readlink "$T") || return 1
+        case "$NEXT" in
+            /*) T=$NEXT ;;
+            *) T=$(dirname "$T")/$NEXT ;;
+        esac
+    done
+    if [ ! -f "$T" ]; then
+        echo "ytmusic: the Python program .venv uses ($T) is missing; run:  python3 install.py" >&2
+        return 1
+    fi
+    program_is_safe "$T" && program_is_safe "$(dirname "$T")"
+}
+
 for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
     path_is_safe "$P" refuse || exit 1
 done
 
 # The program itself is started with -I -S (below), so Python's own start-up files (.pth, sitecustomize) are
-# checked by the entry file BEFORE they run. Only the folder holding the Python program is looked at here,
-# because it is what gets started.
-path_is_safe "$DIR/.venv/bin" warn || true
+# checked by the entry file BEFORE they run. Checked here is what gets started: the folder holding the Python
+# program (refused if another account could change it), then the program's link and the real program.
+path_is_safe "$DIR/.venv/bin" refuse || exit 1
 
 PY="$DIR/.venv/bin/python"
 if [ ! -x "$PY" ]; then
@@ -123,6 +183,7 @@ if [ ! -x "$PY" ]; then
     echo "         Run:  python3 install.py     (see QUICK START.md, option 2)" >&2
     exit 1
 fi
+python_is_safe "$PY" || exit 1
 
 # Hints the program prints show the command as you type it here.
 YTMUSIC_PROG=./ytmusic

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from .constants import _FFMPEG_TIMEOUT, _TRUSTED_FFMPEG, YTMusicWrapperError
+from .constants import _FFMPEG_TIMEOUT, _LIBRARY_DEMUXERS, _TRUSTED_FFMPEG, YTMusicWrapperError
 from .cookie_files import _atomic_write_private, _load_cookie_config, _save_cookie_config
 from .hardening import _clamp_text, _ensure_not_symlink, _resolve_tool, _trace, _unpredictable_sibling, song_url
 from .notes import Note, NotesStore
@@ -115,7 +115,7 @@ def _write_comment(audio: Path, video_id: str, note: Optional[Note]) -> str:
     # For Ogg (opus) the comment belongs to the audio stream; elsewhere to the file.
     target = ["-metadata:s:a:0"] if audio.suffix.lower() == ".opus" else ["-metadata"]
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-n",
-           "-i", f"file:{audio}", "-map", "0", "-c", "copy", "-map_metadata", "0", *target,
+           "-format_whitelist", _LIBRARY_DEMUXERS, "-i", f"file:{audio}", "-map", "0", "-c", "copy", "-map_metadata", "0", *target,
            f"comment={comment}", f"file:{tmp}"]
     try:
         subprocess.run(cmd, check=True, capture_output=True, shell=False,  # nosec B603

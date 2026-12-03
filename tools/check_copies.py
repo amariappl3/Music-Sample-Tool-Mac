@@ -41,10 +41,13 @@ LINUX_ONLY: dict[str, str] = {
     "assets/ytmusic-cli.svg": "the application menu icon (install.py --desktop; Linux desktops only)",
     "tests/test_14_desktop.py": "the Linux application menu checks (install.py --desktop)",
     "tests/probe_keyring_14_4_4.py": "the Ubuntu keyring probe for review item 5a (secret-tool)",
+    "requirements-dev-linux-x86_64.lock": "the developer tools' Linux pins (tools/lock_dev_tools.py --family linux)",
+    "requirements-dev-linux-aarch64.lock": "the developer tools' Linux pins for ARM",
 }
 MAC_ONLY: dict[str, str] = {
     "ytmusic_cli/macos.py": "the Mac-only checks and Keychain helpers",
     "requirements-macos.lock": "the Mac pins",
+    "requirements-dev-macos.lock": "the developer tools' Mac pins, installed by stress-mac.yml (review L3)",
     "tests/test_14_macos.py": "the live Mac checks",
     "tests/test_14_keychain_retry.py": "the Keychain retry checks",
     "tests/test_14_app.py": "the macOS application bundle checks (install.py --app)",
@@ -60,7 +63,8 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "ytmusic_cli/cookie_files.py": "Linux: gpg .gpg profiles; Mac: AES-GCM .enc profiles",
     "ytmusic_cli/cookies_command.py": "the profile commands follow cookie_files.py",
     "ytmusic_cli/signin.py": "browsers and the sign-in store differ by platform",
-    "ytmusic_cli/hardening.py": "trusted browser folders and the temp folder differ; the Mac accepts Homebrew's links to its programs",
+    "ytmusic_cli/hardening.py": ("trusted browser folders and the temp folder differ; the Mac accepts Homebrew's links to "
+                                 "its programs and checks socket peers with LOCAL_PEERCRED (_mac_peer_check)"),
     "ytmusic_cli/constants.py": "tool search paths differ by platform",
     "ytmusic_cli/secret_files.py": "to be recorded",
     "ytmusic_cli/storage.py": "to be recorded",

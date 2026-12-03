@@ -23,7 +23,8 @@ from typing import Optional
 
 from .constants import (
     _AUDIO_EXTS, _DEFAULT_YTDL_OPTIONS, _MIN_YTDLP_VERSION, _others_can_write, _TRUSTED_MPV, _yt_dlp_installed,
-    _YTDL_ARG_VALUE_RE, _YTDL_EXTRACTOR_ARG_KEYS, _YTDLP_BOOTSTRAP, _YTDLP_RESOLVE_TIMEOUT, YTMusicWrapperError,
+    _YTDL_ARG_VALUE_RE, _YTDL_EXTRACTOR_ARG_KEYS, _YTDLP_BOOTSTRAP, _YTDLP_ENV_KEYS, _YTDLP_ENV_PREFIXES,
+    _YTDLP_RESOLVE_TIMEOUT, YTMusicWrapperError,
 )
 from .hardening import (
     _env_flag, _resolve_tool, _resolve_ytdlp, _stream_wait_seconds, _strip_control, _strip_invisible, _trace, _ui,
@@ -248,8 +249,11 @@ def _ytdlp_for_mpv(private_dir: Path) -> str:
         bootstrap = _ytdl_launcher_source(
             private_dir, _stream_wait_seconds(), _YTDLP_BOOTSTRAP,
             list(_ytdlp_module_isolation_flags()) if _ytdlp_isolated() else [])
+        # -I: no PYTHON* variables (mpv passes on the whole environment), no user site folder, nothing from
+        # the current folder. Not -S: with -c there is no entry file to check the start-up files and then load
+        # them, and yt-dlp lives in those folders. The files were checked when this program started.
         script = (f'#!/bin/sh\nexec {shlex.quote(sys.executable)} '
-                  f'-P -c {shlex.quote(bootstrap)} "$@"\n')
+                  f'-I -c {shlex.quote(bootstrap)} "$@"\n')
         try:
             fd = os.open(launcher, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                          | getattr(os, "O_NOFOLLOW", 0), 0o700)
@@ -257,7 +261,7 @@ def _ytdlp_for_mpv(private_dir: Path) -> str:
                 fh.write(script)
             probe = subprocess.run([str(launcher), "--version"],
                                    capture_output=True, text=True, timeout=30.0,
-                                   cwd=str(private_dir))
+                                   cwd=str(private_dir), env=_ytdlp_child_env())
             if probe.returncode == 0 and probe.stdout.strip():
                 return str(launcher)
             _trace("_ytdlp_for_mpv", f"launcher test failed (exit {probe.returncode}); "
@@ -273,11 +277,21 @@ def _ytdlp_for_mpv(private_dir: Path) -> str:
 def _ytdlp_command() -> list[str]:
     """The command (as a list) that runs yt-dlp for our own subprocess calls.
 
+    Run it with env=_ytdlp_child_env(). -I as in _ytdlp_for_mpv().
     Called by: _probe_stream_error().
     """
     if _yt_dlp_installed():
-        return [sys.executable, "-P", "-c", _YTDLP_BOOTSTRAP]
+        return [sys.executable, "-I", "-c", _YTDLP_BOOTSTRAP]
     return [_resolve_ytdlp()]
+
+
+def _ytdlp_child_env() -> dict[str, str]:
+    """The environment a yt-dlp we start is given: only _YTDLP_ENV_KEYS and LC_* from ours.
+
+    Called by: _ytdlp_for_mpv() (its test run), playback._probe_stream_error().
+    """
+    return {key: value for key, value in os.environ.items()
+            if key in _YTDLP_ENV_KEYS or key.startswith(_YTDLP_ENV_PREFIXES)}
 
 
 @functools.lru_cache(maxsize=4)
