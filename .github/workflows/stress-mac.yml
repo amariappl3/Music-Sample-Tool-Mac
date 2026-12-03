@@ -14,6 +14,15 @@
 #      (macos-15). There is no Intel job: Homebrew no longer builds Intel bottles, so every
 #      program would be compiled from source (over an hour) and the job never finishes;
 #   7. keeps the full report as a download (the "stress-log" artifact), even after a failure.
+#   8. on main only: runs `./ytmusic update --check` against the real repository on GitHub, so the
+#      network path of the updater (signed fetch, signers file, version reading) is exercised too.
+#      The stress test itself runs with --offline, so this is the one step that reaches GitHub.
+#      It passes on exit 0 (up to date) or 10 (a newer signed version is waiting); 2 (refused) or 3
+#      (failed) fail the run. Pull requests skip it: their checkout is a detached copy, which the
+#      updater refuses by design.
+#
+# The stress test (step 6) includes tests/test_updates.py: the update engine and the `update` command.
+# It builds its own throw-away repositories and signing keys inside the checkout and never fetches.
 #
 # WHEN IT RUNS: on every push to main, on every pull request, once a week (a library or a
 # Homebrew program can change under an unchanged repo), and by hand (Actions tab > Run workflow,
@@ -93,7 +102,7 @@ jobs:
         run: |
           uname -m
           python3.14 --version
-          for tool in mpv ffmpeg ffprobe fpcalc gpg; do
+          for tool in mpv ffmpeg ffprobe fpcalc gpg git ssh-keygen; do
             printf '%-8s' "$tool"; command -v "$tool"
           done
           mpv --version | head -1
@@ -189,6 +198,22 @@ jobs:
           .venv/bin/python tests/stress_15_0_2.py --offline --no-color $quick \
             --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
             | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
+
+      # Step 8: the update command against the real repository. Main only; it runs even if the stress test
+      # failed, so the two results can be compared. 0 = up to date, 10 = a newer signed version is waiting.
+      - name: Check the update command against GitHub (main only)
+        if: always() && github.ref == 'refs/heads/main'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          code=0
+          sh ./ytmusic update --check || code=$?
+          echo "update --check exit code: $code (0 up to date, 10 a newer signed version is waiting)" \
+            | tee -a "$RUNNER_TEMP/report/update-check.txt"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 10 ]; then
+            echo "update --check refused or failed (exit $code)" >&2
+            exit 1
+          fi
 
       # If a test file hangs inside the stress test (it prints nothing then), this runs the two that did
       # and, after 100 seconds, prints where each one is stuck.

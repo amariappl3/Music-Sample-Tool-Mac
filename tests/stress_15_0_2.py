@@ -95,8 +95,10 @@ SECTIONS (each result line starts with its letter and number)
        queue next to an added entry, queue remove and mpv, the installer's
        Python and CPU rules, two downloads of one title, unpredictable
        temporary names, reaping, descriptors, the tracker's errors, threads);
-       `gui` without a desktop; the window's code checked at start; the
-       command line never loads the window
+       the update command and its engine (tests/test_updates.py: the gates,
+       signed commits only, install of the checked commit, rollback, timeouts,
+       exit codes); `gui` without a desktop; the window's code checked at
+       start; the command line never loads the window
 
 YOUR POINTS A-D
     The summary ends with a scorecard that adds the sections up under the
@@ -1778,7 +1780,8 @@ try:
                             ("test_14_play_queue.py", 300),
                             ("test_14_answers.py", 120), ("test_14_interrupts.py", 300),
                             ("test_14_job_logs.py", 120), ("test_14_notes.py", 300),
-                            ("test_15_0_2.py", 600), ("test_14_review_fixes.py", 300)):
+                            ("test_15_0_2.py", 600), ("test_14_review_fixes.py", 300),
+                            ("test_updates.py", 300)):
             run_test_file(name, limit)
 
         # U5: `gui` without a desktop session: one clear line, no Qt crash.
