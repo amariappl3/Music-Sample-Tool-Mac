@@ -21,3 +21,8 @@ auth*.json
 
 # Review notes: program-specific, kept out of version control.
 REVIEW.md
+
+# Documents plotting out the next series of potential updates
+.~lock.Mac_Staged_Updates.odt
+Mac_Staged_Updates.odt
+
