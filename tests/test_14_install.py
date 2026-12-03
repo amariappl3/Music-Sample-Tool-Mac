@@ -212,13 +212,13 @@ def main() -> int:
     (pkg / "ytmusic").chmod(0o755)
     fake_python(pkg / ".venv" / "bin" / "python")
     done = run(["sh", str(pkg / "ytmusic"), "search", "daft punk"], pkg)
-    check("7a commands reach the environment's Python with the entry file (and -P: the folder is not put first on the search path)",
-          f"PY -P {pkg.resolve() / entry_name} search daft punk" in done.stdout, done.stdout + done.stderr)
+    check("7a commands reach the environment's Python with the entry file (started with -I -S: no search-path surprises, start-up files checked first)",
+          f"PY -I -S {pkg.resolve() / entry_name} search daft punk" in done.stdout, done.stdout + done.stderr)
     check("7b hints show ./ytmusic", "PROG=./ytmusic" in done.stdout, done.stdout)
     outside = make_temp_folder("ytm-elsewhere-")
     done = run(["sh", str(pkg / "ytmusic"), "queue", "list"], outside)
     check("7c the launcher runs from any folder and keeps the caller's folder",
-          done.returncode == 0 and f"PY -P {pkg.resolve() / entry_name} queue list" in done.stdout, done.stderr)
+          done.returncode == 0 and f"PY -I -S {pkg.resolve() / entry_name} queue list" in done.stdout, done.stderr)
     done = run(["sh", str(pkg / "ytmusic"), "--version"], pkg)
     check("7d arguments with spaces and dashes pass through unchanged",
           "PY " in done.stdout and done.stdout.count("--version") == 1, done.stdout)
@@ -277,7 +277,7 @@ def main() -> int:
             env["PATH"] = f"{shim}{os.pathsep}{os.environ.get('PATH', '')}"
         done = run(["sh", str(case / "ytmusic"), "gui"], case, env)
         if runs:
-            check(label, done.returncode == 0 and "PY -P" in done.stdout, f"exit {done.returncode}: {done.stderr.strip()[:160]}")
+            check(label, done.returncode == 0 and "PY -I -S" in done.stdout, f"exit {done.returncode}: {done.stderr.strip()[:160]}")
         else:
             check(label, done.returncode == 1 and "group that has other members" in done.stderr
                   and "PY " not in done.stdout, f"exit {done.returncode}: {done.stderr.strip()[:160]}")
@@ -295,30 +295,95 @@ def main() -> int:
     group_case("7h5 group-writable, and the group is unknown to getent: refused (fails closed)", "exit 2\n", False)
     group_case("7h6 group-writable, and there is no getent at all (a Mac): refused (fails closed)", None, False, only_tools=True)
 
-    # 7m. the environment's own start-up files (.pth, sitecustomize) run before the program: the launcher warns
-    # about ones others can change (and still runs), and the self-check refuses a tests/ folder others can change
+    # 7m. the environment's own start-up files (.pth, sitecustomize) run before the program's checks unless Python is
+    # started with -S: the launcher does that, and the entry file checks them, then calls site.main() itself
     site_case = make_folder({
         "ytmusic": launcher_src,
         entry_name: "print('entry')\n",
         ".venv/bin/python": "",
-        ".venv/lib/python3.14/site-packages/evil.pth": "import os\n",
         "tests/stress_15_0_2.py": "print('self-check')\n",
+        ".venv/lib/python3.14/site-packages/evil.pth": "import os\n",
     })
     (site_case / "ytmusic").chmod(0o755)
     fake_python(site_case / ".venv" / "bin" / "python")
-    done = run(["sh", str(site_case / "ytmusic"), "search", "x"], site_case)
-    check("7m1 safe .pth file: no warning, the command runs", done.returncode == 0 and "evil.pth" not in done.stderr, done.stderr)
-    (site_case / ".venv/lib/python3.14/site-packages/evil.pth").chmod(0o666)
-    done = run(["sh", str(site_case / "ytmusic"), "search", "x"], site_case)
-    check("7m2 a .pth file others can change: a warning names it, and the command still runs",
-          done.returncode == 0 and "evil.pth" in done.stderr and "a warning only for now" in done.stderr, done.stderr)
+    site_dir = site_case / ".venv/lib/python3.14/site-packages"
+    check("7m1 for ordinary commands the launcher leaves start-up files to the entry file (it only looks at them for the self-check)",
+          'path_is_safe "$DIR/.venv/bin" warn' in launcher_src and "site-packages/*.pth" in launcher_src
+          and launcher_src.index("site-packages/*.pth") > launcher_src.index('if [ "${1:-}" = "selfcheck" ]'))
+    site_dir.joinpath("evil.pth").chmod(0o666)
+    done = run(["sh", str(site_case / "ytmusic"), "selfcheck"], site_case)
+    check("7m2 the self-check (which starts Python normally) refuses a .pth file others can change",
+          done.returncode == 1 and "evil.pth" in done.stderr and "not running it" in done.stderr, f"{done.returncode} {done.stderr}")
+    site_dir.joinpath("evil.pth").chmod(0o644)
     (site_case / "tests").chmod(0o777)
     done = run(["sh", str(site_case / "ytmusic"), "selfcheck"], site_case)
     check("7m3 the self-check refuses a tests/ folder that others can change",
           done.returncode == 1 and "not running it" in done.stderr, f"{done.returncode} {done.stderr}")
     (site_case / "tests").chmod(0o755)
     done = run(["sh", str(site_case / "ytmusic"), "selfcheck"], site_case)
-    check("7m4 ... and runs it once the folder is safe", done.returncode == 0 and "stress_15_0_2.py" in done.stdout, done.stdout + done.stderr)
+    check("7m4 ... and runs it once the folder and the start-up files are safe",
+          done.returncode == 0 and "stress_15_0_2.py" in done.stdout, done.stdout + done.stderr)
+
+    # 7n. the real entry file, started as the launcher starts it (-I -S) inside a real virtual environment
+    venv_root = make_temp_folder("ytm-venv-")
+    venv_made = subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv_root / "v")],
+                               capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    sites = sorted((venv_root / "v").glob("lib/python*/site-packages"))
+    if venv_made.returncode != 0 or not sites:
+        check("7n a throw-away virtual environment could be made", False, venv_made.stderr[-200:])
+    else:
+        site_real = sites[0]
+        proj = venv_root / "p"
+        proj.mkdir()
+        real_entry_file = next(PROJECT.glob("[0-9]*.[0-9]*.[0-9]*_*.py"))
+        shutil.copy2(real_entry_file, proj / real_entry_file.name)
+        for member_name in ("ytmusic_cli", "ytmusic_gui"):
+            if (PROJECT / member_name).is_dir():
+                shutil.copytree(PROJECT / member_name, proj / member_name, ignore=shutil.ignore_patterns("__pycache__"))
+        for path in (venv_root, *venv_root.rglob("*")):
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode & ~0o022)
+        py = venv_root / "v" / "bin" / "python"
+        ran = venv_root / "pth-ran.txt"
+        pth = site_real / "ok.pth"
+        pth.write_text(f"import os; open({str(ran)!r}, 'w').write('ran')\n", encoding="utf-8")
+        pth.chmod(0o644)
+
+        def start() -> subprocess.CompletedProcess:
+            """Start the entry file the way the launcher does."""
+            ran.unlink(missing_ok=True)
+            return run([str(py), "-I", "-S", str(proj / real_entry_file.name), "--version"], proj)
+
+        done = start()
+        check("7n1 a .pth file only you can change still runs, and the command works",
+              done.returncode == 0 and ran.exists(), f"{done.returncode} {ran.exists()} {done.stderr[-200:]}")
+        pth.chmod(0o666)
+        done = start()
+        check("7n2 a .pth file others can change: refused, its code did NOT run, and the file is named",
+              done.returncode != 0 and not ran.exists() and "ok.pth" in done.stderr and "Refusing to start" in done.stderr,
+              f"{done.returncode} {ran.exists()} {done.stderr[-200:]}")
+        pth.chmod(0o644)
+        site_real.chmod(0o777)
+        done = start()
+        check("7n3 a site-packages folder others can change: refused before its .pth file ran",
+              done.returncode != 0 and not ran.exists() and "Refusing to start" in done.stderr,
+              f"{done.returncode} {ran.exists()} {done.stderr[-200:]}")
+        site_real.chmod(0o755)
+        (site_real / "usercustomize.py").write_text("raise SystemExit('planted')\n", encoding="utf-8")
+        (site_real / "usercustomize.py").chmod(0o666)
+        done = start()
+        check("7n4 a usercustomize file others can change: refused, nothing planted ran",
+              done.returncode != 0 and "planted" not in done.stderr and "usercustomize" in done.stderr,
+              f"{done.returncode} {done.stderr[-200:]}")
+        (site_real / "usercustomize.py").unlink()
+        config = venv_root / "v" / "pyvenv.cfg"
+        config.chmod(0o644)
+        config.write_text(config.read_text(encoding="utf-8").replace("include-system-site-packages = false",
+                                                                   "include-system-site-packages = true"), encoding="utf-8")
+        config.chmod(0o644)
+        done = start()
+        check("7n5 include-system-site-packages = true: the system folders are checked too, and a safe setup still starts",
+              done.returncode == 0 and ran.exists(), f"{done.returncode} {done.stderr[-200:]}")
 
     # 7i. a file planted beside the entry file is never imported by the launcher's Python (-P)
     plant = make_folder({"ytmusic": launcher_src})

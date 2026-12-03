@@ -410,8 +410,10 @@ check("the look-ahead helper still starts Python with -P",
 
 launcher = Path(__file__).resolve().parent.parent / "ytmusic"
 text12 = launcher.read_text()
-check("the launcher looks at the environment's .pth files and sitecustomize before starting Python",
-      "site-packages/*.pth" in text12 and "sitecustomize.py" in text12 and 'path_is_safe "$P" warn' in text12)
+check("the launcher starts the program with -I -S (the entry file checks .pth and sitecustomize files, then runs them)",
+      'exec "$PY" -I -S "$ENTRY"' in text12 and 'exec "$PY" -P' not in text12)
+check("the self-check, which starts Python normally, refuses unsafe .pth and sitecustomize files first",
+      "site-packages/*.pth" in text12 and "sitecustomize.*" in text12 and "usercustomize.*" in text12)
 check("the self-check checks tests/ before running it", 'path_is_safe "$P" refuse' in text12 and "$DIR/tests/stress_" in text12)
 shell12 = subprocess.run(["sh", "-n", str(launcher)], capture_output=True, text=True)
 check("the launcher is valid shell", shell12.returncode == 0, shell12.stderr)

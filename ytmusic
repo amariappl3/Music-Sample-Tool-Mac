@@ -112,14 +112,10 @@ for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
     path_is_safe "$P" refuse || exit 1
 done
 
-# The environment's own code starts BEFORE the program's checks: Python runs every .pth file and any
-# sitecustomize.py in site-packages before the entry file. A change there is as dangerous as a change to
-# the entry file, so these are looked at too. For now they only warn (a shared or system-wide
-# environment may be group-writable on purpose); the program's own checks cannot see them.
-for P in "$DIR/.venv/bin" "$DIR"/.venv/lib/python*/site-packages "$DIR"/.venv/lib/python*/site-packages/*.pth \
-         "$DIR"/.venv/lib/python*/site-packages/sitecustomize.py "$DIR"/.venv/lib/python*/site-packages/usercustomize.py; do
-    path_is_safe "$P" warn || true
-done
+# The program itself is started with -I -S (below), so Python's own start-up files (.pth, sitecustomize) are
+# checked by the entry file BEFORE they run. Only the folder holding the Python program is looked at here,
+# because it is what gets started.
+path_is_safe "$DIR/.venv/bin" warn || true
 
 PY="$DIR/.venv/bin/python"
 if [ ! -x "$PY" ]; then
@@ -142,13 +138,21 @@ if [ "${1:-}" = "selfcheck" ]; then
     for P in "$DIR/tests" "$DIR/tests/stress_15_0_2.py"; do
         path_is_safe "$P" refuse || exit 1
     done
+    # The self-check starts Python normally (its tests need the libraries), so the environment's start-up
+    # files (.pth, sitecustomize) would run before any check of theirs: they are checked here instead.
+    for P in "$DIR"/.venv/lib/python*/site-packages "$DIR"/.venv/lib/python*/site-packages/*.pth \
+             "$DIR"/.venv/lib/python*/site-packages/sitecustomize.* "$DIR"/.venv/lib/python*/site-packages/usercustomize.*; do
+        path_is_safe "$P" refuse || exit 1
+    done
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
     exec "$PY" "$DIR/tests/stress_15_0_2.py" --quick --offline "$@"
 fi
 
 # exec replaces this shell with the program, so its exit code is the result.
-# -P: do not put the program's folder first on Python's search path. Python would otherwise import
-# a file such as pathlib.py planted beside the entry file before the entry file can check anything.
-# (The entry file adds the folder itself, at the END of the path, once the checks have passed.)
-exec "$PY" -P "$ENTRY" "$@"
+# -I: isolated mode: no PYTHON* environment variables, no user site folder, and the program's folder is not
+#     put first on the search path (a file such as pathlib.py planted beside the entry file would otherwise
+#     be imported before the entry file can check anything).
+# -S: do not run the environment's start-up files (.pth, sitecustomize) yet. The entry file checks them and
+#     then calls site.main() itself. (It also adds its own folder, at the END of the path, once checks pass.)
+exec "$PY" -I -S "$ENTRY" "$@"

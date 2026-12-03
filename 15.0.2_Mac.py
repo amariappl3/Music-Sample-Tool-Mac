@@ -4,7 +4,9 @@
 Before anything is imported it (1) takes its own folder off the import path, so a file planted
 beside it cannot stand in for a standard module, (2) refuses to start if another account could
 change the project folder, the program's code or the libraries, and only then (3) adds its folder
-back at the END of the path and hands over to ytmusic_cli.cli.main().
+back at the END of the path and hands over to ytmusic_cli.cli.main(). The launcher starts
+Python with -S, so the libraries' own start-up files (.pth, sitecustomize) are checked in step 2 and only
+then run (site.main()).
 
 Overview: Beginner Guide, chapter "15.0.2_Mac.py".
 """
@@ -58,7 +60,7 @@ def _problem(path: Path, me: int) -> str:
 
     Safe: a real file or folder (not a symlink), owned by you or root, and
     not writable by any other account (_others_can_write).
-    Called by: _check_folder(), _check_libraries(), _check_package().
+    Called by: _check_folder(), _check_library_folder(), _check_package().
     """
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
@@ -70,11 +72,51 @@ def _problem(path: Path, me: int) -> str:
     return ""
 
 
-def _check_libraries() -> None:
-    """Stop if another account could change your library folders or their .pth files.
+def _startup_files(folder: Path) -> list[Path]:
+    """The files in a library folder that Python itself runs when it starts.
 
-    Python runs every .pth file in a site-packages folder when it starts, so
-    those folders (your .venv's, for example) must be as safe as this code.
+    Every .pth file (a line starting with "import" in one is executed) and
+    sitecustomize / usercustomize, whatever their file type.
+    Called by: _check_library_folder().
+    """
+    found = list(folder.glob("*.pth"))
+    for stem in ("sitecustomize", "usercustomize"):
+        found += folder.glob(stem + "*")
+    return sorted(found)
+
+
+def _check_library_folder(entry: str, me: int) -> Path | None:
+    """Refuse if `entry` is a library folder (site-packages) that others could change.
+
+    The folder and its start-up files (_startup_files) must each be as safe
+    as this code. Returns the folder checked, or None for anything that is
+    not an existing site-packages / dist-packages folder.
+    Called by: _check_libraries(), _check_site_before_start().
+    """
+    folder = Path(entry) if entry else None
+    if folder is None or folder.name not in ("site-packages", "dist-packages") or not folder.is_dir():
+        return None
+    if folder.is_symlink():
+        # A folder reached through a link (Debian: site-packages -> dist-packages)
+        # is as safe as the folder holding the link plus the folder it points to.
+        why = _problem(folder.parent, me)
+        if why:
+            _refuse(folder.parent, why, library="a library folder")
+        folder = folder.resolve()
+    for path in (folder, *_startup_files(folder)):
+        why = _problem(path, me)
+        if why:
+            _refuse(path, why, library="a library folder")
+    return folder
+
+
+def _check_libraries() -> None:
+    """Stop if another account could change your library folders or their start-up files.
+
+    Covers every site-packages folder on the search path. When Python was
+    started with -S (the launcher does), _check_site_before_start() has
+    already done this BEFORE any of them ran; this is the second look, and
+    the only one when the entry file is started some other way.
     The libraries' own files are checked right before each is first loaded
     (ytmusic_cli/constants.py, _check_libraries_for), so commands that never
     load yt-dlp do not pay for checking its 2,000 files.
@@ -82,20 +124,42 @@ def _check_libraries() -> None:
     """
     me = os.getuid()
     for entry in dict.fromkeys(sys.path):
-        folder = Path(entry) if entry else None
-        if folder is None or folder.name not in ("site-packages", "dist-packages") or not folder.is_dir():
-            continue
-        if folder.is_symlink():
-            # A folder reached through a link (Debian: site-packages -> dist-packages)
-            # is as safe as the folder holding the link plus the folder it points to.
-            why = _problem(folder.parent, me)
-            if why:
-                _refuse(folder.parent, why, library="a library folder")
-            folder = folder.resolve()
-        for path in (folder, *sorted(folder.glob("*.pth"))):
-            why = _problem(path, me)
-            if why:
-                _refuse(path, why, library="a library folder")
+        _check_library_folder(entry, me)
+
+
+def _check_site_before_start() -> None:
+    """With -S: check the library folders, THEN let Python run their .pth and sitecustomize files.
+
+    The launcher starts Python with -I -S: no site-packages on the search path and
+    no start-up file run yet. Here the folders Python would add (and, if the
+    environment says so, the system's) and their start-up files are checked, and
+    only then does site.main() add them and run those files. Without -S the files
+    had already run by the time any check could happen.
+    Called by: the start of this file.
+    """
+    if not sys.flags.no_site:
+        return                                    # the start-up files already ran; nothing to check first
+    import site
+    # Where the environment is: the folder holding pyvenv.cfg, next to the python program or one up (Python's own
+    # rule). Python 3.14 has set sys.prefix to it by now; older Pythons only do so inside site.main().
+    exe = Path(sys.executable)
+    config = next((c for c in (exe.parent / "pyvenv.cfg", exe.parent.parent / "pyvenv.cfg") if c.is_file()), None)
+    prefixes = [str(config.parent)] if config else [sys.prefix, sys.exec_prefix]
+    try:
+        lines = config.read_text(encoding="utf-8", errors="replace").splitlines() if config else []
+    except OSError as exc:
+        sys.exit(f"Refusing to start: cannot read {config}: {exc.strerror or exc}")
+    for line in lines:
+        key, _, value = line.partition("=")
+        if key.strip().lower() == "include-system-site-packages" and value.strip().lower() == "true":
+            prefixes += [sys.base_prefix, sys.base_exec_prefix]
+    folders = site.getsitepackages(list(dict.fromkeys(prefixes)))
+    if not sys.flags.no_user_site:
+        folders.append(site.getusersitepackages())
+    me = os.getuid()
+    for entry in dict.fromkeys(folders):
+        _check_library_folder(entry, me)
+    site.main()
 
 
 def _refuse(path: Path, problem: str, library: str = "") -> None:
@@ -162,6 +226,7 @@ def _check_package() -> None:
 
 if __name__ == "__main__":
     _check_package()
+    _check_site_before_start()
     _check_libraries()
     if str(_PROJECT) not in sys.path:
         sys.path.append(str(_PROJECT))

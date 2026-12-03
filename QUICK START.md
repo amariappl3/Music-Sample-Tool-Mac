@@ -292,10 +292,10 @@ library folder (`~/Music/YTMusic`) is separate: the tool does not delete it.
 - `ytmusic ... belongs to another account or can be changed by others; not running it.` The launcher
   refuses to run code another account could change. Make the folder yours (`chown -R $USER`) and
   remove write access for others (`chmod -R o-w`), then run it again.
-- `ytmusic ... running anyway (a warning only for now).` The same message about a start-up file of the
-  private environment (a `.pth` file or a sitecustomize file in `.venv`), which Python runs before the
-  program's own checks. The tool still starts, but fix it the same way (`chmod -R o-w .venv`), and if you
-  did not make that file yourself, delete the `.venv` folder and run step 3 again.
+- `Refusing to start: ... (part of a library folder) can be changed by another account.` A start-up file
+  of the private environment (a `.pth` file or a sitecustomize file in `.venv`), or its folder, can be changed
+  by others. The program is stopped before Python runs that file. Fix it the same way (`chmod -R o-w .venv`),
+  and if you did not make that file yourself, delete the `.venv` folder and run step 3 again.
 - `.venv` missing when you run `./ytmusic`: run step 3.
 - A message about a folder or library that another account could change: fix the
   folder's permissions, then start again. The tool refuses to run code another
