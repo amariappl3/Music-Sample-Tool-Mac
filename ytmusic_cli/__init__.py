@@ -20,6 +20,7 @@ MODULE MAP (15.0.2)   (the window, ytmusic_gui, has its own map in its __init__.
     models.py         4          SearchResult, QueueEntry, AlbumResolution
     secret_files.py   2, 5b      --auth and AcoustID key files
     storage.py        5d, 5f, 9  locks, state folder, library, queue files
+    state_files.py    9          saving the index, queue and last search safely (flushed, never over a file that cannot be read)
     ui.py             -          how messages and questions reach the user:
                                  the terminal, or the window (ytmusic_gui)
     mpv_cleanup.py    5e         stopping lost mpv players (every command)

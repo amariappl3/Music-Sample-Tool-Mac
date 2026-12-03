@@ -400,10 +400,13 @@ if hasattr(cookie_files, "_warn_disk_not_encrypted"):                    # the M
           groups12.get("keyring") == ("keyring", "jaraco", "more_itertools") and groups12.get("psutil") == ("psutil",),
           str(sorted(groups12)))
 
-for module, name in ((downloader_client, "the background downloader"), (playback, "the look-ahead helper")):
-    source = inspect.getsource(module)
-    check(f"{name} starts Python with -I (no PYTHON* variable or user folder steers it)",
-          '[sys.executable, "-I", str(_entry_script())' in source and '[sys.executable, "-P"' not in source)
+source = inspect.getsource(downloader_client)
+check("the background downloader starts Python with -I (no PYTHON* variable or user folder steers it)",
+      '[sys.executable, "-I", str(_entry_script())' in source and '[sys.executable, "-P"' not in source)
+# The look-ahead helper keeps -P: with -I the speed test's skip check failed 2 runs in 7 on one laptop
+# (it passed every time without the helper); see CHANGELOG 15.0.2.
+check("the look-ahead helper still starts Python with -P",
+      '[sys.executable, "-P", str(_entry_script()), "_prefetch"' in inspect.getsource(playback))
 
 launcher = Path(__file__).resolve().parent.parent / "ytmusic"
 text12 = launcher.read_text()

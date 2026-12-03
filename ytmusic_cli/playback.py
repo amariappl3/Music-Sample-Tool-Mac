@@ -954,7 +954,7 @@ def _spawn_prefetcher(sock_path: Path, ytdl_bin: Optional[str]) -> None:
         return
     with contextlib.suppress(OSError):
         _reap_child(subprocess.Popen(
-            [sys.executable, "-I", str(_entry_script()), "_prefetch", str(sock_path)],
+            [sys.executable, "-P", str(_entry_script()), "_prefetch", str(sock_path)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, cwd=str(sock_path.parent),
             start_new_session=True,

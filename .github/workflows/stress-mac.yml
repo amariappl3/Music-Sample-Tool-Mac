@@ -206,8 +206,12 @@ jobs:
         timeout-minutes: 5
         shell: bash
         run: |
-          code=0
-          sh ./ytmusic update --check || code=$?
+          # Keep what the command said (the reason for a refusal is in its output), not only its exit code.
+          mkdir -p "$RUNNER_TEMP/report"
+          set +e
+          sh ./ytmusic update --check 2>&1 | tee "$RUNNER_TEMP/report/update-check-output.txt"
+          code=${PIPESTATUS[0]}
+          set -e
           echo "update --check exit code: $code (0 up to date, 10 a newer signed version is waiting)" \
             | tee -a "$RUNNER_TEMP/report/update-check.txt"
           if [ "$code" -ne 0 ] && [ "$code" -ne 10 ]; then

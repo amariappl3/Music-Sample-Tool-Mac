@@ -157,8 +157,12 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            only prints a warning; the program still starts. `./ytmusic
            selfcheck` refuses a tests/ folder (or self-check script) that
            others can change, as it does for the entry file.
-    - SEC  The background downloader and the look-ahead helper start Python
-           with -I, so no PYTHON* variable and no user folder can steer them.
+    - SEC  The background downloader starts Python with -I, so no PYTHON*
+           variable and no user folder can steer it. The look-ahead helper
+           keeps -P: given -I as well, the speed test's "skip: the next
+           track is playing" check failed in 2 of 7 runs on one laptop
+           (and in none without the helper), so it was put back until the
+           cause is understood.
     - SEC  The optional tracker's __pycache__ folder is checked like the
            tracker file: byte-code that others can change stops it loading.
     - SEC  A library that is a namespace package (jaraco) had no files of its
@@ -168,6 +172,13 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            checked before they are first loaded, like the other libraries.
            A psutil that others can change is not used, and this is said
            once a day.
+    - CHG  The safe-save routines (flushed atomic write, the "never write
+           over a file that could not be read" rule, the same-file test)
+           moved from storage.py to the new module state_files.py, so no
+           module is over 1,300 lines (the Mac storage.py had grown to
+           1,327; the stress check R4 warned). Nothing else changed.
+    - CHG  The stress test runs tests/test_14_state_safety.py (section U);
+           the Linux copy's section U was still labelled 15.0.1.
     - TEST tests/test_14_state_safety.py (new): an unreadable or damaged index and queue, a
            45,000-entry index, a backup made by a rename, and the sweep of lists left by
            process 0, an impossible process and a reused process number. test_14_interrupts.py
