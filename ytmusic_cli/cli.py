@@ -522,6 +522,8 @@ def _build_parser() -> argparse.ArgumentParser:
                     help="Which search result to download, 1-based (default: 1)")
     dl.add_argument("--limit", type=_limit_arg, default=100,
                     help="Max playlist tracks or podcast episodes to download (default: 100)")
+    dl.add_argument("--order", choices=EPISODE_ORDERS, default=None,
+                    help="For --kind podcast only: newest or oldest episodes first (default: newest)")
     _add_album_fill_opt(dl)
     dl.add_argument("--format", type=_audio_format_arg, default=None,
                     help="Audio format for this download only: " + ", ".join(AUDIO_FORMATS)

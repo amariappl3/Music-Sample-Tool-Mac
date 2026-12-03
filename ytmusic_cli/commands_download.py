@@ -70,14 +70,16 @@ def _mark_episode(yt: YouTubeMusic, plan: DownloadPlan, vid: str, *, fallback: s
 def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 1,
                       limit: int = 100, album_fill: Optional[str] = None,
                       interactive: bool = False, use_last: bool = False, refresh: bool = False,
-                      from_cache: bool = False) -> tuple[YouTubeMusic, DownloadPlan]:
+                      from_cache: bool = False,
+                      order: str = "newest") -> tuple[YouTubeMusic, DownloadPlan]:
     """Step 1 of a download: the track list for a song, an episode, an album, a playlist or a podcast.
 
         kind "song"      an ID/link, or search and take result `index`
         kind "album"     _album_report() (signed out first; your auth file is
                          offered when tracks are hidden) + _complete_album()
         kind "playlist"  resolve_playlist(), up to `limit` tracks
-        kind "podcast"   resolve_podcast(), up to `limit` episodes, newest first; saved under Podcasts/<show>/
+        kind "podcast"   resolve_podcast(), up to `limit` episodes, in `order` ("newest" or "oldest");
+                         saved under Podcasts/<show>/
     A song (an ID, or a search result) that YouTube Music calls a podcast episode is saved the same way.
     Returns (the client to use from here on, the plan). An album or a
     playlist with nothing playable gives an empty plan.tracks; the caller
@@ -150,7 +152,7 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
     elif kind == "podcast":
         podcast = _podcast_target(yt, target, index, use_last=use_last, refresh=refresh, from_cache=from_cache,
                                   persist=False)
-        for vid, _playable, title, artist, album in yt.resolve_podcast(podcast, limit=limit):
+        for vid, _playable, title, artist, album in yt.resolve_podcast(podcast, limit=limit, order=order):
             tracks.append((vid, song_url(vid), title))
             artist_map[vid] = artist
             album_map[vid] = album
@@ -186,6 +188,11 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     if getattr(args, "stop", False):
         return _cmd_download_stop(use_json)
     _refuse_removed_options(args)
+    order = getattr(args, "order", None)
+    if order and args.kind != "podcast":
+        # Refused, not ignored: a silently dropped option gives the wrong files with no warning.
+        raise YTMusicWrapperError(
+            f"--order applies only to --kind podcast (this download is --kind {args.kind}).")
     outdir = getattr(args, "outdir", _DEFAULT_LIBRARY)
     target = _clamp_text(args.target or "", _MAX_INPUT).strip()
     use_last = bool(getattr(args, "use_last", False))
@@ -212,7 +219,8 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
         yt, target, kind, index=args.index, limit=args.limit,
         album_fill=getattr(args, "album_fill", None),
         interactive=sys.stdin.isatty() and not getattr(args, "yes", False),
-        use_last=use_last, refresh=refresh, from_cache=from_cache)
+        use_last=use_last, refresh=refresh, from_cache=from_cache,
+        order=order or "newest")
     if not plan.tracks:
         print(f"{kind.capitalize()} has no playable tracks.", file=sys.stderr)
         return 1

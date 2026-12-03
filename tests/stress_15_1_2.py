@@ -91,7 +91,8 @@ SECTIONS (each result line starts with its letter and number)
        job logs (test_14_job_logs.py), notes (test_14_notes.py), the call
        budget with many programs at once (test_14_tracker.py), podcasts and
        episodes (test_14_podcasts.py) and the
-       15.1.2 checks that need a real gpg (tests/test_15_1_2.py); the fixes
+       15.1.2 checks that need a real gpg (tests/test_15_1_2.py); the review
+       podcast and --order fixes (tests/test_15_1_2_review.py); the fixes
        of the code review (tests/test_14_review_fixes.py: cookie copies only
        in memory, stop with waiting questions, an unsaved job report, Play
        queue next to an added entry, queue remove and mpv, the installer's
@@ -1782,7 +1783,7 @@ try:
                             ("test_14_play_queue.py", 300),
                             ("test_14_answers.py", 120), ("test_14_interrupts.py", 300),
                             ("test_14_job_logs.py", 120), ("test_14_notes.py", 300),
-                            ("test_14_tracker.py", 120), ("test_14_podcasts.py", 120),
+                            ("test_14_tracker.py", 120), ("test_14_podcasts.py", 120), ("test_15_1_2_review.py", 120),
                             ("test_15_1_2.py", 600), ("test_14_review_fixes.py", 300),
                             ("test_updates.py", 300), ("test_14_state_safety.py", 300)):
             run_test_file(name, limit)

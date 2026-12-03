@@ -736,6 +736,8 @@ class YouTubeMusic:
         if not data:
             raise YTMusicWrapperError(f"get_podcast returned no data for {pid!r}")
         data = _expect(data, dict, "a podcast page")
+        # ytmusicapi treats `limit` as a minimum and returns the whole first page, so cut it here.
+        data["episodes"] = _rows(data.get("episodes"))[:limit]
         data["url"] = podcast_url(pid)
         for e in _rows(data.get("episodes")):
             if _is_valid_id(e.get("videoId")):

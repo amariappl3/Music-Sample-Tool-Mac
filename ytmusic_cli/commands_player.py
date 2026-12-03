@@ -246,7 +246,8 @@ def _podcast_target(yt: YouTubeMusic, target: str, index: int, *, use_last: bool
         raise YTMusicWrapperError(f"Only {len(results)} result(s); --index {index} is out of range.")
     chosen = results[index - 1]
     if chosen.type != "podcast":
-        raise YTMusicWrapperError(f"Result #{index} is a {chosen.type}, not a podcast.")
+        article = "an" if chosen.type[:1] in "aeiou" else "a"
+        raise YTMusicWrapperError(f"Result #{index} is {article} {chosen.type}, not a podcast.")
     return chosen.id
 
 

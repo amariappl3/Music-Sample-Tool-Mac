@@ -57,6 +57,28 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES SINCE 15.1.2 (not yet released) — review fixes: podcast limit, download --order, wording, tests
+
+    - SEC  The update signature check: gpg and gpgsm are replaced by /usr/bin/false with
+           minTrustLevel=fully, and _Git.signed_by_known_key() refuses any signature header
+           that is not SSH before running verify-commit. Two new checks in tests/test_updates.py.
+    - FIX  The launcher `ytmusic` is executable (100755) in the index again.
+    - FIX  Podcasts: bare MPED... IDs are recognised even with no digit or "_"; the episode prefix
+           is stripped in one place (episode_video_id), so song, lyrics, related, queue and download
+           all accept them. A single episode, from a link or from search, is saved under
+           Podcasts/<show>/ with the real show name (episode_show), and open_link shows that show.
+           The /podcast/ check looks only at a link's path, and podcast note keys drop MPSP.
+    - FIX  The sweep restores backups on drives without hard links (exclusive rename fallback).
+    - FIX  `podcast ID --limit N` (get_podcast) shows at most N episodes. ytmusicapi treats
+           `limit` as a minimum and sent the whole first page.
+    - NEW  `download --order newest|oldest` for `--kind podcast` (default newest), passed to
+           resolve_podcast. Downloads of podcasts were always newest first before this.
+    - FIX  `--order` with any other download kind is an error ("applies only to --kind podcast")
+           instead of being ignored.
+    - FIX  "Result #N is a album" / "a artist" now reads "an album" / "an artist".
+    - TEST tests/test_15_1_2_review.py (19 checks) covers the four items above; both
+           stress runners run it.
+
 ## CHANGES IN 15.1.2 (over 15.1.1) — the Linux copy's review fixes: no-overwrite restores, --json never asks
 
     - SEC  Putting a file back never overwrites one that took its name in the meantime. 15.1.1 fixed the
