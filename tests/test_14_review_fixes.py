@@ -1013,9 +1013,21 @@ check("S1 a pathlib.py planted beside the entry never runs", not _s1_marker.exis
 
 # b) a project folder another account can write to is refused (a planted file could be run by any import)
 _s1_project = _s1_dir / "project"
-shutil.copytree(PROJECT, _s1_project, ignore=shutil.ignore_patterns(
-    ".git", "__pycache__", "tests", ".*_cache", "docs", "updates", "tools"))
+shutil.copytree(PROJECT, _s1_project, symlinks=True, ignore=shutil.ignore_patterns(
+    ".git", "__pycache__", "tests", ".*_cache", "docs", "updates", "tools",
+    ".venv", ".t13-*", ".tupd-*"))        # the private environment and other tests' scratch folders
 _s1_project.chmod(0o755)
+
+# c) a symlink loop anywhere in the tree is copied as a link, never followed (the copy used to fail on it)
+_loop_src = _s1_dir / "loop-src"
+(_loop_src / "chain").mkdir(parents=True)
+os.symlink(_loop_src / "chain" / "loop", _loop_src / "chain" / "loop")   # a link that points at itself
+_loop_copy_ok, _loop_copy_detail = True, ""
+try:
+    shutil.copytree(_loop_src, _s1_dir / "loop-copy", symlinks=True)
+except shutil.Error as _loop_err:
+    _loop_copy_ok, _loop_copy_detail = False, str(_loop_err)[:200]
+check("S1 a copy of a tree with a symlink loop succeeds (links copied, not followed)", _loop_copy_ok, _loop_copy_detail)
 _s1_ok = subprocess.run([sys.executable, str(_s1_project / _s1_entry.name), "--version"],
                         capture_output=True, text=True, timeout=60, cwd=str(_s1_dir))
 check("S1 control: the copied project starts normally", _s1_ok.returncode == 0, (_s1_ok.stdout + _s1_ok.stderr)[-200:])
