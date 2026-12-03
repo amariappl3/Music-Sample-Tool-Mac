@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    _DEFAULT_YTDL_OPTIONS, _entry_script, _MAX_STDERR_BYTES, _MPV_REPLY_TIMEOUT, _MPV_TAG_ENV,
-    _MPV_TAG_FG_PREFIX, _PLAYBACK_RETRY_DELAY, _PLAYBACK_RETRY_MAX, _PLAYBACK_VERIFY_SECONDS,
+    _DEFAULT_YTDL_OPTIONS, _entry_script, _MAX_STDERR_BYTES, _MPV_REPLY_TIMEOUT, _MPV_SOCKET_WAIT,
+    _MPV_TAG_ENV, _MPV_TAG_FG_PREFIX, _PLAYBACK_RETRY_DELAY, _PLAYBACK_RETRY_MAX, _PLAYBACK_VERIFY_SECONDS,
     _PREFETCH_AHEAD, _PREFETCH_POLL, _TRUSTED_MPV, _yt_dlp, PROG, YTMusicWrapperError,
 )
 from .hardening import (
@@ -232,7 +232,7 @@ class MpvSession:
         """The reason the yt-dlp launcher refused an answer in this session, or "" if none.
 
         The launcher writes ytdl-refusal.json into the session folder (note_refusal in
-        _YTDLP_LAUNCHER_FOR_MPV). Each session gets a new folder; within a session only a refusal
+        ytdl_launcher.py). Each session gets a new folder; within a session only a refusal
         from the last _REFUSAL_NOTE_SECONDS is shown.
 
         Called by: MpvSession.stderr_tail().
@@ -384,7 +384,7 @@ class MpvSession:
                 raise YTMusicWrapperError(f"Failed to launch mpv: {exc}") from exc
             # The first start of mpv on a Mac can take several seconds (it loads many libraries and builds
             # font caches); the loop below ends at once when the socket appears, so a long limit costs nothing.
-            deadline = time.monotonic() + 20.0
+            deadline = time.monotonic() + _MPV_SOCKET_WAIT
             while time.monotonic() < deadline:
                 if sock_path.exists():
                     break

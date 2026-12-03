@@ -24,6 +24,9 @@ except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
+# A library must not make Python print log records on its own (the "last resort" handler): _warn shows each
+# problem once on stderr itself. A program that configures logging still receives every record.
+logger.addHandler(logging.NullHandler())
 
 
 # ============================================================================
@@ -33,7 +36,7 @@ logger = logging.getLogger(__name__)
 LIMIT_STANDARD_UNITS = 10_000
 LIMIT_SEARCH_CALLS = 100
 LIMIT_UPLOAD_CALLS = 100
-SAFETY_BUFFER_PERCENT = 0.95
+SAFETY_BUFFER_PERCENT = 0.90
                                 # (unless bypass_buffer=True).
 WINDOW_SECONDS = 3600           # Rolling window length in seconds.
 
@@ -103,8 +106,15 @@ _BUCKETS = ("search_timestamps", "upload_timestamps", "standard_timestamps")
 
 _lock = threading.Lock()
 _quota_state: dict[str, list[float]] = {name: [] for name in _BUCKETS}
-# In-flight reservations per bucket. Reset on commit/abort and on process exit.
-_pending: dict[str, int] = {name: 0 for name in _BUCKETS}
+# The timestamps THIS process wrote for calls that have been reserved but not yet committed or aborted.
+# They are already in _quota_state (and in the file, so other processes count them too); this list only
+# remembers which ones to take back if the call fails.
+_reserved: dict[str, list[float]] = {name: [] for name in _BUCKETS}
+# True while the last save failed: memory then holds changes the file lacks, so it must not be replaced
+# by a re-read of the (older) file.
+_unsaved = False
+# Warnings already shown by _warn, so one broken file does not print the same line for every call.
+_warned: set[str] = set()
 _loaded_from_disk = False
 # (mtime_ns, size) of the state file the last time we read or wrote it;
 # None means "file did not exist". Used to notice other processes' writes.
@@ -158,12 +168,24 @@ def _coerce_timestamp_list(raw: Any, now: float) -> list[float]:
     return out[-_MAX_TIMESTAMPS_PER_BUCKET:]
 
 
+def _why(exc: BaseException) -> str:
+    """The reason of an I/O error without file names ("Permission denied"), so one cause gives one warning line."""
+    return getattr(exc, "strerror", None) or type(exc).__name__ + ": " + str(exc)
+
+
 def _warn(msg: str, *args: Any) -> None:
-    """Log a warning and echo to stderr when YTMUSIC_DEBUG is set."""
-    logger.warning(msg, *args)
-    if os.environ.get("YTMUSIC_DEBUG"):
-        with contextlib.suppress(Exception):
-            print("yt_tracker: " + (msg % args if args else msg), file=sys.stderr)
+    """Log a warning and show it on stderr, once per distinct text per process.
+
+    A problem with the state file used to reach only the log, so the budget stopped working without a word.
+    Now the person sees it (once, so a broken file does not repeat the line before every call).
+    """
+    text = msg % args if args else msg
+    if text in _warned or len(_warned) >= 20:
+        return
+    _warned.add(text)
+    logger.warning("%s", text)
+    with contextlib.suppress(Exception):
+        print("yt_tracker: " + text, file=sys.stderr)
 
 
 def _stat_signature() -> Any:
@@ -300,14 +322,26 @@ def _state_file_lock() -> Iterator[None]:
                 os.close(fd)
 
 
-def _save_state_locked() -> None:
-    """Atomically write all buckets to disk (temp file + os.replace)."""
+def _save_state_locked() -> bool:
+    """Atomically write all buckets to disk (temp file + os.replace). True if the file now holds them.
+
+    On failure it warns (visibly, once) and sets _unsaved, so the counts kept in memory are not thrown
+    away by the next re-read of an older file.
+    """
+    global _unsaved
+    ok = _write_state_file()
+    _unsaved = not ok
+    return ok
+
+
+def _write_state_file() -> bool:
+    """The write itself: temp file, then os.replace. True on success. Caller holds _lock."""
     global _disk_signature
     try:
         _STATE_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     except OSError as exc:
-        _warn("Cannot create tracker state directory: %s", exc)
-        return
+        _warn("Cannot create tracker state directory %s: %s. Calls are counted in memory only.", _STATE_PATH.parent, _why(exc))
+        return False
 
     snapshot = {name: list(_quota_state[name]) for name in _BUCKETS}
 
@@ -316,8 +350,8 @@ def _save_state_locked() -> None:
             prefix=".quota-", suffix=".json", dir=str(_STATE_PATH.parent)
         )
     except OSError as exc:
-        _warn("Cannot create temp file for tracker state: %s", exc)
-        return
+        _warn("Cannot create a temp file in %s: %s. Calls are counted in memory only.", _STATE_PATH.parent, _why(exc))
+        return False
 
     tmp_path = Path(tmp_path_str)
     try:
@@ -329,15 +363,29 @@ def _save_state_locked() -> None:
         os.replace(tmp_path, _STATE_PATH)
         _disk_signature = _stat_signature()
     except (OSError, ValueError) as exc:
-        _warn("Failed to persist tracker state: %s", exc)
+        _warn("Failed to write the tracker state %s: %s. Calls are counted in memory only.", _STATE_PATH, _why(exc))
         with contextlib.suppress(OSError):
             tmp_path.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def _refresh_locked() -> None:
+    """Read the file again, always (not only when its time or size changed). Caller holds _lock and the file lock.
+
+    Skipped while _unsaved: memory is then newer than the file, and a re-read would erase calls that were
+    counted but could not be written.
+    """
+    if not _unsaved:
+        _read_state_file_locked()
 
 
 def reload_from_disk() -> None:
-    """Force a re-read of the state file. Safe to call anytime."""
+    """Force a re-read of the state file, dropping any counts that could not be saved. Safe to call anytime."""
+    global _unsaved
     with _lock:
         _read_state_file_locked()
+        _unsaved = False
 
 
 # ============================================================================
@@ -372,88 +420,93 @@ def _prune_all_locked(now: float) -> dict[str, int]:
 
 def record_endpoint_call(endpoint_key: str, bypass_buffer: bool = False) -> None:
     """
-    Pre-flight quota check AND reservation. Prunes the bucket, verifies
-    that adding `cost` would not cross either the soft or hard limit, and
-    then adds `cost` to the in-flight `_pending` counter for that bucket.
+    Pre-flight quota check AND reservation, as one step under the cross-process file lock.
 
-    The reservation is held until `commit_endpoint_call` (success) or
-    `abort_endpoint_call` (failure) — exactly one of them, once. A second
-    thread calling this function while the first is in flight will see
-    the reservation and be blocked in the same way it would be blocked by
-    a committed call.
+    It takes the file lock, reads the file afresh (so calls made by other programs a moment ago are seen),
+    prunes the bucket, and checks that adding `cost` would not cross the soft or hard limit. If not, it writes
+    the call into the file right away. Writing it BEFORE the call is what makes the check hold across programs:
+    the window and a terminal can no longer both pass the check at 94 of 100, because the second one finds the
+    first one's call already counted. A program that dies mid-call leaves it counted, which is the safe side.
 
-    `bypass_buffer=True` skips the 95% safety check but never the hard
-    limit.
+    The reservation is settled by `commit_endpoint_call` (success) or `abort_endpoint_call` (failure) -
+    exactly one of them, once.
 
-    Raises QuotaExceededException or SafetyBufferBreachedException; when
-    either is raised nothing was reserved and the call must not be made.
+    `bypass_buffer=True` skips the 90% safety check but never the hard limit.
+
+    Raises QuotaExceededException or SafetyBufferBreachedException; when either is raised nothing was
+    reserved and the call must not be made. Problems with the state file are warned about (see _warn) and
+    never raised: the budget then counts in memory for this program only.
     """
-    now = time.time()
     cost = QUOTA_COSTS.get(endpoint_key, 1)
     limit = _limit_for(endpoint_key)
     bucket = _bucket_for(endpoint_key)
 
-    with _lock:
-        _load_state_locked()
-        count = _prune_locked(bucket, now)
-        reserved = _pending.get(bucket, 0)
-        projected = count + reserved + cost
+    with _lock, _state_file_lock():
+        now = time.time()                       # after the locks: another program's entry can be newer than a time read before them
+        _refresh_locked()
+        count = _prune_locked(bucket, now)      # every call in the window, including other programs' in-flight ones
+        projected = count + cost
 
         if projected > limit:
             raise QuotaExceededException(
                 f"Hard Block: '{endpoint_key}' would exceed limit of {limit} "
                 f"in the last {WINDOW_SECONDS // 60} minutes "
-                f"(committed {count}, in-flight {reserved}, adding {cost})."
+                f"(counted {count}, adding {cost})."
             )
         if not bypass_buffer and projected > (limit * SAFETY_BUFFER_PERCENT):
             raise SafetyBufferBreachedException(
                 f"Buffer Block: '{endpoint_key}' reached safety threshold "
-                f"({count}/{limit} committed, {reserved} in-flight, "
-                f"adding {cost}, last {WINDOW_SECONDS // 60} minutes)."
+                f"({count}/{limit} counted, adding {cost}, "
+                f"last {WINDOW_SECONDS // 60} minutes)."
             )
 
-        _pending[bucket] = reserved + cost
+        stamps = [now] * cost
+        _quota_state[bucket].extend(stamps)
+        _quota_state[bucket].sort()             # a clock stepped back must not leave the list out of order
+        _reserved[bucket].extend(stamps)
+        _save_state_locked()
 
 
 def commit_endpoint_call(endpoint_key: str) -> None:
     """
-    Move an in-flight reservation into the committed ledger and persist.
-    Must be paired with a preceding record_endpoint_call that did not
-    raise, and must not also be followed by abort_endpoint_call.
-
-    Takes the cross-process file lock and re-reads the file first, so
-    calls committed by other processes in the meantime are kept.
-    """
-    now = time.time()
-    cost = QUOTA_COSTS.get(endpoint_key, 1)
-    bucket = _bucket_for(endpoint_key)
-
-    with _lock, _state_file_lock():
-        _read_state_file_locked()
-        # Release this reservation; clamp at 0 to defend against
-        # mismatched commit/abort pairs in user code.
-        reserved = _pending.get(bucket, 0)
-        _pending[bucket] = max(0, reserved - cost)
-        _quota_state[bucket].extend([now] * cost)
-        _save_state_locked()
-
-
-def abort_endpoint_call(endpoint_key: str) -> None:
-    """
-    Release an in-flight reservation without recording a committed call.
-    Never raises; it simply floors the counter at 0 if called too often.
-    Do not call it after commit_endpoint_call for the same call.
+    Settle a reservation as a real call. The call was already written to the file by `record_endpoint_call`,
+    so this only forgets that it could still be taken back.
+    Must be paired with a preceding record_endpoint_call that did not raise, and must not also be followed
+    by abort_endpoint_call. Never touches the disk, so it cannot fail after the call has already been made.
     """
     cost = QUOTA_COSTS.get(endpoint_key, 1)
     bucket = _bucket_for(endpoint_key)
     with _lock:
-        reserved = _pending.get(bucket, 0)
-        _pending[bucket] = max(0, reserved - cost)
+        del _reserved[bucket][max(0, len(_reserved[bucket]) - cost):]    # clamp: a mismatched pair cannot go below 0
+
+
+def abort_endpoint_call(endpoint_key: str) -> None:
+    """
+    Take back a reservation: the call was not made (or failed), so it no longer counts.
+    Never raises. If the file cannot be updated the call stays counted (the safe side) and a warning is shown.
+    Do not call it after commit_endpoint_call for the same call.
+    """
+    cost = QUOTA_COSTS.get(endpoint_key, 1)
+    bucket = _bucket_for(endpoint_key)
+    try:
+        with _lock, _state_file_lock():
+            taken = _reserved[bucket][max(0, len(_reserved[bucket]) - cost):]
+            del _reserved[bucket][max(0, len(_reserved[bucket]) - cost):]
+            if not taken:
+                return                          # nothing was reserved (a mismatched pair): nothing to give back
+            _refresh_locked()
+            ledger = _quota_state[bucket]
+            for stamp in taken:
+                with contextlib.suppress(ValueError):   # already aged out of the window, or gone from the file
+                    ledger.remove(stamp)
+            _save_state_locked()
+    except Exception as exc:  # noqa: BLE001 - the documented promise is "never raises"; the cause is shown
+        _warn("Could not release a reserved call (%s: %s); it stays counted.", type(exc).__name__, exc)
 
 
 def get_current_usage() -> dict[str, Any]:
-    """Return post-prune counts (excluding in-flight) for all three buckets,
-    plus in-flight reservations, the limits and the window length."""
+    """Return post-prune counts for all three buckets (every call in the window, in-flight ones included,
+    from every program), this program's own in-flight reservations, the limits and the window length."""
     with _lock:
         _load_state_locked()
         now = time.time()
@@ -461,9 +514,9 @@ def get_current_usage() -> dict[str, Any]:
         return {
             **counts,
             "in_flight": {
-                "search_calls": _pending["search_timestamps"],
-                "upload_calls": _pending["upload_timestamps"],
-                "standard_units": _pending["standard_timestamps"],
+                "search_calls": len(_reserved["search_timestamps"]),
+                "upload_calls": len(_reserved["upload_timestamps"]),
+                "standard_units": len(_reserved["standard_timestamps"]),
             },
             "window_seconds": WINDOW_SECONDS,
             "safety_buffer_percent": SAFETY_BUFFER_PERCENT,
@@ -485,7 +538,7 @@ def reset_counters_now(persist: bool = True) -> None:
     with _lock, _state_file_lock():
         for bucket in _BUCKETS:
             _quota_state[bucket] = []
-            _pending[bucket] = 0
+            _reserved[bucket] = []
         if persist:
             _save_state_locked()
 

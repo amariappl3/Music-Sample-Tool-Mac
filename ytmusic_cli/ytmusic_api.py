@@ -260,6 +260,54 @@ def _album_title_match(got: str, want_title: str) -> Optional[tuple[float, str]]
     return ratio, f"similar title, {ratio:.0%}"
 
 
+def _reserve_budget(yt_tracker: Any, use_tracker: bool, endpoint_key: str, name: str, attempt: int,
+                    previous: Optional[BaseException]) -> bool:
+    """Reserve one request in the call budget. True if one was reserved, False when no tracker is in use.
+
+    A refusal (limit, damaged budget file) leaves as YTMusicWrapperError and the request is not made; on a
+    retry it also names the error that made the retry necessary.
+    Called by: YouTubeMusic._call().
+    """
+    if not (use_tracker and yt_tracker is not None):
+        return False
+    retry_note = ""
+    if attempt > 1 and previous is not None:
+        retry_note = f" (retry {attempt} of {name}, after: {_clamp_text(str(previous), 120)})"
+    try:
+        yt_tracker.record_endpoint_call(endpoint_key)
+    except yt_tracker.SafetyBufferBreachedException as exc:
+        raise YTMusicWrapperError(
+            f"Budget safety buffer reached, call not made{retry_note}: {exc} "
+            f"Wait for older calls to age out, or use --no-tracker."
+        ) from exc
+    except yt_tracker.QuotaExceededException as exc:
+        raise YTMusicWrapperError(
+            f"Budget exhausted, call not made{retry_note}: {exc} "
+            f"Wait for older calls to age out, or use --no-tracker."
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - your own tracker file may fail in any way (its disk, its lock); one clear error
+        raise YTMusicWrapperError(
+            f"The call budget could not be checked ({type(exc).__name__}: {_clamp_text(str(exc), 200)}); "
+            "call not made. Fix the tracker's state file, or use --no-tracker."
+        ) from exc
+    return True
+
+def _settle_budget(yt_tracker: Any, reserved: bool, endpoint_key: str, name: str) -> None:
+    """Commit a reserved request (it stays counted). Does nothing when `reserved` is False.
+
+    A commit that fails is said on stderr and never raised: it must not hide the answer of a call that
+    worked, or replace the real error of one that failed.
+    Called by: YouTubeMusic._call().
+    """
+    if not reserved or yt_tracker is None:
+        return
+    try:
+        yt_tracker.commit_endpoint_call(endpoint_key)
+    except Exception as commit_exc:  # noqa: BLE001 - your own tracker may fail in any way; said, never raised
+        get_ui().say(f"  [tracker] could not commit the reservation for {name}: "
+                     f"{_clamp_text(str(commit_exc), 200)}", error=True)
+
+
 class YouTubeMusic:
     """Everything that talks to YouTube Music, through the ytmusicapi library.
 
@@ -357,85 +405,53 @@ class YouTubeMusic:
 
             func           the ytmusicapi method to call
             endpoint_key   the budget label, e.g. "search.list"
-        Steps: reserve the call with yt_tracker (it may refuse); wait a moment;
-        call; on a temporary error wait longer and retry, up to 3 times; on
-        success commit the reservation; on failure release it. Every error
-        leaves here as YTMusicWrapperError.
+        Steps, for each attempt (up to 3): wait a moment; reserve the call with
+        yt_tracker (it may refuse); call. Every attempt is counted, a retry as
+        much as the first try, and a request that failed stays counted too:
+        YouTube may have received it. On a temporary error wait longer and
+        retry. Every error leaves here as YTMusicWrapperError.
 
         Called by: YouTubeMusic.search(), suggestions(), partial_matches(),
         get_song(), get_album(), get_artist(), get_playlist(), get_related_tracks(),
         get_lyrics(), get_charts(), _fetch_album_playlist().
         """
         name = endpoint_key or getattr(func, "__name__", "request")
-        yt_tracker = self._yt_tracker
-        reserved = False
-        if self._use_tracker and yt_tracker is not None:
+        last_exc: Optional[BaseException] = None
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            time.sleep(random.uniform(*_JITTER_RANGE))
+            reserved = _reserve_budget(self._yt_tracker, self._use_tracker, endpoint_key, name, attempt, last_exc)
             try:
-                yt_tracker.record_endpoint_call(endpoint_key)
-                reserved = True
-            except yt_tracker.SafetyBufferBreachedException as exc:
-                raise YTMusicWrapperError(
-                    f"Budget safety buffer reached, call not made: {exc} "
-                    f"Wait for older calls to age out, or use --no-tracker."
-                ) from exc
-            except yt_tracker.QuotaExceededException as exc:
-                raise YTMusicWrapperError(
-                    f"Budget exhausted, call not made: {exc} "
-                    f"Wait for older calls to age out, or use --no-tracker."
-                ) from exc
-            except Exception as exc:  # noqa: BLE001 - your own tracker file may fail in any way (its disk, its lock); one clear error
-                raise YTMusicWrapperError(
-                    f"The call budget could not be checked ({type(exc).__name__}: {_clamp_text(str(exc), 200)}); "
-                    "call not made. Fix the tracker's state file, or use --no-tracker."
-                ) from exc
-        try:
-            last_exc: Optional[BaseException] = None
-            for attempt in range(1, _MAX_ATTEMPTS + 1):
-                time.sleep(random.uniform(*_JITTER_RANGE))
-                try:
-                    result = func(*args, **kwargs)
-                except Exception as exc:  # noqa: BLE001 - kept as last_exc; retried or raised after the loop
-                    last_exc = exc
-                    if _extract_ssl_eof(exc):
-                        reset = _reset_requests_session(getattr(self._yt, "_session", None))
-                        get_ui().say("  [network] SSL EOF detected"
-                            + (" — pool cleared" if reset else "")
-                            + f"; retrying ({attempt}/{_MAX_ATTEMPTS})...", error=True)
-                    _trace("YouTubeMusic._call", f"{name} attempt {attempt} of {_MAX_ATTEMPTS} "
-                           f"failed ({type(exc).__name__}); "
-                           + ("retrying" if _is_transient(exc) and attempt < _MAX_ATTEMPTS
-                              else "giving up"))
-                    if not _is_transient(exc) or attempt == _MAX_ATTEMPTS:
-                        break
-                    delay = _BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(*_BACKOFF_JITTER)
-                    time.sleep(delay)
-                else:
-                    if reserved and yt_tracker is not None:
-                        try:
-                            yt_tracker.commit_endpoint_call(endpoint_key)
-                        except Exception as commit_exc:
-                            get_ui().say(f"  [tracker] could not commit reservation: "
-                                f"{_clamp_text(str(commit_exc), 200)}", error=True)
-                            raise YTMusicWrapperError(
-                                f"{name} succeeded but could not record the call: "
-                                f"{_clamp_text(str(commit_exc), 200)}"
-                            ) from commit_exc
-                        finally:
-                            reserved = False
-                    return result
-            if last_exc is None:              # a real check: `python -O` would drop an assert
-                raise YTMusicWrapperError(f"{name} failed without an error to report (a bug).")
-            if _is_transient(last_exc):
-                raise YTMusicWrapperError(
-                    f"{name} failed after {_MAX_ATTEMPTS} attempts: "
-                    f"{_clamp_text(str(last_exc), 200)} (network issue or rate limit)"
-                ) from last_exc
+                result = func(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001 - kept as last_exc; retried or raised after the loop
+                last_exc = exc
+                if _extract_ssl_eof(exc):
+                    reset = _reset_requests_session(getattr(self._yt, "_session", None))
+                    get_ui().say("  [network] SSL EOF detected"
+                        + (" — pool cleared" if reset else "")
+                        + f"; retrying ({attempt}/{_MAX_ATTEMPTS})...", error=True)
+                _trace("YouTubeMusic._call", f"{name} attempt {attempt} of {_MAX_ATTEMPTS} "
+                       f"failed ({type(exc).__name__}); "
+                       + ("retrying" if _is_transient(exc) and attempt < _MAX_ATTEMPTS
+                          else "giving up"))
+                if not _is_transient(exc) or attempt == _MAX_ATTEMPTS:
+                    break
+                delay = _BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(*_BACKOFF_JITTER)
+                time.sleep(delay)
+            else:
+                return result
+            finally:
+                # The request was (or may have been) sent, even if it failed or Ctrl-C stopped it, so it stays counted.
+                _settle_budget(self._yt_tracker, reserved, endpoint_key, name)
+        if last_exc is None:              # a real check: `python -O` would drop an assert
+            raise YTMusicWrapperError(f"{name} failed without an error to report (a bug).")
+        if _is_transient(last_exc):
             raise YTMusicWrapperError(
-                f"{name} failed: {_clamp_text(str(last_exc), 200)}"
+                f"{name} failed after {_MAX_ATTEMPTS} attempts: "
+                f"{_clamp_text(str(last_exc), 200)} (network issue or rate limit)"
             ) from last_exc
-        finally:
-            if reserved and yt_tracker is not None:
-                yt_tracker.abort_endpoint_call(endpoint_key)
+        raise YTMusicWrapperError(
+            f"{name} failed: {_clamp_text(str(last_exc), 200)}"
+        ) from last_exc
 
     @staticmethod
     def _names(items: Any) -> list[str]:

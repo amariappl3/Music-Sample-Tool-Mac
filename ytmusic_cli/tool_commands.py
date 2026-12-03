@@ -23,7 +23,7 @@ from typing import Optional
 
 from .constants import (
     _AUDIO_EXTS, _DEFAULT_YTDL_OPTIONS, _MIN_YTDLP_VERSION, _others_can_write, _TRUSTED_MPV, _yt_dlp_installed,
-    _YTDL_ARG_VALUE_RE, _YTDL_EXTRACTOR_ARG_KEYS, _YTDLP_BOOTSTRAP, _YTDLP_LAUNCHER_FOR_MPV, YTMusicWrapperError,
+    _YTDL_ARG_VALUE_RE, _YTDL_EXTRACTOR_ARG_KEYS, _YTDLP_BOOTSTRAP, _YTDLP_RESOLVE_TIMEOUT, YTMusicWrapperError,
 )
 from .hardening import (
     _env_flag, _resolve_tool, _resolve_ytdlp, _stream_wait_seconds, _strip_control, _strip_invisible, _trace, _ui,
@@ -206,26 +206,48 @@ def _ytdlp_module_isolation_flags() -> tuple[str, ...]:
     return tuple(flags)
 
 
+def _ytdl_launcher_source(private_dir: Path, wait: Optional[float], boot: str, extra: list[str],
+                         timeout: float = _YTDLP_RESOLVE_TIMEOUT) -> str:
+    """The text of mpv's yt-dlp launcher: ytdl_launcher.py with its five SET-BY-LOADER lines filled in.
+
+    Stops with YTMusicWrapperError when the file cannot be read or one of the five lines is missing or
+    appears twice (a damaged package must not quietly give a launcher with the wrong settings).
+    Called by: _ytdlp_for_mpv().
+    """
+    path = Path(__file__).with_name("ytdl_launcher.py")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise YTMusicWrapperError(f"The yt-dlp launcher file is missing or unreadable ({path.name}): "
+                                  f"{exc.strerror or exc}. Copy the whole ytmusic_cli folder again.") from exc
+    for name, value in (("HERE", str(private_dir)), ("FIXED_WAIT", wait), ("BOOT", boot),
+                        ("EXTRA", extra), ("RESOLVE_TIMEOUT", timeout)):
+        replacement = f"{name} = {value!r}"
+        text, count = re.subn(rf"^{name}(?:: [^=\n]+)? = [^\n]*# SET-BY-LOADER$",
+                              lambda _match: replacement, text, flags=re.MULTILINE)
+        if count != 1:
+            raise YTMusicWrapperError(f"The yt-dlp launcher file ({path.name}) is damaged: the line for {name} "
+                                      f"was found {count} times, not once. Copy the whole ytmusic_cli folder again.")
+    return text
+
+
 def _ytdlp_for_mpv(private_dir: Path) -> str:
     """Decide which yt-dlp mpv should run, and return its path.
 
     Preferred: write a small launcher script into mpv's private folder.
-    The launcher (text in _YTDLP_LAUNCHER_FOR_MPV) runs the yt-dlp of THIS
+    The launcher (ytmusic_cli/ytdl_launcher.py) runs the yt-dlp of THIS
     Python, adds the isolation options, waits before handing over a fresh
-    stream link, and keeps answers for the look-ahead helper.
+    stream link, gives up on a yt-dlp that does not answer, and keeps
+    answers for the look-ahead helper.
     Fallback: the system yt-dlp program, when the module is missing or the
     launcher does not start.
     Called by: MpvSession._open_persistent_now().
     """
     if _yt_dlp_installed():
         launcher = private_dir / "yt-dlp"
-        bootstrap = (_YTDLP_LAUNCHER_FOR_MPV
-                     .replace("__DIR__", repr(str(private_dir)))
-                     .replace("__WAIT__", repr(_stream_wait_seconds()))
-                     .replace("__BOOT__", repr(_YTDLP_BOOTSTRAP))
-                     .replace("__EXTRA__", repr(
-                         list(_ytdlp_module_isolation_flags())
-                         if _ytdlp_isolated() else [])))
+        bootstrap = _ytdl_launcher_source(
+            private_dir, _stream_wait_seconds(), _YTDLP_BOOTSTRAP,
+            list(_ytdlp_module_isolation_flags()) if _ytdlp_isolated() else [])
         script = (f'#!/bin/sh\nexec {shlex.quote(sys.executable)} '
                   f'-c {shlex.quote(bootstrap)} "$@"\n')
         try:

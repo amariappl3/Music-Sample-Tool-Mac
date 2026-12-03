@@ -164,6 +164,42 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            Python normally, refuses those files in the shell first, and
            refuses a tests/ folder (or self-check script) that others can
            change, as it does for the entry file.
+    - SEC  mpv's yt-dlp launcher now gives the real yt-dlp 90 seconds (constants._YTDLP_RESOLVE_TIMEOUT) to
+           answer for one link. After that it kills yt-dlp AND everything yt-dlp started (it runs in its own
+           process group, so a JavaScript helper does not stay behind), prints one line on stderr that mpv's log
+           shows, and exits 124 with no output. Before, a yt-dlp that stalled kept mpv, or the look-ahead
+           helper, waiting for ever. Ctrl-C or a signal while it waits stops the group too.
+    - CHG  The launcher moved from a 214-line string in constants.py to a real file, ytmusic_cli/ytdl_launcher.py,
+           so ruff and mypy check it (mypy found one wrong type in it at once) and every function has a
+           description and "Called by" line. tool_commands._ytdl_launcher_source() reads the file and fills in
+           its five SET-BY-LOADER lines; a missing or doubled line, or an unreadable file, stops with an
+           error instead of using a launcher with the wrong settings. The program mpv runs is the same.
+    - FIX  The call budget (Subprocesses/yt_tracker.py) is now counted under the file lock, BEFORE the call.
+           record_endpoint_call takes the lock, reads the file afresh and writes the call in at once; commit
+           only forgets that it could be taken back, and abort removes it. Before, each program checked only
+           the file as it was and its own in-flight calls, so the window, a terminal and the downloader could
+           all pass the check at 89 of the 90 allowed searches (in the new test, twelve programs starting at 80 searches
+           all passed; now exactly 10 do, the 90-search limit). A program that dies mid-call leaves the call counted, the safe side.
+    - FIX  Budget file problems are no longer silent. A file that cannot be written or read is said on stderr
+           (once per cause, not before every call), and while it cannot be written the calls are counted in
+           memory instead of being erased by the next read of the older file (before: the count stayed at 1
+           however many calls were made). The "budget" numbers now include calls other programs have in flight.
+    - SEC  The call budget is stricter. Every request is counted, a retry as much as the first try (up to 3
+           per call; before, one reservation covered all three), and a request that failed, or that Ctrl-C
+           stopped, stays counted because YouTube may have received it (before, it was given back). A retry
+           the budget refuses is not made, and its error names the failure that caused it. The safety buffer
+           is 90% of each limit instead of 95% (the hard limit is unchanged; 90 searches per hour, not 95).
+    - FIX  A kept-alive mpv that is still starting is no longer stopped by another command's cleanup. A new mpv
+           may take up to 20 s to make its socket (a first start on a Mac), and until then it is not yet remembered
+           as the live session, so its age was its only protection, and that was 15 s. The age floor is now the
+           socket wait plus 10 s (30 s), worked out from one named number (_MPV_SOCKET_WAIT) so the two cannot drift
+           apart. A truly stray mpv now lingers 30 s before it is stopped instead of 15 s.
+    - CHG  The version is written once. ytmusic_cli/__init__.py imports __version__ from constants.py (it held
+           its own copy), and constants._ENTRY_NAME is f"{__version__}.py" (it was a third copy). tools/
+           bump_version.py checks both rules after a bump, so a hand edit cannot make `ytmusic_cli.__version__`
+           differ from what --version prints.
+    - NEW  tests/test_14_tracker.py: twelve programs and twelve threads at once against one budget file, the
+           limits, a file that cannot be written, and a damaged file.
     - SEC  The background downloader starts Python with -I, so no PYTHON*
            variable and no user folder can steer it. The look-ahead helper
            keeps -P: given -I as well, the speed test's "skip: the next

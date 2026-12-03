@@ -518,6 +518,92 @@ check("B9 an unexpected tracker error comes out as a YTMusicWrapperError that na
       "OSError" in message and "--no-tracker" in message and "call not made" in message, message)
 check("... and nothing is aborted that was never reserved", FakeTracker.aborted == 0)
 
+# Q-M7b: every attempt is counted (a retry as much as the first try), and a request that failed stays counted.
+# (before: one reservation covered up to 3 requests, and a failed call was given back.)
+class CountingTracker:
+    """Records what the client asks of the budget."""
+
+    class SafetyBufferBreachedException(Exception):
+        """Raised by record when `refuse_after` records have been made."""
+
+    class QuotaExceededException(Exception):
+        """Never raised here."""
+
+    def __init__(self, refuse_after=None):
+        self.recorded = 0
+        self.committed = 0
+        self.aborted = 0
+        self.refuse_after = refuse_after
+
+    def record_endpoint_call(self, key):
+        """Counts a reservation, or refuses."""
+        if self.refuse_after is not None and self.recorded >= self.refuse_after:
+            raise self.SafetyBufferBreachedException("limit")
+        self.recorded += 1
+
+    def commit_endpoint_call(self, key):
+        """Counts a commit."""
+        self.committed += 1
+
+    def abort_endpoint_call(self, key):
+        """Counts an abort."""
+        self.aborted += 1
+
+
+def counted_call(func, refuse_after=None):
+    """Run client._call(func) with a CountingTracker and no waiting. Returns (tracker, result or error text)."""
+    tracker = CountingTracker(refuse_after)
+    api = object.__new__(ytmusic_api.YouTubeMusic)
+    api._yt_tracker = tracker
+    api._use_tracker = True
+    api._yt = None
+    saved = (ytmusic_api._JITTER_RANGE, ytmusic_api._BACKOFF_BASE, ytmusic_api._BACKOFF_JITTER)
+    ytmusic_api._JITTER_RANGE = ytmusic_api._BACKOFF_JITTER = (0.0, 0.0)
+    ytmusic_api._BACKOFF_BASE = 0.0
+    try:
+        try:
+            outcome = api._call(func, "search.list")
+        except ytmusic_api.YTMusicWrapperError as exc:
+            outcome = f"ERR {exc}"
+        except KeyboardInterrupt:
+            outcome = "INTERRUPT"
+    finally:
+        ytmusic_api._JITTER_RANGE, ytmusic_api._BACKOFF_BASE, ytmusic_api._BACKOFF_JITTER = saved
+    return tracker, outcome
+
+
+def always_down():
+    """A request that always fails with a temporary error."""
+    raise ConnectionError("connection refused")
+
+
+def rejected():
+    """A request that fails with an error that is not worth retrying."""
+    raise ValueError("bad request")
+
+
+def interrupted():
+    """A request that Ctrl-C stops."""
+    raise KeyboardInterrupt
+
+
+tracker, outcome = counted_call(lambda: "fine")
+check("Q-M7b one good request: one reservation, committed, nothing given back",
+      (tracker.recorded, tracker.committed, tracker.aborted, outcome) == (1, 1, 0, "fine"), str((vars(tracker), outcome)))
+tracker, outcome = counted_call(always_down)
+check("Q-M7b three attempts that fail with a temporary error are three counted requests (before: one)",
+      (tracker.recorded, tracker.committed, tracker.aborted) == (3, 3, 0) and outcome.startswith("ERR"), str((vars(tracker), outcome)))
+tracker, outcome = counted_call(rejected)
+check("Q-M7b a request that failed stays counted (before: it was given back)",
+      (tracker.recorded, tracker.committed, tracker.aborted) == (1, 1, 0) and outcome.startswith("ERR"), str((vars(tracker), outcome)))
+tracker, outcome = counted_call(interrupted)
+check("Q-M7b a request stopped by Ctrl-C stays counted, and Ctrl-C still gets out",
+      (tracker.recorded, tracker.committed, tracker.aborted, outcome) == (1, 1, 0, "INTERRUPT"), str((vars(tracker), outcome)))
+tracker, outcome = counted_call(always_down, refuse_after=1)
+check("Q-M7b a retry the budget refuses is not made, and the error names the failure that caused it",
+      (tracker.recorded, tracker.committed) == (1, 1) and "call not made" in outcome and "retry 2" in outcome
+      and "connection refused" in outcome, str((vars(tracker), outcome)))
+
 from ytmusic_cli import constants  # noqa: E402
 
 real_here = constants._HERE

@@ -72,6 +72,7 @@ constants = importlib.import_module("ytmusic_cli.constants")
 hardening = importlib.import_module("ytmusic_cli.hardening")
 download = importlib.import_module("ytmusic_cli.download")
 ytdlp_run = importlib.import_module("ytmusic_cli.ytdlp_run")
+tool_commands = importlib.import_module("ytmusic_cli.tool_commands")
 cleanup = importlib.import_module("ytmusic_cli.mpv_cleanup")
 bundles = importlib.import_module("ytmusic_cli.notes_bundle")
 notes = importlib.import_module("ytmusic_cli.notes")
@@ -81,12 +82,11 @@ Err = constants.YTMusicWrapperError
 print("1. mpv's yt-dlp launcher")
 here = ROOT / "launcher-dir"
 here.mkdir()
-SOURCE = (constants._YTDLP_LAUNCHER_FOR_MPV.replace("__DIR__", repr(str(here))).replace("__WAIT__", repr(0.0))
-          .replace("__BOOT__", repr(constants._YTDLP_BOOTSTRAP)).replace("__EXTRA__", repr([])))
+SOURCE = tool_commands._ytdl_launcher_source(here, 0.0, constants._YTDLP_BOOTSTRAP, [])
 script = here / "launcher.py"
 script.write_text(SOURCE)
 defs: dict = {}
-exec(compile(SOURCE.split("argv = sys.argv[1:]")[0], "launcher-definitions", "exec"), defs)
+exec(compile(SOURCE, "launcher-definitions", "exec"), defs)          # __name__ is not "__main__": nothing runs
 OPTS = ["-J", "--no-warnings"]
 
 
@@ -108,19 +108,18 @@ def launcher_run(answer: str, *, trace: bool, read_only: bool = False):
 # 14.4.3: checks of refused answers. Each launcher gets its own folder, and its yt-dlp call is replaced
 # by a fixed answer, so no network is used. A refused answer kept in the cache is deleted, and a fresh
 # answer is asked for again, so a refusal check cannot use the real yt-dlp.
-def fake_launcher(name: str, answer: str):
+def fake_launcher(name: str, answer: str, timeout: float = 90.0, boot_override: str = ""):
     """A launcher whose yt-dlp call prints `answer`. Returns (script, cache_file function)."""
     folder = ROOT / name
     folder.mkdir()
     (folder / "answer.txt").write_text(answer, encoding="utf-8")   # a file: no limit on the answer's size
-    boot = "import sys; sys.stdout.write(open(%r, encoding='utf-8').read())" % str(folder / "answer.txt")
-    source = (constants._YTDLP_LAUNCHER_FOR_MPV.replace("__DIR__", repr(str(folder))).replace("__WAIT__", repr(0.0))
-              .replace("__BOOT__", repr(boot)).replace("__EXTRA__", repr([])))
+    boot = boot_override or "import sys; sys.stdout.write(open(%r, encoding='utf-8').read())" % str(folder / "answer.txt")
+    source = tool_commands._ytdl_launcher_source(folder, 0.0, boot, [], timeout)
     script_path = folder / "launcher.py"
     script_path.write_text(source)
     (folder / "ytdl-args.json").write_text(json.dumps(OPTS))
     names: dict = {}
-    exec(compile(source.split("argv = sys.argv[1:]")[0], "launcher-definitions", "exec"), names)
+    exec(compile(source, "launcher-definitions", "exec"), names)
     return script_path, names["cache_file"]
 
 
@@ -233,6 +232,110 @@ check("a kept answer that is not JSON is deleted, and the fresh answer is refuse
       proc.returncode == 1 and not nj_path.exists(), (proc.returncode, nj_path.exists()))
 
 # ============================================================== 2. mpv version check
+# 15.0.2 Q-M5: the launcher is a real module (checked by ruff and mypy) and its yt-dlp call has a time limit.
+import unittest.mock  # noqa: E402
+
+check("Q-M5 the launcher text has exactly the five filled-in lines and compiles",
+      all(f"{name} = " in SOURCE and "# SET-BY-LOADER" not in SOURCE.split(f"{name} = ", 1)[1].split("\n", 1)[0]
+          for name in ("HERE", "FIXED_WAIT", "BOOT", "EXTRA", "RESOLVE_TIMEOUT"))
+      and defs["RESOLVE_TIMEOUT"] == 90.0 and defs["FIXED_WAIT"] == 0.0 and defs["EXTRA"] == [])
+check("Q-M5 the default time limit is the one constants names", defs["RESOLVE_TIMEOUT"] == constants._YTDLP_RESOLVE_TIMEOUT)
+real_text = Path(tool_commands.__file__).with_name("ytdl_launcher.py").read_text(encoding="utf-8")
+for label, damaged in (("a missing line", real_text.replace('BOOT: str = ""  # SET-BY-LOADER', "")),
+                       ("a line twice", real_text + '\nHERE: str = ""  # SET-BY-LOADER\n')):
+    try:
+        with unittest.mock.patch.object(Path, "read_text", return_value=damaged):
+            tool_commands._ytdl_launcher_source(here, 0.0, "x", [])
+        refused = False
+    except Err as exc:
+        refused = "damaged" in str(exc)
+    check(f"Q-M5 a launcher file with {label} is refused loudly, never used", refused)
+try:
+    with unittest.mock.patch.object(Path, "read_text", side_effect=FileNotFoundError(2, "No such file")):
+        tool_commands._ytdl_launcher_source(here, 0.0, "x", [])
+    refused = False
+except Err as exc:
+    refused = "missing or unreadable" in str(exc)
+check("Q-M5 a missing launcher file is a clear error, not a quiet fall back", refused)
+
+stuck_dir = ROOT / "stuck"
+stuck_dir.mkdir()
+child_pid_file = stuck_dir / "grandchild.pid"
+# A yt-dlp that never answers, and has started a helper of its own (as yt-dlp does for JavaScript challenges).
+(stuck_dir / "stuck_child.py").write_text(
+    "import os, time\nopen(%r, 'w').write(str(os.getpid()))\ntime.sleep(120)\n" % str(child_pid_file), encoding="utf-8")
+stuck_boot = ("import subprocess, sys, time\n"
+              "subprocess.Popen([sys.executable, %r])\n"
+              "time.sleep(120)\n") % str(stuck_dir / "stuck_child.py")
+stuck_script, _ = fake_launcher("stuck-answer", "{}", timeout=1.5, boot_override=stuck_boot)
+url_stuck = "https://music.youtube.com/watch?v=" + secrets.token_hex(5) + "s"
+
+
+def alive(pid: int) -> bool:
+    """True while a process with this id exists and is not a zombie."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    status = Path(f"/proc/{pid}/status")
+    if status.exists():
+        return "State:\tZ" not in status.read_text()
+    return True
+
+
+def run_bounded(command: list, limit: float = 20.0):
+    """Run a command for at most `limit` seconds. Returns (exit code, stdout, stderr, hung).
+
+    The output goes to files, not pipes: a launcher that fails to stop its yt-dlp leaves a helper holding
+    the output open, and waiting for a pipe to close would then wait for ever. This one gives up after
+    `limit`, ends the launcher's own process group, and reports hung=True: a plain FAIL line, not a stuck test.
+    """
+    out_path, err_path = ROOT / "bounded.out", ROOT / "bounded.err"
+    with open(out_path, "wb") as out_file, open(err_path, "wb") as err_file:
+        proc = subprocess.Popen(command, stdout=out_file, stderr=err_file, start_new_session=True)
+        try:
+            proc.wait(timeout=limit)
+            hung = False
+        except subprocess.TimeoutExpired:
+            hung = True
+            try:
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=10)
+    return proc.returncode, out_path.read_bytes(), err_path.read_bytes(), hung
+
+
+def kill_helper() -> int:
+    """End the helper the fake yt-dlp started, if it is still there (a failed run leaves it). Returns its id."""
+    pid = int(child_pid_file.read_text()) if child_pid_file.exists() and child_pid_file.read_text().strip() else 0
+    if pid > 0 and alive(pid):
+        os.kill(pid, 9)
+    return pid
+
+
+started = time.monotonic()
+code, out, err, hung = run_bounded([sys.executable, str(stuck_script), *OPTS, "--", url_stuck])
+took = time.monotonic() - started
+check("Q-M5 a yt-dlp that never answers is stopped: exit 124, no output, within a few seconds",
+      not hung and code == 124 and out == b"" and took < 20, ("hung" if hung else code, out[:50], round(took, 1)))
+check("Q-M5 ... and a line on stderr says so (mpv's log shows it)",
+      b"gave no answer within 1.5 seconds and was stopped" in err, err[:200])
+grandchild = int(child_pid_file.read_text()) if child_pid_file.exists() and child_pid_file.read_text().strip() else 0
+time.sleep(0.3)
+helper_gone = grandchild > 0 and not alive(grandchild)
+kill_helper()                                      # tidy up first, whatever the check says
+check("Q-M5 ... and the helper yt-dlp had started is gone too (the whole group was stopped)",
+      helper_gone, f"helper {grandchild} was still running" if grandchild else "the helper never started")
+child_pid_file.unlink(missing_ok=True)
+code, out, err, hung = run_bounded([sys.executable, str(stuck_script), "--ytm-prefetch", url_stuck])
+kept = list(stuck_script.parent.glob("resolved-*.json"))
+kill_helper()
+check("Q-M5 the look-ahead call that times out keeps nothing and exits 124",
+      not hung and code == 124 and not kept, ("hung" if hung else code, kept))
+slow_ok = fresh_run("{\"id\": \"x\", \"url\": \"https://rr1.googlevideo.com/a\"}")
+check("Q-M5 a yt-dlp that answers in time is unaffected by the limit", slow_ok.returncode == 0 and b"googlevideo" in slow_ok.stdout)
+
 print("2. the mpv version check")
 fake = ROOT / "fake-mpv"
 
@@ -489,6 +592,28 @@ check("CHANGELOG.md exists and holds every version back to 11.6.10",
       and "## CHANGES IN 11.6.10" in changelog.read_text(encoding="utf-8"))
 check("ytmusic_cli/__init__.py keeps the guide and points to CHANGELOG.md, without the old entries",
       "MODULE MAP" in init_doc and "CHANGELOG.md" in init_doc and "CHANGES IN " not in init_doc)
+
+# Q-M6: the version is written once. (Before: __init__.py and constants.py each held a copy and the entry
+# file's name a third, so a hand edit could make `ytmusic_cli.__version__` differ from what --version prints.)
+package = importlib.import_module("ytmusic_cli")
+check("Q-M6 ytmusic_cli.__version__ is the very same string as constants.__version__",
+      package.__version__ is constants.__version__ and constants.__version__.startswith(("1", "2", "3", "4", "5", "6", "7", "8", "9")),
+      f"{package.__version__!r} vs {constants.__version__!r}")
+init_source = (PROJECT / "ytmusic_cli" / "__init__.py").read_text(encoding="utf-8")
+check("Q-M6 __init__.py passes the version on and does not type a second copy",
+      "from .constants import __version__" in init_source
+      and not [line for line in init_source.splitlines() if line.startswith("__version__")])
+check("Q-M6 the entry file's name is worked out from the version, and that file exists next to the package",
+      constants._ENTRY_NAME == f"{constants.__version__}.py" and (constants._HERE / constants._ENTRY_NAME).is_file(),
+      f"{constants._ENTRY_NAME!r} in {constants._HERE}")
+
+# Q-M8: the cleanup's age floor outlasts the wait for a new mpv's socket (a player still starting is not yet
+# remembered as the live session, so its age is all that protects it).
+check("Q-M8 the cleanup's age floor is longer than the time open_persistent waits for mpv's socket",
+      constants._ORPHAN_MIN_AGE > constants._MPV_SOCKET_WAIT, f"{constants._ORPHAN_MIN_AGE} vs {constants._MPV_SOCKET_WAIT}")
+playback_source = (PROJECT / "ytmusic_cli" / "playback.py").read_text(encoding="utf-8")
+check("Q-M8 open_persistent waits for _MPV_SOCKET_WAIT, not a number typed again",
+      "+ _MPV_SOCKET_WAIT" in playback_source and "time.monotonic() + 20" not in playback_source)
 
 # ============================================================== 8. deleting saved logins
 print("8. deleting saved logins never fails quietly")

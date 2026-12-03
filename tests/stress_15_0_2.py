@@ -88,7 +88,8 @@ SECTIONS (each result line starts with its letter and number)
        (test_14_install.py, test_14_docs.py, test_14_desktop.py,
        test_14_bump.py); the answer words of download questions
        (test_14_answers.py), Ctrl-C and interrupts (test_14_interrupts.py),
-       job logs (test_14_job_logs.py), notes (test_14_notes.py) and the
+       job logs (test_14_job_logs.py), notes (test_14_notes.py), the call
+       budget with many programs at once (test_14_tracker.py) and the
        15.0.2 checks that need a real gpg (tests/test_15_0_2.py); the fixes
        of the code review (tests/test_14_review_fixes.py: cookie copies only
        in memory, stop with waiting questions, an unsaved job report, Play
@@ -1780,6 +1781,7 @@ try:
                             ("test_14_play_queue.py", 300),
                             ("test_14_answers.py", 120), ("test_14_interrupts.py", 300),
                             ("test_14_job_logs.py", 120), ("test_14_notes.py", 300),
+                            ("test_14_tracker.py", 120),
                             ("test_15_0_2.py", 600), ("test_14_review_fixes.py", 300),
                             ("test_updates.py", 300), ("test_14_state_safety.py", 300)):
             run_test_file(name, limit)

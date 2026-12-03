@@ -943,10 +943,13 @@ API calls made in the last 60 minutes and refuses new ones past a limit,
 so a runaway loop can't get you throttled. It is used automatically when
 yt_tracker.py sits next to this script (or in ./Subprocesses/).
 
-    - searches: 100 per rolling hour (a refusal starts at 95)
+    - searches: 100 per rolling hour (a refusal starts at 90)
     - everything else: 10,000 units per rolling hour
     - state is saved in ~/.local/state/yt_tracker/quota.json
       (override with $YT_TRACKER_STATE)
+    - the window, a terminal and the downloader share one count: every
+      request is counted just before it is made, a retry as much as the
+      first try, and a request that failed stays counted
 
 When a limit is hit the command fails with "call not made"; nothing was
 sent to YouTube. Old calls age out after 60 minutes. Inspect or reset:
@@ -956,7 +959,8 @@ sent to YouTube. Old calls age out after 60 minutes. Inspect or reset:
     {prog} --no-tracker search ...      skip the check for one command
 
 The tracker stores only the times of your calls. It never sees your
-login and makes no network connections.
+login and makes no network connections. If it cannot write its file it
+says so (once) and counts in memory until the command ends.
 
 "not loading .../yt_tracker.py" means the file or its folder is owned
 by another user, or another account could change it. The tool then

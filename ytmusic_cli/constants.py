@@ -206,7 +206,6 @@ def _acoustid() -> Any:
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _HERE = _PACKAGE_DIR.parent
-_ENTRY_NAME = "15.0.2_Mac.py"
 
 
 def _entry_script() -> Path:
@@ -325,6 +324,9 @@ def _tracker() -> Any:
 # ============================================================================
 
 __version__ = "15.0.2_Mac"
+# The program file's name is the version plus ".py" (15.0.2_Linux.py), so it is worked out here, never typed a
+# second time where it could drift from the version. _entry_script() uses it.
+_ENTRY_NAME = f"{__version__}.py"
 
 # PROG is how the help text spells the command you run.
 # Setting YTMUSIC_PROG=./ytmusic makes hints show the
@@ -590,233 +592,10 @@ _YTDLP_BOOTSTRAP = (
     "import sys; sys.path[:] = [p for p in sys.path if p not in ('', '.')]; "
     "import yt_dlp; sys.exit(yt_dlp.main())"
 )
-# The text of the small program mpv runs instead of plain yt-dlp.
-# _ytdlp_for_mpv() fills in the four __NAME__ placeholders and saves it
-# as "yt-dlp" inside mpv's private folder. What it does:
-#   split()       picks the yt-dlp options and the link out of mpv's call
-#   cache_file()  where the answer for one link is kept (resolved-*.json)
-#   load_fresh()  reuse a kept answer younger than 2 hours
-#   resolve()     run the real yt-dlp (with the EXTRA isolation options)
-#                 and work out when the stream link may be opened
-#   --ytm-prefetch LINK   called by the look-ahead helper: resolve early
-#   normal call   answer from the cache or resolve now, wait until the
-#                 link is ready, then print yt-dlp's JSON for mpv
-# It is a string, not code of this file, so it has no comments inside.
-_YTDLP_LAUNCHER_FOR_MPV = """\
-import sys
-sys.path[:] = [p for p in sys.path if p not in ('', '.')]
-import hashlib, json, os, subprocess, time
-HERE = __DIR__
-FIXED_WAIT = __WAIT__
-BOOT = __BOOT__
-EXTRA = __EXTRA__
-FALLBACK_WAIT, MAX_WAIT, TTL = 5.0, 30.0, 7200.0
-ARGS_FILE = os.path.join(HERE, 'ytdl-args.json')
-
-
-def trace(what):
-    if os.environ.get('YTMUSIC_TRACE', '').strip().lower() in ('', '0', 'false', 'no', 'off'):
-        return
-    try:
-        print('[trace] ytdl-launcher: ' + what, file=sys.stderr, flush=True)
-    except (OSError, ValueError):
-        return
-
-
-def split(args):
-    if '-J' not in args:
-        return None, None
-    if '--' in args:
-        i = args.index('--')
-        if len(args) - i == 2:
-            return args[:i], args[i + 1]
-        return None, None
-    if args and args[-1].startswith(('http://', 'https://')):
-        return args[:-1], args[-1]
-    return None, None
-
-
-def cache_file(opts, url):
-    digest = hashlib.sha256(json.dumps([opts, url]).encode('utf-8')).hexdigest()
-    return os.path.join(HERE, 'resolved-' + digest + '.json')
-
-
-def save(path, obj):
-    tmp = '%s.tmp%d' % (path, os.getpid())
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
-            json.dump(obj, fh)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
-def load_fresh(path):
-    try:
-        with open(path, encoding='utf-8') as fh:
-            entry = json.load(fh)
-        if time.time() - float(entry['created']) < TTL and isinstance(entry['text'], str):
-            return entry
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return None
-
-
-def forget(path):
-    # Delete a saved answer that must not be used again (one that was refused).
-    try:
-        os.unlink(path)
-    except FileNotFoundError:
-        pass
-    except OSError as exc:
-        trace('could not delete a refused answer (%s)' % type(exc).__name__)
-
-
-def resolve(opts, url):
-    proc = subprocess.run([sys.executable, '-c', BOOT] + EXTRA + list(opts) + ['--', url],
-                          stdout=subprocess.PIPE)
-    text = proc.stdout.decode('utf-8', 'replace')
-    now = time.time()
-    ready = now + (FALLBACK_WAIT if FIXED_WAIT is None else FIXED_WAIT)
-    if proc.returncode == 0 and FIXED_WAIT is None:
-        try:
-            info = json.loads(text)
-            formats = [info] + list(info.get('requested_formats') or [])
-            times = [f.get('available_at') for f in formats if isinstance(f, dict)]
-            times = [x for x in times if isinstance(x, (int, float)) and not isinstance(x, bool)]
-            if times:
-                ready = min(max(times) + 0.5, now + MAX_WAIT)
-        except (ValueError, AttributeError, TypeError) as exc:
-            trace('could not read when the stream is ready (%s); using the fixed wait'
-                  % type(exc).__name__)
-    return proc.returncode, text, ready
-
-
-# Every control character (0 to 31 and 127), line breaks included. mpv 0.42 refuses
-# the same set in a playlist-entry URL, and older mpv builds do not check at all.
-CONTROL_CHARS = frozenset([chr(code) for code in range(32)] + [chr(127)])
-# Free text that mpv never reads (descriptions, tags, comments). Their subtrees are
-# skipped, because they routinely contain line breaks. Every other string is checked,
-# so a field mpv does read cannot slip through by having an unexpected name.
-FREE_TEXT_FIELDS = frozenset(['description', 'tags', 'categories', 'comments'])
-MAX_ANSWER_DEPTH = 50
-
-
-def field_problem(value, depth):
-    if depth > MAX_ANSWER_DEPTH:
-        return 'nests deeper than 50 levels'
-    if isinstance(value, dict):
-        for name, item in value.items():
-            if name in FREE_TEXT_FIELDS:
-                continue
-            found = field_problem(item, depth + 1)
-            if found:
-                return found
-    elif isinstance(value, list):
-        for item in value:
-            found = field_problem(item, depth + 1)
-            if found:
-                return found
-    elif isinstance(value, str) and not CONTROL_CHARS.isdisjoint(value):
-        return ('contains a line break or control character in a field mpv reads '
-                '(the CVE-2026-123095 injection pattern)')
-    return None
-
-
-# Why mpv must not get this yt-dlp answer: a short reason, or None if it may.
-def answer_problem(text):
-    try:
-        answer = json.loads(text)
-    except (ValueError, RecursionError):
-        return 'is not valid JSON, or nests too deeply'
-    return field_problem(answer, 0)
-
-
-def note_refusal(problem, url):
-    # Leave the reason in this session's folder, where the player reads it (MpvSession.refusal_note
-    # for the latest one, refusal_log.read_session_refusals for the list that marks queue entries).
-    entry = {'time': time.time(), 'reason': problem, 'url': url[:300]}
-    try:
-        save(os.path.join(HERE, 'ytdl-refusal.json'), entry)
-        log_path = os.path.join(HERE, 'ytdl-refusals.jsonl')
-        if not os.path.exists(log_path) or os.path.getsize(log_path) < 65536:
-            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, 'O_NOFOLLOW', 0), 0o600)
-            with os.fdopen(fd, 'a', encoding='utf-8') as fh:
-                fh.write(json.dumps(entry) + '\\n')
-    except (OSError, TypeError, ValueError) as exc:
-        trace('could not record the refusal (%s)' % type(exc).__name__)
-
-
-argv = sys.argv[1:]
-if len(argv) == 2 and argv[0] == '--ytm-prefetch':
-    try:
-        with open(ARGS_FILE, encoding='utf-8') as fh:
-            opts = json.load(fh)
-    except (OSError, ValueError):
-        sys.exit(3)
-    if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
-        sys.exit(3)
-    path = cache_file(opts, argv[1])
-    kept = load_fresh(path)
-    if kept is not None:
-        if answer_problem(kept['text']) is None:
-            sys.exit(0)
-        forget(path)                     # kept, but refused: never used again
-    for name in os.listdir(HERE):
-        if name.startswith('resolved-') and load_fresh(os.path.join(HERE, name)) is None:
-            try:
-                os.unlink(os.path.join(HERE, name))
-            except OSError as exc:
-                trace('could not delete an old look-ahead answer (%s)' % type(exc).__name__)
-    code, text, ready = resolve(opts, argv[1])
-    if code == 0 and text.strip():
-        if answer_problem(text) is not None:
-            trace('look-ahead: a refused answer is not kept')
-            sys.exit(1)
-        save(path, {'created': time.time(), 'ready_at': ready, 'text': text})
-    sys.exit(code)
-
-opts, url = split(argv)
-if url is None:
-    sys.argv[1:1] = EXTRA
-    import yt_dlp
-    sys.exit(yt_dlp.main())
-
-try:
-    save(ARGS_FILE, opts)
-except (OSError, TypeError, ValueError) as exc:
-    trace('could not save the options for the look-ahead helper (%s); '
-          'the next track is not fetched early' % type(exc).__name__)
-cache_path = cache_file(opts, url)
-entry = load_fresh(cache_path)
-if entry is not None and answer_problem(entry['text']) is not None:
-    forget(cache_path)                   # a kept answer that fails the check is never used
-    trace('a kept answer was refused; asking yt-dlp again')
-    entry = None
-if entry is not None:
-    text, ready = entry['text'], float(entry.get('ready_at') or 0)
-else:
-    code, text, ready = resolve(opts, url)
-    if code != 0:
-        sys.stdout.buffer.write(text.encode('utf-8'))
-        sys.exit(code)
-problem = answer_problem(text)
-if problem is not None:
-    print('ytdl-launcher: refused a yt-dlp answer that ' + problem, file=sys.stderr, flush=True)
-    note_refusal(problem, url)
-    sys.exit(1)
-delay = min(ready - time.time(), MAX_WAIT)
-if delay > 0:
-    time.sleep(delay)
-sys.stdout.buffer.write(text.encode('utf-8'))
-sys.stdout.flush()
-sys.exit(0)
-"""
+# How long mpv's yt-dlp launcher waits for the real yt-dlp to answer for one link before it stops it
+# (and everything it started). The launcher itself is ytmusic_cli/ytdl_launcher.py; yt-dlp normally
+# answers in a few seconds, and its own network time-out is 20 s per try.
+_YTDLP_RESOLVE_TIMEOUT = 90.0
 _MAX_STREAM_WAIT = 30.0
 _PREFETCH_AHEAD = 2
 _PREFETCH_POLL = 2.0
@@ -861,7 +640,13 @@ _PLAYBACK_VERIFY_SECONDS = 25.0
 _PLAYBACK_RETRY_DELAY = 5.0
 _PLAYBACK_RETRY_MAX = 3
 _MPV_REPLY_TIMEOUT = 5.0
-_ORPHAN_MIN_AGE = 15.0
+# How long open_persistent waits for a new mpv's socket to appear. Named here because the cleanup's age floor is
+# worked out from it (next line): the two must never drift apart.
+_MPV_SOCKET_WAIT = 20.0
+# A tagged mpv younger than this is never stopped as "stray". It is longer than _MPV_SOCKET_WAIT on purpose: until
+# its socket appears, a player that is still starting is not yet remembered as the live session, so its age is the
+# only thing that protects it from another command's cleanup (before: 15 s, shorter than the 20 s it may need).
+_ORPHAN_MIN_AGE = _MPV_SOCKET_WAIT + 10.0
 _FFMPEG_TIMEOUT = 600.0
 
 _DL_NORMAL_THREADS = 2

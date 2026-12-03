@@ -1,6 +1,6 @@
 """Refused yt-dlp answers: reading what the launcher recorded, and the saved log.
 
-When the yt-dlp launcher that mpv runs (text in constants._YTDLP_LAUNCHER_FOR_MPV) refuses
+When the yt-dlp launcher that mpv runs (ytmusic_cli/ytdl_launcher.py) refuses
 an answer, it appends one line to ytdl-refusals.jsonl in mpv's private session folder. This
 module turns those lines into three things:
 

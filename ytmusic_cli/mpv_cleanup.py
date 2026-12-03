@@ -388,7 +388,8 @@ def _reap_orphan_mpv() -> None:
     "1" for the kept-alive player, "fg-<pid>" for a --no-keep-alive one.
     A kept-alive mpv is spared if it is the remembered live session. A
     foreground mpv is spared while its owner process is alive. Anything
-    younger than 15 seconds, or whose age cannot be read, is spared. The
+    younger than _ORPHAN_MIN_AGE (30 seconds, longer than the wait for a new
+    mpv's socket), or whose age cannot be read, is spared. The
     processes are found through /proc on Linux and through psutil on a Mac
     (14.1.3_Mac); the rules that decide are the same, and are listed at the
     top of this section. On a Mac without psutil it says so, once a day.

@@ -16,6 +16,8 @@ MODULE MAP (15.0.2)   (the window, ytmusic_gui, has its own map in its __init__.
     hardening.py      3, 5       input checks, program paths, _trace, URLs
     tool_commands.py  3          how yt-dlp and mpv are started safely: trusted
                                  programs, no outside config files, their options
+    ytdl_launcher.py  3          the program mpv runs instead of plain yt-dlp (read as text by
+                                 tool_commands and saved into mpv's private folder; never imported)
     help_text.py      3b         the `help <topic>` texts
     models.py         4          SearchResult, QueueEntry, AlbumResolution
     secret_files.py   2, 5b      --auth and AcoustID key files
@@ -83,4 +85,8 @@ MODULE MAP (15.0.2)   (the window, ytmusic_gui, has its own map in its __init__.
 Overview: Beginner Guide, chapter "ytmusic_cli/__init__.py".
 """
 
-__version__ = "15.0.2_Mac"
+# The version is written once, in constants.py (the update check and the bump tool read it there); this
+# name only passes it on, so `ytmusic_cli.__version__` can never differ from the one the program prints.
+from .constants import __version__
+
+__all__ = ["__version__"]

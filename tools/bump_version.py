@@ -363,12 +363,18 @@ def verify(root: Path, plan: Plan) -> list[str]:
     if constants is None:
         problems.append("ytmusic_cli/constants.py is missing or unreadable")
     else:
-        for name, want in (("__version__", f"{plan.new}_{plan.platform}"), ("_ENTRY_NAME", entry)):
-            match = re.search(rf'^{name} = "([^"]+)"', constants, re.M)
-            if match is None:
-                problems.append(f"constants.py: could not read {name}")
-            elif match.group(1) != want:
-                problems.append(f"constants.py: {name} is {match.group(1)!r}, expected {want!r}")
+        match = re.search(r'^__version__ = "([^"]+)"', constants, re.M)
+        want = f"{plan.new}_{plan.platform}"
+        if match is None:
+            problems.append("constants.py: could not read __version__")
+        elif match.group(1) != want:
+            problems.append(f"constants.py: __version__ is {match.group(1)!r}, expected {want!r}")
+        # The entry file's name and the package's version are worked out from __version__, never typed again.
+        if not re.search(r'^_ENTRY_NAME = f"\{__version__\}\.py"$', constants, re.M):
+            problems.append('constants.py: _ENTRY_NAME is no longer f"{__version__}.py"')
+    init_text = read_text(root / "ytmusic_cli" / "__init__.py")
+    if init_text is None or re.search(r'^__version__\s*=', init_text, re.M):
+        problems.append("ytmusic_cli/__init__.py must import __version__ from constants.py, not set its own")
     problems.extend(f"document checker: {line}" for line in check_docs(root))
     return problems
 

@@ -250,7 +250,8 @@ def main() -> int:
         constants = (work / "ytmusic_cli" / "constants.py").read_text(encoding="utf-8")
         check("4c the code reports the new version and entry file name",
               f'__version__ = "{patch_version}_{platform}"' in constants
-              and f'_ENTRY_NAME = "{patch_version}_{platform}.py"' in constants)
+              and '_ENTRY_NAME = f"{__version__}.py"' in constants
+              and '__version__ = "' not in (work / "ytmusic_cli" / "__init__.py").read_text(encoding="utf-8"))
         launcher = (work / "ytmusic").read_text(encoding="utf-8")
         check("4d the launcher runs the renamed self-check", f"stress_{new_under}.py" in launcher
               and f"stress_{under}.py" not in launcher)
