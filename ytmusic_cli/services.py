@@ -8,7 +8,7 @@ import contextlib
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, _RAW_ID_RE, AUDIO_FORMATS,
@@ -22,6 +22,8 @@ from .hardening import (
 from .tool_commands import _ytdlp_isolated
 from .download import _check_ytdlp_version
 from .models import QueueEntry, SearchResult
+from . import updates
+from .updates import UpdateStatus
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import LastSearch, library_root_from_arg, PersistentQueue
 from .mpv_cleanup import _reap_orphan_mpv
@@ -1017,3 +1019,23 @@ def notes_import(path: str, root: Path, *, replace: bool = False, with_audio: bo
     """A bundle's notes and tracks into yours. Called by: the window (File > Import notes)."""
     from .notes_bundle import import_bundle
     return import_bundle(Path(path), root, replace=replace, with_audio=with_audio, store=_NOTES)
+
+
+# ---- updates: the window's Update button ----------------------------------
+# The same checks and the same install as `./ytmusic update` (updates.py decides everything).
+
+def check_updates(log: Callable[[str], None]) -> UpdateStatus:
+    """updates.check() for this copy: whether a newer, signed version is waiting; every line to `log`.
+
+    A refusal is in status.blocked_reason; UpdateError is raised only when git breaks.
+    Called by: check_work() (main_window.py).
+    """
+    return updates.check(log=log)
+
+
+def apply_update(status: UpdateStatus, log: Callable[[str], None]) -> int:
+    """updates.apply_update(): install the commit `status` names; 0 done, 2 refused, 3 failed.
+
+    The window has already asked. Called by: apply_work() (main_window.py).
+    """
+    return updates.apply_update(status, log=log)

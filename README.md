@@ -27,7 +27,7 @@ Open the window (needs a desktop session): `./ytmusic gui`.
 
 For an app icon in ~/Applications, run `python3 install.py --app` (QUICK START.md has the details).
 
-To update a git copy: `git pull`, then `python3 install.py`.
+To update: `./ytmusic update --check` reports whether a new version is waiting, and `./ytmusic update` installs it after asking. The window has an Update button. QUICK START.md, "Updating the tool", has the details and the one-time step for an older copy.
 
 Prefer to do it by hand? QUICK START.md has the manual setup as option 1.
 

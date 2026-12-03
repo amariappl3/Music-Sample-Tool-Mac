@@ -544,6 +544,16 @@ _TRUSTED_FFPROBE = ("/usr/bin/ffprobe", "/usr/local/bin/ffprobe", "/opt/homebrew
 _TRUSTED_FPCALC = ("/usr/bin/fpcalc", "/usr/local/bin/fpcalc", "/opt/homebrew/bin/fpcalc")
 _TRUSTED_GPG_DIRS = ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin")
 _TRUSTED_NOTIFY = ("/usr/bin/notify-send", "/usr/local/bin/notify-send")
+_TRUSTED_GIT = ("/usr/bin/git", "/usr/local/bin/git", "/opt/homebrew/bin/git")
+_TRUSTED_SSH_KEYGEN = ("/usr/bin/ssh-keygen", "/usr/local/bin/ssh-keygen", "/opt/homebrew/bin/ssh-keygen")
+
+# `update` (updates.py) fetches only from this address and branch, whatever .git/config says, and
+# applies a commit only when it is signed by a key listed in the signers file (an ssh
+# allowed-signers file in the package folder, read from the copy already installed).
+# Each copy (Linux, Mac) has its own address; updates.py itself is the same in both.
+UPDATE_URL = "https://github.com/amariappl3/Music-Sample-Tool-Mac.git"
+UPDATE_BRANCH = "main"
+UPDATE_SIGNERS_NAME = "update-signers"
 _YTDL_EXTRACTOR_ARG_KEYS = frozenset({
     "player_client", "player_skip", "skip", "lang", "formats", "po_token",
     "visitor_data", "data_sync_id", "player_js_variant", "fetch_pot",

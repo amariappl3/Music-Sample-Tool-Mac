@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup, QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
@@ -35,6 +35,7 @@ from .results_view import ResultsView
 from .common import plain_label
 from .search_panel import SearchPanel
 from .sidebar import BROWSE, DOWNLOADS, HELP, LISTEN, LOGINS, PAGES, Sidebar
+from .update_dialog import UpdateDialog
 from .workers import JobRunner
 
 _STATUS_MS = 8000
@@ -62,6 +63,9 @@ Ctrl+Q                close the window (the music keeps playing)
 
 class MainWindow(QMainWindow):
     """The whole window. Create it on the window's thread, then call start()."""
+
+    #: One line from the updater; emitted on the update runner's thread (see update_app()).
+    update_line = Signal(str)
 
     def __init__(self, ui: QtUI, *, outdir: str, auth: Optional[str], use_tracker: bool) -> None:
         """Build the panels and runners. Nothing slow happens here (see start())."""
@@ -92,7 +96,9 @@ class MainWindow(QMainWindow):
         self.poll = JobRunner("poll", self)
         self.logins_runner = JobRunner("logins", self)
         self.convert_runner = JobRunner("convert", self)      # its own: a long conversion must not hold up the queue
-        self._runners = (self.work, self.player, self.poll, self.logins_runner, self.convert_runner)
+        self.update_runner = JobRunner("update", self)        # its own: an install takes minutes
+        self._runners = (self.work, self.player, self.poll, self.logins_runner, self.convert_runner,
+                         self.update_runner)
 
         self.sidebar = Sidebar()
         login = self.sidebar.login.value
@@ -153,7 +159,15 @@ class MainWindow(QMainWindow):
         self.log_button.setAutoRaise(True)
         self.log_button.setToolTip("Show or hide the message log (Ctrl+L)")
         self._unseen_problems = 0
+        self.update_button = QToolButton()
+        self.update_button.setObjectName("updateButton")
+        self.update_button.setAutoRaise(True)
+        self.update_button.setText("Update")
+        self.update_button.setToolTip("Check for updates (File > Check for updates ...)")
+        self._updating = False
+        self._update_dialog: Optional[UpdateDialog] = None
         self.statusBar().addPermanentWidget(self.busy_label)
+        self.statusBar().addPermanentWidget(self.update_button)
         self.statusBar().addPermanentWidget(self.log_button)
 
     def _connect_signals(self, ui: QtUI) -> None:
@@ -180,6 +194,8 @@ class MainWindow(QMainWindow):
         self.browse.view.focus_changed.connect(lambda: self._note_follow(self.browse.view))
         self.queue.entries.currentItemChanged.connect(lambda *_: self._note_follow_queue())
         self.log_button.clicked.connect(lambda: self.log_action.toggle())
+        self.update_button.clicked.connect(self.update_app)
+        self.update_line.connect(self._update_line_arrived)
 
     @staticmethod
     def _page(title: str, widget: QWidget) -> QWidget:
@@ -197,6 +213,8 @@ class MainWindow(QMainWindow):
         """File, View, Playback, Logins and Help. Every action is also reachable without the mouse."""
         bar = self.menuBar()
         file_menu = bar.addMenu("&File")
+        self.update_action = file_menu.addAction("&Check for updates ...")
+        self.update_action.triggered.connect(self.update_app)
         self.settings_action = file_menu.addAction("&Settings ...")
         self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
         self.settings_action.triggered.connect(self.edit_settings)
@@ -611,12 +629,122 @@ class MainWindow(QMainWindow):
 
         self.work.submit(work, ready, failed, "Start-up", keep_on_esc=True)
 
+    # ---- updates --------------------------------------------------------
+    # The check and the install run on their own runner (a long install must not hold up searches),
+    # and every line the updater writes reaches the dialog through the update_line signal: emitted on
+    # the runner's thread, delivered on the window's thread, in order, before the job's on_done.
+
+    def update_app(self) -> None:
+        """File > Check for updates ..., or the Update button: check on the update runner, then ask."""
+        if self._updating:
+            self._show_update_dialog()
+            return
+        self._set_updating(True, "Checking ...")
+        if self._update_dialog is not None:
+            self._update_dialog.deleteLater()
+        self._update_dialog = UpdateDialog(self)
+        self._show_update_dialog()
+
+        def check_work() -> services.UpdateStatus:
+            """Worker part: services.check_updates(), each line sent to the dialog as it arrives."""
+            return services.check_updates(self.update_line.emit)
+
+        self.update_runner.submit(check_work, self._update_checked, self._update_failed, "Check for updates")
+
+    def _update_checked(self, status: object) -> None:
+        """Window part: say what the check found; when an update is waiting, ask, then install it."""
+        if not isinstance(status, services.UpdateStatus):
+            self._update_failed("Unexpected answer from the updater.", True)
+            return
+        if status.blocked_reason:
+            self.report(f"Update: {status.blocked_reason}", True)
+            self._update_finished(f"Not updated: {status.blocked_reason}")
+            return
+        if not status.behind:
+            self.report(f"Update: up to date ({status.current}).")
+            self._update_finished(f"Up to date ({status.current}).")
+            return
+        answer = QMessageBox.question(
+            self, "Update",
+            f"Install {status.latest}? (This is {status.current}.)\n"
+            f"Commit {(status.commit or '')[:12]}, signed by a key in {status.source.signers_name}.\n\n"
+            "Installing can take several minutes, and the window cannot be closed until it ends. "
+            "Afterwards, close and reopen the window to use the new version. "
+            "A player that is running keeps playing.")
+        if answer != QMessageBox.StandardButton.Yes:
+            self._update_finished("Cancelled; nothing was changed.")
+            return
+        self._set_updating(True, "Updating ...")
+
+        def apply_work() -> int:
+            """Worker part: services.apply_update(), each line sent to the dialog as it arrives."""
+            return services.apply_update(status, self.update_line.emit)
+
+        self.update_runner.submit(apply_work, self._update_applied, self._update_failed, "Update")
+
+    def _update_applied(self, code: object) -> None:
+        """Window part: say how the install ended; after a success, turn the panels off until a restart.
+
+        The modules already loaded are the old version, and the ones loaded later would be the new
+        one, so nothing more is run in this window: it asks to be closed and reopened.
+        """
+        if code == 0:
+            self.search.set_ready(None, None)
+            self.downloads.set_ready(None)
+            self.browse.set_ready(None)
+            self.report("Update installed. Close and reopen the window (Ctrl+Q) to use the new version.", True)
+            self._update_finished("Installed. Close and reopen the window (Ctrl+Q) to use the new version; "
+                                  "until then searching, downloading and browsing are off.", done=True)
+        elif code == 2:
+            self._update_finished("Refused; nothing was changed. The reason is above.")
+        else:
+            self.report("Update: failed; see the update window for what state the folder is in.", True)
+            self._update_finished("Failed. The lines above say what state the folder was left in.")
+
+    def _update_failed(self, message: str, bug: bool = False) -> None:
+        """Window part: the update job raised (UpdateError, or a bug when `bug`); show why."""
+        self.report(f"Update: {message}", True)
+        self._update_finished(("Unexpected error: " if bug else "") + message)
+
+    def _update_finished(self, message: str, done: bool = False) -> None:
+        """End the run: the message in the dialog, the button usable again (unless an update is installed)."""
+        self._set_updating(False, "Update")
+        if done:
+            self.update_button.setEnabled(False)
+            self.update_action.setEnabled(False)
+        if self._update_dialog is not None:
+            self._update_dialog.finished(message)
+
+    def _set_updating(self, busy: bool, label: str) -> None:
+        """Mark an update check or install as running (or not) on the button and the menu."""
+        self._updating = busy
+        self.update_button.setText(label)
+        self.update_button.setEnabled(not busy)
+        self.update_action.setEnabled(not busy)
+
+    def _show_update_dialog(self) -> None:
+        """Show this run's update dialog and bring it to the front."""
+        if self._update_dialog is not None:
+            self._update_dialog.show()
+            self._update_dialog.raise_()
+
+    def _update_line_arrived(self, line: str) -> None:
+        """Window part: one line from the updater into the dialog."""
+        if self._update_dialog is not None:
+            self._update_dialog.append(line)
+
     def closeEvent(self, event: QCloseEvent) -> None:
         """Closing: stop the timers, release waiting questions, stop the runners.
 
         The player keeps playing (keep-alive); the window says so in the log
         if it is running.
         """
+        if self._updating:
+            event.ignore()
+            self._show_update_dialog()
+            QMessageBox.information(self, "Update", "An update is still running. The window can be "
+                                    "closed when it ends (the update window says when).")
+            return
         self.notes.close_editing()
         self._write_note_copies(now=True)
         self.player_bar.stop_polling()

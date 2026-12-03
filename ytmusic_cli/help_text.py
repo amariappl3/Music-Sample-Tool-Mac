@@ -456,6 +456,75 @@ WHAT THE OPTIONS MEAN
 More detail: `{prog} help playback`, `help queue`, `help download`,
 `help security`.
 """,
+    "update": """\
+UPDATE
+
+    {prog} update                check; if a new version is waiting, ask, then install it
+    {prog} update --check        only report (exit 10 when an update is waiting)
+    {prog} update --dry-run      run every check the install runs, then stop
+    {prog} update --yes          install without asking (needed with --json,
+                                 or when there is no terminal to ask in)
+
+The window does the same: File > Check for updates ..., or the Update
+button on the status bar.
+
+WHERE UPDATES COME FROM
+    One branch (main) of one fixed address, UPDATE_URL in
+    ytmusic_cli/constants.py, over https. Your .git/config (its
+    `origin`), ~/.gitconfig and /etc/gitconfig are not used, so they
+    cannot point the update somewhere else.
+
+WHAT IS INSTALLED
+    Only a commit that is
+      - signed by an ssh key listed in update-signers (the copy of that
+        file you already have, never the one being fetched),
+      - a newer version than yours (an older one is refused), and
+      - a fast-forward of your copy (your own commits are never lost).
+    New commits that keep the same version are not installed: an update
+    is a new version.
+
+SAFETY
+    An update is refused, with one sentence saying why, when:
+      - it runs as root
+      - the package folder, a folder above it, or anything inside it
+        (.git and its hooks included, .venv excepted) is a link, belongs
+        to another account, or can be changed by another account
+      - update-signers is missing
+      - you are not on main, or a tracked file has uncommitted changes
+        (untracked files are fine)
+      - another update is running, or the background downloader is
+        running (stop it: {prog} download --stop)
+    Everything is checked again just before the install, and the commit
+    that was checked is the one installed: nothing is fetched twice.
+
+WHAT IT DOES
+    1. git merge --ff-only <the checked commit>
+    2. confirm the folder is that commit, with the version offered
+    3. python install.py (its output is shown as it runs)
+    4. if install.py fails: put the folder back on your old commit and
+       run install.py again, so the libraries match the code
+    Then close and reopen the program (the window turns searching and
+    downloading off until you do, so old and new code never mix).
+
+    git is run from /usr/bin, /usr/local/bin or /opt/homebrew/bin, with hooks off, no
+    submodules and no questions; each step has a time limit.
+
+SIGNING A RELEASE (for whoever publishes updates)
+    ssh-keygen -t ed25519 -f ~/.ssh/ytmusic-release
+    Put one line in update-signers:
+        you@example.com namespaces="git" <the contents of ~/.ssh/ytmusic-release.pub>
+    Commit it, then sign each release commit:
+        git -c gpg.format=ssh -c user.signingkey="$HOME/.ssh/ytmusic-release" commit -S ...
+
+EXIT CODES
+    0   up to date, installed, or cancelled
+    2   refused (nothing was changed)
+    3   failed (the message says what state the folder is in)
+    10  an update is waiting (--check only)
+    1   any other error, as for every command
+
+See also: {prog} help overview (the Updating section).
+""",
     "playback": """\
 PLAYBACK
 

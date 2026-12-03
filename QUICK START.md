@@ -170,7 +170,24 @@ From the package folder:
 
 ## Updating the tool
 
-If the package came from git, update it like this:
+The tool can check for and install its own updates:
+
+    ./ytmusic update --check     # only reports; exit code 10 means an update is waiting
+    ./ytmusic update --dry-run   # runs every check the install would run, then stops
+    ./ytmusic update             # if a newer version is waiting, asks, then installs it
+
+The window does the same: **File > Check for updates ...**, or the **Update** button on the status bar.
+
+What an update does:
+
+- It fetches only from the project's fixed address and branch (`main` of `https://github.com/amariappl3/Music-Sample-Tool-Mac.git`). Your `.git/config` is not used, so it cannot point the update somewhere else.
+- It installs only a commit that is **signed by a key listed in `update-signers`** (the copy you already have, not the one being fetched), that is a **newer version** than yours, and that can be added to your copy as a fast-forward. Your own commits are never lost.
+- It then runs `python3 install.py`. If that fails, the folder goes back to your old commit and the install runs again, so the libraries match the code.
+- Close and reopen the window afterwards to use the new version. A player that is running keeps playing.
+
+An update is refused, with one sentence saying why, when it runs as root, the package folder or anything in it can be changed by another account, `update-signers` is missing, you are not on `main`, a tracked file has changes you made by hand, another update is running, or the background downloader is running (stop it with `./ytmusic download --stop`). Nothing is changed when an update is refused.
+
+**One-time step:** a copy made before this command existed has no `ytmusic update`. Update that copy once by hand, then use the command:
 
     cd <package folder>
     git status           # should show nothing you changed by hand
@@ -180,7 +197,7 @@ If the package came from git, update it like this:
 
 - Your music library and saved logins are outside the repository (see `.gitignore`), so `git pull` does not touch them.
 - If `git status` lists files you changed, save or commit them first, or `git pull` may refuse.
-- The `updates/` folder has the notes for each version.
+- The `updates/` folder has the notes for each version. `CHANGELOG.md` has the full change log.
 
 ## Updating the libraries
 

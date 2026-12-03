@@ -695,6 +695,20 @@ def _build_parser() -> argparse.ArgumentParser:
                                     "like every command.")
     _add_library_opts(gw)
 
+    up = sub.add_parser("update", help="Check for and install a new version (see `help update`)",
+                        description="Fetch the newest version from the project's fixed address, and "
+                                    "install it (after asking) only when it is newer and signed by a "
+                                    "known key. Exit codes: 0 up to date / installed / cancelled, "
+                                    "2 refused, 3 failed, 10 an update is waiting (--check).")
+    up_mode = up.add_mutually_exclusive_group()
+    up_mode.add_argument("--check", action="store_true",
+                         help="Only report; exit 10 when an update is waiting")
+    up_mode.add_argument("--dry-run", action="store_true", dest="dry_run",
+                         help="Run every check the install runs, then stop; change nothing")
+    up.add_argument("--yes", action="store_true",
+                    help="Install without asking (needed with --json or without a terminal)")
+    _add_output_opts(up)
+
     return p
 
 
@@ -887,6 +901,10 @@ def _run_command(args: argparse.Namespace, use_json: bool, auth_path: Optional[s
         # Local files only (ffmpeg): no login is prepared and nothing is asked of YouTube.
         from .commands_convert import _cmd_convert
         return _cmd_convert(args, use_json)
+    if args.command == "update":
+        # git and install.py only: no login is prepared and nothing is asked of YouTube.
+        from .commands_update import _cmd_update
+        return _cmd_update(args, use_json)
     if args.command == "note":
         # Local (notes.json): no login is prepared. auth_path is the checked --auth.
         from .commands_notes import _cmd_note
