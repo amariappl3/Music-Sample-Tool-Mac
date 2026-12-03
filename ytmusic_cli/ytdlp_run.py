@@ -26,7 +26,7 @@ from .hardening import (
 )
 from .tool_commands import _ytdlp_isolated
 from .ui import get_ui
-from .cookie_files import _cookie_copy, _ydl_cookie_opts
+from .cookie_files import _cookie_copy, _login_setting, _ydl_cookie_opts
 from .login_errors import _ask_cookie_fallback, _fallback_login, _login_problem
 
 
@@ -562,7 +562,7 @@ def _ytdlp_flat_playlist(playlist_id: str) -> tuple[list[dict[str, Any]], str]:
         "extract_flat": "in_playlist", "skip_download": True, "socket_timeout": 30,
     }
     try:
-        with _cookie_copy(os.environ.get("MPV_YTDL_COOKIES", "")) as chosen:
+        with _cookie_copy(_login_setting()) as chosen:
             opts.update(_ydl_cookie_opts(chosen))
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(f"{BASE_URL}/playlist?list={playlist_id}",

@@ -37,7 +37,7 @@ from .storage import (
     _write_last_socket,
 )
 from .mpv_cleanup import _import_psutil, _reap_orphan_mpv, _remove_socket_dir
-from .cookie_files import _cookie_copy
+from .cookie_files import _cookie_copy, _login_setting
 from .ytdlp_run import _check_mpv_version
 from .ui import get_ui
 from .login_errors import _residual_note
@@ -1272,7 +1272,7 @@ def _probe_stream_error(url: str) -> str:
         _validate_host(url)
         cmd = [*_ytdlp_command(), "--ignore-config", "--no-warnings", "-J",
                "--flat-playlist", "--format", "bestaudio/best", "--no-playlist"]
-        with _cookie_copy(os.environ.get("MPV_YTDL_COOKIES", "")) as chosen:
+        with _cookie_copy(_login_setting()) as chosen:
             if chosen is not None:
                 flag = "--cookies-from-browser" if chosen[0] == "browser" else "--cookies"
                 cmd += [flag, chosen[1]]

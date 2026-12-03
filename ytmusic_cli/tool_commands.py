@@ -249,7 +249,7 @@ def _ytdlp_for_mpv(private_dir: Path) -> str:
             private_dir, _stream_wait_seconds(), _YTDLP_BOOTSTRAP,
             list(_ytdlp_module_isolation_flags()) if _ytdlp_isolated() else [])
         script = (f'#!/bin/sh\nexec {shlex.quote(sys.executable)} '
-                  f'-c {shlex.quote(bootstrap)} "$@"\n')
+                  f'-P -c {shlex.quote(bootstrap)} "$@"\n')
         try:
             fd = os.open(launcher, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                          | getattr(os, "O_NOFOLLOW", 0), 0o700)
@@ -276,7 +276,7 @@ def _ytdlp_command() -> list[str]:
     Called by: _probe_stream_error().
     """
     if _yt_dlp_installed():
-        return [sys.executable, "-c", _YTDLP_BOOTSTRAP]
+        return [sys.executable, "-P", "-c", _YTDLP_BOOTSTRAP]
     return [_resolve_ytdlp()]
 
 

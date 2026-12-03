@@ -146,7 +146,8 @@ if [ "${1:-}" = "selfcheck" ]; then
     done
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
-    exec "$PY" "$DIR/tests/stress_15_0_2.py" --quick --offline "$@"
+    # -P: the tests folder is not put first on the search path (it is checked above, but need not be trusted twice).
+    exec "$PY" -P "$DIR/tests/stress_15_0_2.py" --quick --offline "$@"
 fi
 
 # exec replaces this shell with the program, so its exit code is the result.

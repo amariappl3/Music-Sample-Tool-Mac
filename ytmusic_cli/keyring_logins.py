@@ -71,20 +71,38 @@ _COOKIE_PROFILE_MAGIC = b"YTMCOOKIE1"
 # never holds one, and a new password is never taken from an earlier unlock.
 _SESSION_PASSWORD: bytearray = bytearray()
 _HELD = threading.local()                  # .depth > 0 while this thread is inside _hold_typed_password()
+# One thread at a time may hold a typed password (the buffer above is shared, so two holders would mix their
+# passwords, and a thread that holds nothing must never be handed one). _HOLDER is that thread's id, or None.
+_HOLD_LOCK = threading.RLock()
+_HOLDER: Optional[int] = None
+# Which thread opened each file in _UNLOCKED_COPIES, so a job that finishes deletes its own logins and not those
+# another job (another thread of the window) has just opened.
+_COPY_OWNERS: dict[Path, int] = {}
 
 
-def _clear_session_password() -> None:
-    """Overwrite the in-process password copy (when a block ends, the password is wrong, or the app exits).
+def _wipe_session_password() -> None:
+    """Overwrite the in-process password copy, whoever holds it.
 
-    Called by: atexit, _hold_typed_password(), _ask_new_password(), _open_cookie_profile(),
-    _unlock_keyring_login(), _forget_kept_passwords().
+    Called by: atexit, _clear_session_password(), _hold_typed_password().
     """
     for index in range(len(_SESSION_PASSWORD)):
         _SESSION_PASSWORD[index] = 0
     _SESSION_PASSWORD.clear()
 
 
-atexit.register(_clear_session_password)
+def _clear_session_password() -> None:
+    """Wipe the password held by this thread (the password is wrong, or a new one is about to be typed).
+
+    A thread that is not the holder leaves another thread's password alone.
+    Called by: _ask_new_password(), _open_cookie_profile(), _unlock_keyring_login(), _forget_kept_passwords().
+    """
+    holder = _HOLDER
+    if holder is not None and holder != threading.get_ident():
+        return
+    _wipe_session_password()
+
+
+atexit.register(_wipe_session_password)
 
 
 @contextlib.contextmanager
@@ -96,12 +114,20 @@ def _hold_typed_password() -> Iterator[None]:
     not a third time. Outside such a block, nothing typed is kept.
     Called by: cookies_command._encrypt_old_profile().
     """
+    global _HOLDER
+    outermost = getattr(_HELD, "depth", 0) == 0
+    if outermost:
+        _HOLD_LOCK.acquire()                  # another thread's block must finish first
+        _HOLDER = threading.get_ident()
     _HELD.depth = getattr(_HELD, "depth", 0) + 1
     try:
         yield
     finally:
         _HELD.depth -= 1
-        _clear_session_password()
+        _wipe_session_password()
+        if outermost:
+            _HOLDER = None
+            _HOLD_LOCK.release()
 
 
 def _unlocked_dir() -> Path:
@@ -140,6 +166,7 @@ def _track_unlocked(path: Path) -> None:
         if not _UNLOCKED_COPIES:
             atexit.register(_delete_unlocked_copies)
         _UNLOCKED_COPIES.append(path)
+        _COPY_OWNERS[path] = threading.get_ident()
     _write_owner_list()
 
 
@@ -299,17 +326,22 @@ def _write_unlocked(data: bytes) -> Path:
     return path
 
 
-def _delete_unlocked_copies() -> None:
-    """Delete the opened-login files of this command. Runs at exit (atexit).
+def _delete_unlocked_copies(*, mine_only: bool = False) -> None:
+    """Delete the opened-login files of this command: all of them (at exit, window closing), or with
+    `mine_only` just those this thread opened (a job in the window ending while other jobs are running).
 
-    Called by: atexit, registered by _track_unlocked(); and early, once mpv has
-    its own copy, by _mpv_login_env() (commands_player).
+    Called by: atexit, registered by _track_unlocked(); early, once mpv has its own copy, by
+    _mpv_login_env() (commands_player, mine_only); and by MainWindow.closeEvent() (ytmusic_gui).
     """
+    me = threading.get_ident()
     while True:
         with _UNLOCKED_LOCK:                      # take one at a time: another thread may be emptying the list too
-            if not _UNLOCKED_COPIES:
+            path = next((p for p in reversed(_UNLOCKED_COPIES)
+                         if not mine_only or _COPY_OWNERS.get(p) == me), None)
+            if path is None:
                 break
-            path = _UNLOCKED_COPIES.pop()
+            _UNLOCKED_COPIES.remove(path)
+            _COPY_OWNERS.pop(path, None)
         with contextlib.suppress(OSError):
             path.unlink()
     _write_owner_list()
@@ -324,6 +356,7 @@ def _delete_unlocked_copy(text: str) -> None:
         mine = [path for path in _UNLOCKED_COPIES if str(path) == text]
         for path in mine:
             _UNLOCKED_COPIES.remove(path)
+            _COPY_OWNERS.pop(path, None)
     for path in mine:
         with contextlib.suppress(OSError):
             path.unlink()
@@ -338,6 +371,7 @@ def _hand_over_unlocked(text: Optional[str]) -> None:
     with _UNLOCKED_LOCK:
         for path in [path for path in _UNLOCKED_COPIES if str(path) == text]:
             _UNLOCKED_COPIES.remove(path)
+            _COPY_OWNERS.pop(path, None)
     _write_owner_list()
 
 
@@ -433,7 +467,7 @@ def _ask_password(prompt: str) -> str:
     typed in the block is handed back instead, and a newly typed one is kept for the block.
     Called by: _unlock_keyring_login(), _open_cookie_profile().
     """
-    if _SESSION_PASSWORD:
+    if _SESSION_PASSWORD and getattr(_HELD, "depth", 0) > 0:      # only the thread that holds it is handed it
         return _SESSION_PASSWORD.decode("utf-8")
     password = _read_secret(prompt)
     if getattr(_HELD, "depth", 0) > 0:

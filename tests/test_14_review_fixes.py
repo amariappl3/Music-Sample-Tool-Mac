@@ -1433,6 +1433,92 @@ check("15.0.2 threads: the sweep description names the index temp files",
 check("15.0.2 threads: _mpv_start_lock says a second thread in the same process waits without the time limit",
       "second thread" in _deep_doc(_thr_storage._mpv_start_lock))
 
+# ============================================================== S-L2: one job's login is never another job's
+# In the window several jobs run at once. The login handed to an mpv is held for the thread that starts it (not in
+# os.environ), the opened-login files are deleted by the thread that opened them, and a typed password is only
+# ever handed to the thread that holds it.
+import threading as _sl2_threading  # noqa: E402
+
+from ytmusic_cli import commands_player as _sl2_player  # noqa: E402
+from ytmusic_cli import cookie_files as _sl2_cookies  # noqa: E402
+from ytmusic_cli import keyring_logins as _sl2_keyring  # noqa: E402
+
+
+def _sl2_in_thread(function):
+    """Run `function` in another thread and return what it returned (re-raising its error)."""
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["value"] = function()
+        except BaseException as exc:  # noqa: BLE001 - handed back to the test
+            box["error"] = exc
+    thread = _sl2_threading.Thread(target=run)
+    thread.start()
+    thread.join(10)
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+os.environ.pop("MPV_YTDL_COOKIES", None)
+with _sl2_player._mpv_login_env("/run/user/1000/ytmusic-cli/unlocked/use-aaaa.txt"):
+    check("S-L2 inside the block, this thread's mpv gets the opened login",
+          _sl2_cookies._login_setting().endswith("use-aaaa.txt"))
+    check("S-L2 ... another thread (another job) does not see it",
+          _sl2_in_thread(_sl2_cookies._login_setting) == "")
+    check("S-L2 ... and the process environment never holds it",
+          "MPV_YTDL_COOKIES" not in os.environ)
+check("S-L2 after the block the thread's setting is put back", _sl2_cookies._login_setting() == "")
+
+os.environ["MPV_YTDL_COOKIES"] = "keyring:work"
+with _sl2_player._mpv_login_env(None):
+    check("S-L2 a saved login that was not opened is hidden for this block only",
+          _sl2_cookies._login_setting() == "" and _sl2_in_thread(_sl2_cookies._login_setting) == "keyring:work")
+check("S-L2 ... and is back after it", _sl2_cookies._login_setting() == "keyring:work"
+      and os.environ["MPV_YTDL_COOKIES"] == "keyring:work")
+os.environ.pop("MPV_YTDL_COOKIES", None)
+
+_sl2_dir = RUN / "ytmusic-cli" / "unlocked"
+_sl2_dir.mkdir(parents=True, exist_ok=True)
+_sl2_mine, _sl2_other = _sl2_dir / "use-1111111111111111.txt", _sl2_dir / "use-2222222222222222.txt"
+for _sl2_path in (_sl2_mine, _sl2_other):
+    _sl2_path.write_text("x")
+_sl2_keyring._track_unlocked(_sl2_mine)
+_sl2_in_thread(lambda: _sl2_keyring._track_unlocked(_sl2_other))          # opened by another job's thread
+_sl2_keyring._delete_unlocked_copies(mine_only=True)
+check("S-L2 a job that ends deletes the logins it opened ...", not _sl2_mine.exists())
+check("S-L2 ... and not those another job has just opened", _sl2_other.exists())
+_sl2_keyring._delete_unlocked_copies()
+check("S-L2 closing the window (or exit) deletes every one",
+      not _sl2_other.exists() and not _sl2_keyring._UNLOCKED_COPIES and not _sl2_keyring._COPY_OWNERS)
+
+_sl2_asked: list[str] = []
+_sl2_real_read = _sl2_keyring._read_secret
+_sl2_keyring._read_secret = lambda prompt: (_sl2_asked.append(prompt), "typed-by-other")[1]
+try:
+    with _sl2_keyring._hold_typed_password():
+        _sl2_keyring._SESSION_PASSWORD.extend(b"held-password")
+        check("S-L2 the thread that holds a password is handed it",
+              _sl2_keyring._ask_password("pw: ") == "held-password")
+        check("S-L2 another thread is not: it is asked itself",
+              _sl2_in_thread(lambda: _sl2_keyring._ask_password("pw: ")) == "typed-by-other" and len(_sl2_asked) == 1)
+        _sl2_in_thread(_sl2_keyring._clear_session_password)
+        check("S-L2 another thread cannot wipe a held password", bytes(_sl2_keyring._SESSION_PASSWORD) == b"held-password")
+        _sl2_second_in = _sl2_threading.Event()
+
+        def _sl2_second_holder() -> None:
+            """Try to hold a password of its own while the first holder still does."""
+            with _sl2_keyring._hold_typed_password():
+                _sl2_second_in.set()
+        _sl2_thread = _sl2_threading.Thread(target=_sl2_second_holder)
+        _sl2_thread.start()
+        check("S-L2 a second holder waits until the first has finished", not _sl2_second_in.wait(0.4))
+    _sl2_thread.join(10)
+    check("S-L2 ... and then goes ahead", _sl2_second_in.is_set() and not _sl2_keyring._SESSION_PASSWORD)
+finally:
+    _sl2_keyring._read_secret = _sl2_real_read
+
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 with contextlib.suppress(OSError):
     import shutil

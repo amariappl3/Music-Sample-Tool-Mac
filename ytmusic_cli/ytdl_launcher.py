@@ -171,7 +171,7 @@ def resolve(opts: list[str], url: str) -> tuple[int, str, float]:
     stderr says so (mpv's log shows it), and the exit code is TIMED_OUT with no output.
     Called by: prefetch(), answer_for_mpv().
     """
-    command = [sys.executable, "-c", BOOT] + list(EXTRA) + list(opts) + ["--", url]
+    command = [sys.executable, "-P", "-c", BOOT] + list(EXTRA) + list(opts) + ["--", url]
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, start_new_session=True)
     try:
         out, _ = proc.communicate(timeout=RESOLVE_TIMEOUT)

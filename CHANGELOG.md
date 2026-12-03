@@ -189,6 +189,15 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            stopped, stays counted because YouTube may have received it (before, it was given back). A retry
            the budget refuses is not made, and its error names the failure that caused it. The safety buffer
            is 90% of each limit instead of 95% (the hard limit is unchanged; 90 searches per hour, not 95).
+    - SEC  One job's login can no longer reach another job's mpv, or be deleted under it (window: several jobs run
+           at once). The login handed to a new mpv is held for the thread that starts it (cookie_files._login_setting),
+           not put into the process environment, where another job could read it or put back a stale value. The opened-login
+           files are deleted at the end of a job only if that job's thread opened them (the window closing still deletes all).
+           A typed password (`cookies encrypt-old`) is handed only to the thread that holds it, another thread cannot wipe
+           it, and a second holder waits for the first.
+    - SEC  The Python programs started around mpv (yt-dlp's launcher script, our own yt-dlp calls, the launcher
+           program's yt-dlp child) start with -P, as the look-ahead helper does: with -c Python would otherwise put
+           the current folder first on the search path. `./ytmusic selfcheck` starts the stress script with -P too.
     - FIX  A kept-alive mpv that is still starting is no longer stopped by another command's cleanup. A new mpv
            may take up to 20 s to make its socket (a first start on a Mac), and until then it is not yet remembered
            as the live session, so its age was its only protection, and that was 15 s. The age floor is now the

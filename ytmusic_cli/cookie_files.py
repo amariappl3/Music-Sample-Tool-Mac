@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import stat
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -797,6 +798,22 @@ def _ydl_cookie_opts(chosen: Optional[tuple[str, str]]) -> dict[str, Any]:
     return {"cookiefile": value}
 
 
+# The login a job is about to hand to the mpv it starts. Held per thread, NOT in os.environ: in the window several
+# jobs run at once, and a process-wide variable let one job pick up (or put back) another job's login.
+_LOGIN_OVERRIDE = threading.local()      # .text: this thread's setting while inside _mpv_login_env(); else unset
+
+
+def _login_setting() -> str:
+    """The MPV_YTDL_COOKIES value this thread should use, "" for none.
+
+    Inside _mpv_login_env() (commands_player) it is that block's own login ("" when your saved login was
+    hidden for the block); otherwise it is the variable as you set it.
+    Called by: _mpv_cookie_entry(), _probe_stream_error() (playback), _ytdlp_flat_playlist() (ytdlp_run).
+    """
+    override = getattr(_LOGIN_OVERRIDE, "text", None)
+    return os.environ.get("MPV_YTDL_COOKIES", "") if override is None else override
+
+
 def _mpv_cookie_entry(private_dir: Path) -> Optional[tuple[str, str]]:
     """Turn MPV_YTDL_COOKIES into the yt-dlp option mpv should receive, or None.
 
@@ -806,7 +823,7 @@ def _mpv_cookie_entry(private_dir: Path) -> Optional[tuple[str, str]]:
     that folder when the mpv closes. A problem prints a warning and leaves
     the login off. Called by: _ytdl_options_arg().
     """
-    text = os.environ.get("MPV_YTDL_COOKIES", "").strip()
+    text = _login_setting().strip()
     if not text:
         return None
     try:

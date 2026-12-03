@@ -59,7 +59,7 @@ from ytmusic_cli import (  # noqa: E402
     background, commands_album, commands_download, commands_player, commands_queue, download, keyring_logins,
     login_errors, signin,
 )
-from ytmusic_cli import ytdlp_run  # noqa: E402
+from ytmusic_cli import cookie_files, ytdlp_run  # noqa: E402
 from ytmusic_cli.download_types import Question, TrackTask  # noqa: E402
 from ytmusic_cli.models import QueueEntry  # noqa: E402
 from ytmusic_cli.storage import PersistentQueue  # noqa: E402
@@ -159,7 +159,7 @@ def start_mpv(cls, audio_only=True, foreground=False):
     """What starting mpv does here: note the login it was given (read at start, as mpv does)."""
     FakeSession.state["started"] += 1
     FakeSession.state["running"] = not foreground or FakeSession.state["running"]
-    FakeSession.state["started_with"] = os.environ.get("MPV_YTDL_COOKIES")
+    FakeSession.state["started_with"] = cookie_files._login_setting() or None   # what _mpv_cookie_entry reads
     FakeSession.state["logins_seen"].append(FakeSession.state["started_with"])
     return FakeSession()
 
@@ -670,7 +670,7 @@ check("yt-dlp had no complaint and mpv's own error is not a sign-in one: no warn
 FakeSession.stderr_tail = lambda self: ""
 
 print("9. no login saved: \"sign in now?\" only after a sign-in error (14.0.1)")
-from ytmusic_cli import cookie_files  # noqa: E402
+
 from ytmusic_cli.models import AlbumResolution  # noqa: E402
 
 

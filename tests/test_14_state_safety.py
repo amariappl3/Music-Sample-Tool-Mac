@@ -411,7 +411,18 @@ check("the look-ahead helper still starts Python with -P",
 launcher = Path(__file__).resolve().parent.parent / "ytmusic"
 text12 = launcher.read_text()
 check("the launcher starts the program with -I -S (the entry file checks .pth and sitecustomize files, then runs them)",
-      'exec "$PY" -I -S "$ENTRY"' in text12 and 'exec "$PY" -P' not in text12)
+      'exec "$PY" -I -S "$ENTRY"' in text12 and 'exec "$PY" -P "$ENTRY"' not in text12)
+check("the self-check starts the stress script with -P (its own folder is not put first on the search path)",
+      'exec "$PY" -P "$DIR/tests/stress_' in text12)
+# S-L1: the Python programs started around mpv (yt-dlp's launcher, the helper that runs it) keep -P as well:
+# with -c Python puts the current folder first on the search path, so a file planted there would be imported.
+import ytmusic_cli.tool_commands as _tool_commands12, ytmusic_cli.ytdl_launcher as _ytdl_launcher12  # noqa: E402
+check("yt-dlp's launcher script for mpv starts Python with -P -c",
+      "-P -c {shlex.quote(bootstrap)}" in inspect.getsource(_tool_commands12._ytdlp_for_mpv))
+check("our own yt-dlp calls start Python with -P -c", '[sys.executable, "-P", "-c", _YTDLP_BOOTSTRAP]'
+      in inspect.getsource(_tool_commands12._ytdlp_command))
+check("the launcher program's yt-dlp child starts Python with -P -c",
+      '[sys.executable, "-P", "-c", BOOT]' in inspect.getsource(_ytdl_launcher12.resolve))
 check("the self-check, which starts Python normally, refuses unsafe .pth and sitecustomize files first",
       "site-packages/*.pth" in text12 and "sitecustomize.*" in text12 and "usercustomize.*" in text12)
 check("the self-check checks tests/ before running it", 'path_is_safe "$P" refuse' in text12 and "$DIR/tests/stress_" in text12)

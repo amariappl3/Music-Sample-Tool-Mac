@@ -294,28 +294,28 @@ def _stream_login(targets: list[str], *, explicit: Optional[str], new_mpv: bool)
 def _mpv_login_env(text: Optional[str]) -> Iterator[None]:
     """Hand `text` (an opened login, or None) to an mpv started inside this block.
 
-    mpv's start-up code reads MPV_YTDL_COOKIES (_mpv_cookie_entry). With
-    None, a saved login you named in MPV_YTDL_COOKIES ("keyring:NAME") is
+    mpv's start-up code reads the login through _login_setting() (_mpv_cookie_entry).
+    The text is held for THIS thread only (cookie_files._LOGIN_OVERRIDE), not put in the
+    environment: in the window other jobs run at the same time and must not see it.
+    With None, a saved login you named in MPV_YTDL_COOKIES ("keyring:NAME") is
     hidden for the block, since it was not opened and mpv could not read it.
-    Afterwards MPV_YTDL_COOKIES is put back as it was, and opened copies
-    are deleted at once (mpv already has its own copy).
+    Afterwards the thread's setting is put back as it was, and the opened copies
+    this thread made are deleted at once (mpv already has its own copy).
     Called by: play_target(), play_private(), start_queue_with_login() (commands_queue).
     """
-    from .cookie_files import _KEYRING_PREFIX
+    from .cookie_files import _KEYRING_PREFIX, _LOGIN_OVERRIDE
     from .keyring_logins import _delete_unlocked_copies
+    before = getattr(_LOGIN_OVERRIDE, "text", None)
     yours = os.environ.get("MPV_YTDL_COOKIES")
     if text:
-        os.environ["MPV_YTDL_COOKIES"] = text
+        _LOGIN_OVERRIDE.text = text
     elif yours and yours.strip().lower().startswith(_KEYRING_PREFIX):
-        os.environ.pop("MPV_YTDL_COOKIES", None)
+        _LOGIN_OVERRIDE.text = ""
     try:
         yield
     finally:
-        if yours is None:
-            os.environ.pop("MPV_YTDL_COOKIES", None)
-        else:
-            os.environ["MPV_YTDL_COOKIES"] = yours
-        _delete_unlocked_copies()
+        _LOGIN_OVERRIDE.text = before
+        _delete_unlocked_copies(mine_only=True)
 
 
 def _login_after_sign_in_error(probe: str, stderr_tail: str, *, explicit: Optional[str],
