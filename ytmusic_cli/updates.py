@@ -479,8 +479,16 @@ def _gates(git: _Git, source: UpdateSource) -> None:
     branch = git.run("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     if branch != source.branch:
         raise UpdateBlocked(f"on branch {branch or '(none)'!r}, not {source.branch!r}; refusing to update.")
-    if git.out("status", "--porcelain", "--untracked-files=no"):
-        raise UpdateBlocked("tracked files have uncommitted changes; commit or stash them first.")
+    changed = git.out("status", "--porcelain", "--untracked-files=no")
+    if changed:
+        # Name the files (git quotes odd characters, so a hostile name stays on one line): a bare "uncommitted
+        # changes" sent a hosted runner's log nowhere. A changed file MODE counts too: install.py makes ytmusic
+        # executable, which is a change when the repository recorded it as a plain file.
+        names = [line.split(None, 1)[-1][:120] for line in changed.splitlines() if line.strip()]   # out() strips the first space
+        shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+        hint = (" (install.py made it executable; record that once with: git update-index --chmod=+x ytmusic, "
+                "then commit)" if "ytmusic" in names else "")
+        raise UpdateBlocked(f"tracked files have uncommitted changes ({shown}){hint}; commit or stash them first.")
 
 
 @contextlib.contextmanager

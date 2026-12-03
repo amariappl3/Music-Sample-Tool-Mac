@@ -1,38 +1,23 @@
 # stress-mac.yml: runs the whole self-check (tests/stress_15_1_2.py) on GitHub's own Macs.
 #
-# THE MAC COPY ONLY. This file is the one deliberate exception to "both copies hold the same
-# files": the Linux package has no workflow. tools/check_copies.py lists it under MAC_ONLY.
+# THE MAC COPY ONLY. The Linux package has no workflow (tools/check_copies.py lists this file as MAC_ONLY).
 #
-# WHAT IT DOES, in order (the same steps as QUICK START.md, so a failure here is what a new
-# user would hit):
-#   1. checks out the code, with no stored credentials;
-#   2. installs Python 3.14 (the only version the lock was built for);
-#   3. installs the programs the tool uses, with Homebrew: mpv, ffmpeg, chromaprint, gnupg;
-#   4. runs install.py, which builds .venv from requirements-macos.lock with --require-hashes;
-#   5. installs ruff, mypy and pip-audit from requirements-dev-macos.lock, which is committed and
-#      reviewed like the code (made by tools/lock_dev_tools.py --family macos, online, once per release),
-#      so --require-hashes checks every wheel against hashes recorded BEFORE this run;
-#   6. runs the stress test, with no network use of its own (--offline), on Apple Silicon
-#      (macos-15). There is no Intel job: Homebrew no longer builds Intel bottles, so every
-#      program would be compiled from source (over an hour) and the job never finishes;
-#   7. keeps the full report as a download (the "stress-log" artifact), even after a failure.
-#   8. on main only: runs `./ytmusic update --check` against the real repository on GitHub, so the
-#      network path of the updater (signed fetch, signers file, version reading) is exercised too.
-#      The stress test itself runs with --offline, so this is the one step that reaches GitHub.
-#      It passes on exit 0 (up to date) or 10 (a newer signed version is waiting); 2 (refused) or 3
-#      (failed) fail the run. Pull requests skip it: their checkout is a detached copy, which the
-#      updater refuses by design.
+# Steps, the same as QUICK START.md, so a failure here is what a new user would hit:
+#   1. check out the code (no stored credentials) and install Python 3.14 (the only version the lock fits);
+#   2. install mpv, ffmpeg, chromaprint and gnupg with Homebrew;
+#   3. install.py builds .venv from requirements-macos.lock, hash-checked;
+#   4. ruff, mypy and pip-audit come from requirements-dev-macos.lock: committed, reviewed like the code,
+#      and --require-hashes checks every wheel against hashes recorded BEFORE this run;
+#   5. the stress test runs offline on Apple Silicon (macos-15; there is no Intel job, because Homebrew no
+#      longer builds Intel bottles and every program would be compiled from source);
+#   6. on main only, `./ytmusic update --check` runs against the real repository, the one step that reaches
+#      GitHub: exit 0 (up to date) and 10 (a newer signed version is waiting) pass, 2 (refused) and 3 fail;
+#   7. the report is kept as a download, even after a failure.
 #
-# The stress test (step 6) includes tests/test_updates.py: the update engine and the `update` command.
-# It builds its own throw-away repositories and signing keys inside the checkout and never fetches.
+# WHEN: every push to main, every pull request, Mondays, and by hand (Actions > Run workflow; "quick" = fewer
+# repetitions).
 #
-# WHEN IT RUNS: on every push to main, on every pull request, once a week (a library or a
-# Homebrew program can change under an unchanged repo), and by hand (Actions tab > Run workflow,
-# with a "quick" choice for a 1-2 minute run).
-#
-# SAFETY: read-only token, no secrets, no pull_request_target (a pull request from a fork runs
-# with no access to anything), every action pinned to a full commit (a tag can be moved, a commit
-# cannot), and nothing is published or pushed.
+# SAFETY: read-only token, no secrets, no pull_request_target, every action pinned to a full commit.
 name: Stress test (macOS)
 
 on:
@@ -44,32 +29,25 @@ on:
   workflow_dispatch:
     inputs:
       quick:
-        description: "Quick run (fewer repetitions, about 1-2 minutes)"
+        description: "Quick run (fewer repetitions)"
         type: boolean
         default: false
 
-# The token can only read the repository.
 permissions:
   contents: read
 
-# A newer push cancels the run it replaces, so Macs are not kept busy with old code.
+# A newer push cancels the run it replaces.
 concurrency:
   group: stress-mac-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   stress:
-    name: ${{ matrix.label }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50                # a whole run takes about 15; this only ends one that is stuck
-    strategy:
-      fail-fast: false            # kept for when a second kind of Mac is added
-      matrix:
-        include:
-          - runner: macos-15
-            label: Apple Silicon (arm64)
+    name: Apple Silicon (arm64)
+    runs-on: macos-15
+    timeout-minutes: 40            # a normal run is about 15; this only ends one that is stuck
     env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"          # a faster, repeatable install
+      HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ANALYTICS: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -86,79 +64,29 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Prepare the folder for the report
-        run: mkdir -p "$RUNNER_TEMP/report"
-
-      # The runner image's Homebrew can be weeks old (an Intel image had mpv 0.41, the tool needs 0.42),
-      # so: update the list of formulae, install what is missing, then upgrade what is old.
-      # --force-bottle: use the ready-made package or stop. Without it, a missing bottle (Homebrew is
-      # winding down Intel Macs) makes Homebrew COMPILE mpv, ffmpeg and their libraries, which takes hours.
+      # The image's Homebrew can be weeks old and the tool needs mpv 0.42 or later, so: refresh the list,
+      # install what is missing, upgrade what is old. --force-bottle: use the ready-made package or stop
+      # (compiling mpv and ffmpeg takes hours).
       - name: Install the programs the tool uses (Homebrew)
-        timeout-minutes: 20
+        timeout-minutes: 15
         run: |
           brew update --quiet
-          brew install --force-bottle --verbose mpv ffmpeg chromaprint gnupg
-          brew upgrade --force-bottle --verbose mpv ffmpeg chromaprint gnupg
+          brew install --force-bottle mpv ffmpeg chromaprint gnupg
+          brew upgrade --force-bottle mpv ffmpeg chromaprint gnupg
 
-      - name: Show what was installed
-        run: |
-          uname -m
-          python3.14 --version
-          for tool in mpv ffmpeg ffprobe fpcalc gpg git ssh-keygen; do
-            printf '%-8s' "$tool"; command -v "$tool"
-          done
-          mpv --version | head -1
-          echo "--- the encoders the converter needs:"
-          ffmpeg -hide_banner -encoders 2>/dev/null | grep -E " (libmp3lame|libopus|aac|flac|pcm_s16le|pcm_s24le) " || true
-
-      # How long does a first start of mpv take here? The tool waits for mpv's control socket, and the
-      # last run timed out. This prints the time (or mpv's own error), so a slow start can be told from a broken one.
-      - name: Time a start of mpv
-        timeout-minutes: 5
-        shell: bash
-        run: |
-          python3.14 - <<'PY'
-          import os, subprocess, tempfile, time
-          folder = tempfile.mkdtemp(prefix="m-", dir="/private/tmp")
-          sock = os.path.join(folder, "s")
-          for attempt in (1, 2):
-              if os.path.exists(sock):
-                  os.unlink(sock)
-              begin = time.monotonic()
-              proc = subprocess.Popen(["mpv", "--idle=yes", "--no-terminal", f"--input-ipc-server={sock}"],
-                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-              while time.monotonic() - begin < 60 and not os.path.exists(sock) and proc.poll() is None:
-                  time.sleep(0.05)
-              took = time.monotonic() - begin
-              print(f"start {attempt}: socket {'there' if os.path.exists(sock) else 'MISSING'} after {took:.1f}s,"
-                    f" mpv exit code {proc.poll()}")
-              if proc.poll() is not None:
-                  print(proc.stderr.read().decode(errors="replace")[:800])
-              else:
-                  proc.terminate()
-                  proc.wait(10)
-          PY
-
-      # shell: bash makes a pipeline fail when its FIRST command fails (pipefail), so `| tee` keeps a
-      # copy of the output in the report folder without hiding a failure.
       - name: Build the private environment (install.py, hash-checked)
         timeout-minutes: 10
-        shell: bash
-        run: python3.14 install.py 2>&1 | tee "$RUNNER_TEMP/report/install-${{ matrix.runner }}.txt"
+        run: python3.14 install.py
 
-      # From the committed lock, never one built during the run: a lock made here would only check the
-      # downloaded files against themselves (review L3).
-      - name: Install the developer tools (ruff, mypy, pip-audit) from the committed, hash-pinned lock
-        timeout-minutes: 10
+      - name: Install the developer tools from the committed, hash-pinned lock
+        timeout-minutes: 5
         run: |
           .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r requirements-dev-macos.lock
 
-      # The runner's login Keychain is locked and nobody can answer its "allow access" window, so the live
-      # Keychain checks (test_14_macos, section 9) would wait for ever. A fresh, unlocked Keychain, made the
-      # default for this job only, lets them run for real. It holds nothing but the tests' throw-away entries.
+      # A fresh, unlocked Keychain for this job only, so the live Keychain checks (test_14_macos, section 9)
+      # have one to ask. It holds nothing but the tests' throw-away entries.
       - name: Make a Keychain the tests may use
-        timeout-minutes: 5
-        shell: bash
+        timeout-minutes: 3
         run: |
           kc="$RUNNER_TEMP/ci-tests.keychain-db"
           pw="$(uuidgen)"
@@ -167,114 +95,42 @@ jobs:
           security unlock-keychain -p "$pw" "$kc"
           security default-keychain -d user -s "$kc"
           security list-keychains -d user -s "$kc"
-          security default-keychain -d user
 
-      # Only a report: does the Keychain answer here, through the `security` program and through keyring?
-      - name: Show whether the Keychain answers
-        timeout-minutes: 3
-        continue-on-error: true
-        shell: bash
-        run: |
-          security list-keychains -d user
-          python3 - <<'PY'
-          import subprocess
-          steps = (["add-generic-password", "-a", "ci", "-s", "ytm-ci-probe", "-w", "x", "-U"],
-                   ["find-generic-password", "-a", "ci", "-s", "ytm-ci-probe", "-w"],
-                   ["delete-generic-password", "-a", "ci", "-s", "ytm-ci-probe"])
-          for args in steps:
-              try:
-                  r = subprocess.run(["security", *args], capture_output=True, text=True, timeout=20)
-                  print(f"security {args[0]}: exit {r.returncode} {r.stderr.strip()[:200]}")
-              except subprocess.TimeoutExpired:
-                  print(f"security {args[0]}: NO ANSWER in 20 s")
-          PY
-          .venv/bin/python -c "import faulthandler, keyring; faulthandler.dump_traceback_later(25, exit=True); keyring.set_password('ytm-ci-probe', 'ci', 'x'); print('keyring set: answered'); keyring.delete_password('ytm-ci-probe', 'ci'); print('keyring delete: answered')"
-
-      # The console output is kept as it is printed, so even a crash before the stress test writes its own
-      # --log file leaves a readable report.
+      # shell: bash makes `| tee` keep a copy of the output without hiding a failure (pipefail).
       - name: Run the stress test
         timeout-minutes: 30
         shell: bash
         run: |
+          mkdir -p "$RUNNER_TEMP/report"
           quick=""
           if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
           .venv/bin/python tests/stress_15_1_2.py --offline --no-color $quick \
-            --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
-            | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
+            --log "$RUNNER_TEMP/report/stress-log.txt" 2>&1 | tee "$RUNNER_TEMP/report/console.txt"
 
-      # U26 (tests/test_updates.py) crashed on this runner: its throw-away GPG key was never made (gpg exit 2),
-      # and the log did not keep gpg's own message. This step repeats that exact command, once in the default
-      # GNUPGHOME and once in a fresh one with --verbose, reruns test_updates.py alone, and keeps every message in
-      # the report. It never fails the job: it only records.
-      - name: Capture why the throw-away GPG key fails
-        if: always()
-        timeout-minutes: 5
-        continue-on-error: true
-        shell: bash
-        run: |
-          set +e
-          mkdir -p "$RUNNER_TEMP/report"
-          out="$RUNNER_TEMP/report/gpg-keygen-probe.txt"
-          {
-            echo "== gpg and gpgconf"
-            gpg --version | head -3
-            gpgconf --list-dirs
-            echo
-            echo "== the test's exact command, default GNUPGHOME"
-            gpg --batch -q --passphrase '' --quick-gen-key 'Other <o@th.er>' ed25519 sign never
-            echo "exit $?"
-            echo
-            echo "== the same command, fresh GNUPGHOME, verbose"
-            home="$(mktemp -d "$RUNNER_TEMP/gnupg-probe.XXXXXX")"
-            chmod 700 "$home"
-            GNUPGHOME="$home" gpg --verbose --batch --passphrase '' --quick-gen-key 'Other <o@th.er>' ed25519 sign never
-            echo "exit $?"
-            GNUPGHOME="$home" gpgconf --kill all 2>/dev/null
-            rm -rf "$home"
-            echo
-            echo "== test_updates.py run alone"
-            QT_QPA_PLATFORM=offscreen .venv/bin/python -P tests/test_updates.py
-            echo "exit $?"
-          } > "$out" 2>&1
-          cat "$out"
-
-      # Step 8: the update command against the real repository. Main only; it runs even if the stress test
-      # failed, so the two results can be compared. 0 = up to date, 10 = a newer signed version is waiting.
+      # The update command against the real repository. Main only; it runs even when the stress test failed,
+      # so the two results can be compared. The output is kept: the reason for a refusal is in it.
       - name: Check the update command against GitHub (main only)
         if: always() && github.ref == 'refs/heads/main'
         timeout-minutes: 5
         shell: bash
         run: |
-          # Keep what the command said (the reason for a refusal is in its output), not only its exit code.
           mkdir -p "$RUNNER_TEMP/report"
           set +e
-          sh ./ytmusic update --check 2>&1 | tee "$RUNNER_TEMP/report/update-check-output.txt"
+          git status --short | head -20 | tee "$RUNNER_TEMP/report/update-check.txt"
+          sh ./ytmusic update --check 2>&1 | tee -a "$RUNNER_TEMP/report/update-check.txt"
           code=${PIPESTATUS[0]}
           set -e
-          echo "update --check exit code: $code (0 up to date, 10 a newer signed version is waiting)" \
-            | tee -a "$RUNNER_TEMP/report/update-check.txt"
+          echo "update --check exit code: $code" | tee -a "$RUNNER_TEMP/report/update-check.txt"
           if [ "$code" -ne 0 ] && [ "$code" -ne 10 ]; then
             echo "update --check refused or failed (exit $code)" >&2
             exit 1
           fi
 
-      # If a test file hangs inside the stress test (it prints nothing then), this runs the two that did
-      # and, after 100 seconds, prints where each one is stuck.
-      - name: Show where a hanging test is stuck
-        if: failure()
-        timeout-minutes: 10
-        shell: bash
-        run: |
-          for t in test_14_macos test_14_app; do
-            echo "=== $t"
-            QT_QPA_PLATFORM=offscreen .venv/bin/python -u -c "import faulthandler, runpy, sys; faulthandler.dump_traceback_later(100, exit=True); sys.argv=['tests/$t.py']; runpy.run_path('tests/$t.py', run_name='__main__')" 2>&1 | tail -60 || true
-          done 2>&1 | tee "$RUNNER_TEMP/report/hang-diagnosis.txt"
-
-      - name: Keep the full report
+      - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: stress-log-${{ matrix.runner }}
+          name: stress-log-macos-15
           path: ${{ runner.temp }}/report/
           if-no-files-found: warn
           retention-days: 30

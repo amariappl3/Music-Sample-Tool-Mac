@@ -59,6 +59,18 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 
 ## CHANGES SINCE 15.1.2 (not yet released) — review fixes: every open security item; podcast limit, download --order, wording, tests
 
+    - FIX  `update` now names the tracked files that block it ("uncommitted changes (ytmusic, ...)"), and
+           says how to record the launcher's executable bit. A file MODE change counts as a change, and
+           install.py makes `ytmusic` executable; a hosted runner's log said only "uncommitted changes".
+    - FIX  tests/test_updates.py: the throw-away OpenPGP key is made in a short folder under /tmp (a
+           gpg-agent socket path over ~100 characters fails), is tried twice, shows gpg's own message on
+           failure (it showed only an exit status), and the agent is stopped at the end. Two new checks.
+    - FIX  tests/legacy/test_ytm_12_0_4.py (Linux copy): looks for the 15.1.2 warning wording, as the Mac copy does.
+    - FIX  stress test G8: macOS adds __CF_USER_TEXT_ENCODING to every process itself; it is no longer counted as
+           a variable leaked to the yt-dlp children.
+    - CI   stress-mac.yml shortened: the diagnostic steps (mpv start timing, Keychain probe, gpg probe, hang
+           diagnosis, tool listing) are gone, the Homebrew output is quiet, and the update check also prints
+           `git status` so a blocked check says why.
     - SEC  The update signature check: gpg and gpgsm are replaced by /usr/bin/false with
            minTrustLevel=fully, and _Git.signed_by_known_key() refuses any signature header
            that is not SSH before running verify-commit. Two new checks in tests/test_updates.py.

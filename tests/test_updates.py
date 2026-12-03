@@ -43,6 +43,7 @@ if os.getuid() == 0:
 sys.path.insert(0, str(ROOT))
 
 SCRATCH = Path(tempfile.mkdtemp(prefix=".tupd-", dir=ROOT)).resolve()
+GPG_HOMES: list[Path] = []   # short-lived keyrings made by make_pgp_key; stopped and removed at the end
 RESULTS: list[bool] = []
 GIT = ["git", "-c", "user.email=t@e.st", "-c", "user.name=T", "-c", "init.defaultBranch=main",
        "-c", "gpg.format=ssh", "-c", "commit.gpgsign=false"]
@@ -85,11 +86,21 @@ def make_pgp_key() -> str | None:
     """A fresh OpenPGP key in a scratch keyring (GNUPGHOME set to it); its fingerprint, or None without gpg."""
     if shutil.which("gpg") is None:
         return None
-    home = SCRATCH / "gnupg"
-    home.mkdir(mode=0o700)
+    # A SHORT folder under /tmp, not inside SCRATCH: gpg-agent puts its sockets in GNUPGHOME, and a socket path
+    # over about 100 characters does not work (a Mac runner's checkout path is already over half of that).
+    home = Path(tempfile.mkdtemp(prefix="g", dir="/tmp"))
+    GPG_HOMES.append(home)
     os.environ["GNUPGHOME"] = str(home)
-    subprocess.run(["gpg", "--batch", "-q", "--passphrase", "", "--quick-gen-key", "Other <o@th.er>",
-                    "ed25519", "sign", "never"], check=True, capture_output=True)
+    command = ["gpg", "--batch", "-q", "--passphrase", "", "--quick-gen-key", "Other <o@th.er>",
+               "ed25519", "sign", "never"]
+    for attempt in (1, 2):   # a cold gpg-agent can be slow to start on a busy machine; one more try is cheap
+        made = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        if made.returncode == 0:
+            break
+        subprocess.run(["gpgconf", "--kill", "all"], capture_output=True, timeout=30)
+    else:   # say what gpg said: a bare exit status hid the cause once (review: no silent errors)
+        raise RuntimeError(f"gpg could not make the throw-away key (exit {made.returncode}, GNUPGHOME {home}): "
+                           f"{made.stderr.strip()[-600:]}")
     listing = subprocess.run(["gpg", "--list-keys", "--with-colons"], check=True, capture_output=True,
                              text=True).stdout
     return next(line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:"))
@@ -170,6 +181,13 @@ try:
     s = status_of(copy)
     check("a changed tracked file blocks", s.blocked_reason is not None and "uncommitted" in s.blocked_reason,
           s.blocked_reason)
+    check("... and names the file, so a log says what to commit", "ytmusic_cli/constants.py" in (s.blocked_reason or ""),
+          s.blocked_reason)
+    copy = fresh_copy()
+    (copy / "install.py").chmod(0o755)   # a changed MODE only (what install.py does to the launcher)
+    s = status_of(copy)
+    check("a file mode changed on its own blocks too, naming the file",
+          s.blocked_reason is not None and "install.py" in s.blocked_reason, s.blocked_reason)
     copy = fresh_copy()
     (copy / ".DS_Store").write_text("finder\n")
     s = status_of(copy)
@@ -379,6 +397,9 @@ try:
     check("no terminal with --yes: installs", run_cmd(base, tty=False, yes=True)[::2] == (0, 1))
 
 finally:
+    for _home in GPG_HOMES:   # stop the agent first, or it keeps running on a folder that is gone
+        subprocess.run(["gpgconf", "--kill", "all"], capture_output=True, env={**os.environ, "GNUPGHOME": str(_home)})
+        shutil.rmtree(_home, ignore_errors=True)
     shutil.rmtree(SCRATCH, ignore_errors=True)
 
 print()

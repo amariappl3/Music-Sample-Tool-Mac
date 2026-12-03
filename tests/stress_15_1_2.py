@@ -1428,8 +1428,12 @@ try:
             os.environ.update(saved_env)
             g_launcher.BOOT, g_launcher.EXTRA, g_launcher.FIXED_WAIT, g_launcher.RESOLVE_TIMEOUT = saved_boot
         allowed_env = set(g_constants._YTDLP_ENV_KEYS)
+        # macOS itself puts __CF_USER_TEXT_ENCODING (the account's number and text encoding) into every new
+        # process, whatever the parent passed; it is not the tool's doing and holds nothing secret.
+        os_added = {"__CF_USER_TEXT_ENCODING"} if sys.platform == "darwin" else set()
         leaks = sorted({k for a in answers for k in a.get("env", [])
-                        if k not in allowed_env and not k.startswith(g_constants._YTDLP_ENV_PREFIXES)})
+                        if k not in allowed_env and k not in os_added
+                        and not k.startswith(g_constants._YTDLP_ENV_PREFIXES)})
         check(f"{len(answers)} yt-dlp children at once: each isolated (-I), none sees a variable off the list",
               len(answers) == len(workers) and all(a.get("isolated") == 1 for a in answers) and not leaks
               and all("HTTPS_PROXY" in a.get("env", []) for a in answers),
