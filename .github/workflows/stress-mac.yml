@@ -1,4 +1,4 @@
-# stress-mac.yml: runs the whole self-check (tests/stress_15_1_2.py) on GitHub's own Macs.
+# stress-mac.yml: runs the whole self-check (tests/stress_15_1_0.py) on GitHub's own Macs.
 #
 # THE MAC COPY ONLY. This file is the one deliberate exception to "both copies hold the same
 # files": the Linux package has no workflow. tools/check_copies.py lists it under MAC_ONLY.
@@ -195,9 +195,45 @@ jobs:
         run: |
           quick=""
           if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
-          .venv/bin/python tests/stress_15_1_2.py --offline --no-color $quick \
+          .venv/bin/python tests/stress_15_1_0.py --offline --no-color $quick \
             --log "$RUNNER_TEMP/report/stress-log-${{ matrix.runner }}.txt" 2>&1 \
             | tee "$RUNNER_TEMP/report/console-${{ matrix.runner }}.txt"
+
+      # U26 (tests/test_updates.py) crashed on this runner: its throw-away GPG key was never made (gpg exit 2),
+      # and the log did not keep gpg's own message. This step repeats that exact command, once in the default
+      # GNUPGHOME and once in a fresh one with --verbose, reruns test_updates.py alone, and keeps every message in
+      # the report. It never fails the job: it only records.
+      - name: Capture why the throw-away GPG key fails
+        if: always()
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/report"
+          out="$RUNNER_TEMP/report/gpg-keygen-probe.txt"
+          {
+            echo "== gpg and gpgconf"
+            gpg --version | head -3
+            gpgconf --list-dirs
+            echo
+            echo "== the test's exact command, default GNUPGHOME"
+            gpg --batch -q --passphrase '' --quick-gen-key 'Other <o@th.er>' ed25519 sign never
+            echo "exit $?"
+            echo
+            echo "== the same command, fresh GNUPGHOME, verbose"
+            home="$(mktemp -d "$RUNNER_TEMP/gnupg-probe.XXXXXX")"
+            chmod 700 "$home"
+            GNUPGHOME="$home" gpg --verbose --batch --passphrase '' --quick-gen-key 'Other <o@th.er>' ed25519 sign never
+            echo "exit $?"
+            GNUPGHOME="$home" gpgconf --kill all 2>/dev/null
+            rm -rf "$home"
+            echo
+            echo "== test_updates.py run alone"
+            QT_QPA_PLATFORM=offscreen .venv/bin/python -P tests/test_updates.py
+            echo "exit $?"
+          } > "$out" 2>&1
+          cat "$out"
 
       # Step 8: the update command against the real repository. Main only; it runs even if the stress test
       # failed, so the two results can be compared. 0 = up to date, 10 = a newer signed version is waiting.
