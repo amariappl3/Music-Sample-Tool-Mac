@@ -9,10 +9,13 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
-from .constants import _CONTROL_RE, _EPISODE_BROWSE_PREFIX, _MAX_INPUT, _PODCAST_BROWSE_PREFIX, YTMusicWrapperError
+from .constants import _CONTROL_RE, _MAX_INPUT, _PODCAST_BROWSE_PREFIX, YTMusicWrapperError
 from .cookie_files import _atomic_write_private, _config_dir
-from .hardening import _clamp_text, _is_valid_id, _read_small_file, _strip_control, extract_id, podcast_id
+from .hardening import (
+    _clamp_text, _is_valid_id, _read_small_file, _strip_control, episode_video_id, extract_id, podcast_id,
+)
 from .storage import _file_lock
 
 _NOTES_NAME = "notes.json"
@@ -87,11 +90,21 @@ def make_key(kind: str, item_id: str) -> str:
     item_id = _strip_control(str(item_id or "")).strip()
     if kind == "playlist" and item_id.startswith("VL"):
         item_id = item_id[2:]
+    if kind == "podcast":
+        item_id = podcast_id(item_id)
     key = f"{kind}:{item_id}"
     if not _valid_key(key):
         raise YTMusicWrapperError(f"Notes are for songs, albums, playlists and artists; {kind!r} "
                                   f"{_clamp_text(item_id, 40)!r} is not one.")
     return key
+
+
+def _is_podcast_link(text: str) -> bool:
+    """True when the link's path (not its query or fragment) is a /podcast/ page. Called by: link_kind()."""
+    try:
+        return urlparse(text if "://" in text else "https://" + text).path.startswith("/podcast/")
+    except ValueError:
+        return False
 
 
 def link_kind(text: str) -> tuple[str, str]:
@@ -110,9 +123,10 @@ def link_kind(text: str) -> tuple[str, str]:
     item_id = extract_id(text, prefer="list")
     if item_id.startswith(("MPREb_", "OLAK5uy_")):
         return "album", item_id
-    if item_id.startswith(_EPISODE_BROWSE_PREFIX) and len(item_id) == len(_EPISODE_BROWSE_PREFIX) + 11:
-        return "episode", item_id[len(_EPISODE_BROWSE_PREFIX):]
-    if item_id.startswith(_PODCAST_BROWSE_PREFIX) or "/podcast/" in text:
+    episode = episode_video_id(item_id)
+    if episode is not None:
+        return "episode", episode
+    if item_id.startswith(_PODCAST_BROWSE_PREFIX) or _is_podcast_link(text):
         return "podcast", podcast_id(item_id)
     if item_id.startswith("UC") and not has_list:
         return "artist", item_id

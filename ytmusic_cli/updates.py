@@ -19,7 +19,9 @@ How an update works:
 
 Git is run by its full path (hardening._resolve_tool), with git's own environment variables
 removed, the system and user git settings ignored, hooks and fsmonitor off, submodules off, and
-only the one protocol the update address needs. Every program run here has a timeout that is
+only the one protocol the update address needs. Only an ssh signature is accepted: gpg and gpgsm
+are replaced by /usr/bin/false, so the user's own OpenPGP or X.509 keyring can never vouch for an
+update. Every program run here has a timeout that is
 really enforced, and no input (it cannot sit at a password prompt).
 
 Outcomes: UpdateBlocked (a gate refused; nothing changed) and UpdateFailed (something broke) are
@@ -92,7 +94,7 @@ class Version(NamedTuple):
 
 
 def parse_version(text: str) -> Optional[Version]:
-    """The first X.Y.Z in `text` ("15.1.0_Linux" -> 15.0.2), or None.
+    """The first X.Y.Z in `text` ("15.1.1_Linux" -> 15.0.2), or None.
 
     Called by: _version_at().
     """
@@ -222,6 +224,10 @@ def _run(argv: list[str], *, cwd: Path, timeout: float, log: Log,
     return code
 
 
+_ALWAYS_FAILS = "/usr/bin/false"   # on both macOS and Linux; stands in for gpg and gpgsm
+_SSH_SIG_HEADER = "-----BEGIN SSH SIGNATURE-----"
+
+
 class _Git:
     """git for one package folder: full path, clean environment, safe settings on every call."""
 
@@ -245,6 +251,11 @@ class _Git:
             "protocol.allow": "never", f"protocol.{source.protocol}.allow": "always",
             "gpg.format": "ssh", "gpg.ssh.program": keygen,
             "gpg.ssh.allowedSignersFile": str(repo_dir / source.signers_name), "color.ui": "false",
+            # git picks the verifier from the signature's own header, not gpg.format: an OpenPGP
+            # or X.509 signature would be checked by gpg/gpgsm against the user's own keyring.
+            # Point both at a program that always fails, so only an ssh signature can pass.
+            "gpg.program": _ALWAYS_FAILS, "gpg.x509.program": _ALWAYS_FAILS,
+            "gpg.minTrustLevel": "fully",   # what git gives a key in the allowed signers file
         }
         self.prefix = [self.exe, "-C", str(repo_dir)]
         for key, value in settings.items():
@@ -280,9 +291,25 @@ class _Git:
     def ok(self, *args: str) -> bool:
         """True when a yes/no git command (merge-base --is-ancestor, verify-commit) says yes.
 
-        Called by: check(), apply_update().
+        Called by: check(), _Git.signed_by_known_key().
         """
         return self.run(*args).returncode == 0
+
+    def signed_by_known_key(self, commit: str) -> bool:
+        """True only when `commit` carries an ssh signature from a key in the signers file.
+
+        The signature header is read first and must be an ssh signature: any other kind (OpenPGP,
+        X.509) is refused before git is asked, so no gpg keyring can ever vouch for an update.
+        Called by: check(), apply_update().
+        """
+        done = self.run("cat-file", "commit", commit)
+        if done.returncode != 0:
+            return False
+        headers = done.stdout.split("\n\n", 1)[0].splitlines()
+        sigs = [line for line in headers if line.startswith(("gpgsig ", "gpgsig-sha256 "))]
+        if len(sigs) != 1 or sigs[0].split(" ", 1)[1].strip() != _SSH_SIG_HEADER:
+            return False
+        return self.ok("verify-commit", commit)
 
     def stream(self, *args: str, timeout: float, log: Log) -> int:
         """Run a long git command (fetch, merge, reset) with its output sent to `log` line by line.
@@ -475,7 +502,7 @@ def check(repo_dir: Optional[Path] = None, *, log: Optional[Log] = None,
     if latest == current:
         say(f"newer commits exist, but still {current}; nothing is installed until a new version.")
         return done(found)
-    if not git.ok("verify-commit", commit):
+    if not git.signed_by_known_key(commit):
         return done(found, f"the newest commit is not signed by a key in {src.signers_name}; refusing it.")
     say(f"update available: {current} -> {latest} (signature checked)")
     return done(replace(found, behind=True))
@@ -504,7 +531,7 @@ def apply_update(status: UpdateStatus, *, log: Log, dry_run: bool = False) -> in
                                     f"(or stop it: {constants.PROG} download --stop) first.")
             if _commit(git, "HEAD") != status.head:
                 raise UpdateBlocked("this copy changed since the check; check again.")
-            if not git.ok("verify-commit", status.commit):
+            if not git.signed_by_known_key(status.commit):
                 raise UpdateBlocked("the commit to install is no longer signed by a known key.")
             log(f"installing {status.current} -> {status.latest} ({status.commit[:12]})")
             if dry_run:

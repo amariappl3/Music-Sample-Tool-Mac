@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .constants import (
-    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _EPISODE_BROWSE_PREFIX, _MAX_INPUT, _PODCAST_BROWSE_PREFIX,
+    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _MAX_INPUT, _PODCAST_BROWSE_PREFIX,
     PROG, YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _looks_like_id_or_url, _trace, extract_id, song_url,
+    _clamp_text, _looks_like_id_or_url, _trace, episode_video_id, extract_id, song_url,
 )
 from .models import QueueEntry
 from .storage import (
@@ -285,8 +285,7 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
                 raise YTMusicWrapperError(
                     f"{vid!r} is a podcast, not a song or an episode. Use --kind podcast."
                 )
-            if vid.startswith(_EPISODE_BROWSE_PREFIX) and len(vid) == len(_EPISODE_BROWSE_PREFIX) + 11:
-                target = vid[len(_EPISODE_BROWSE_PREFIX):]          # an episode's browse ID: its video ID plays it
+            target = episode_video_id(vid) or target                # an episode's browse ID: its video ID plays it
             entries.append(yt.resolve_song_entry(target))
             return entries
         results = yt.search_or_reuse(

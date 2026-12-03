@@ -15,7 +15,7 @@ Checks:
   3. the gates: changed tracked file, untracked file, wrong branch, world-writable folder,
      missing signers file
   4. check(): up to date; a newer signed version; unsigned, unknown key, older version, same
-     version, diverged copy; .git/config's origin and GIT_* variables are ignored
+     version, diverged copy, an OpenPGP signature header; .git/config's origin and GIT_* variables are ignored
   5. apply_update(): installs exactly the commit that was checked even after the server moved on;
      a planted hook is not run; dry run, the lock, a running downloader and a changed copy refuse;
      a failing install.py is rolled back
@@ -145,7 +145,7 @@ try:
 
     print("3. the gates")
     copy = fresh_copy()
-    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.1.0_Linux"\n# edited\n')
+    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.1.1_Linux"\n# edited\n')
     s = status_of(copy)
     check("a changed tracked file blocks", s.blocked_reason is not None and "uncommitted" in s.blocked_reason,
           s.blocked_reason)
@@ -198,6 +198,21 @@ try:
     s = status_of(copy_at(first))
     check("a commit signed by an unknown key is refused", not s.behind and s.blocked_reason is not None
           and "not signed" in s.blocked_reason, s.blocked_reason)
+    # A commit whose signature header is OpenPGP must be refused before git (and gpg) are asked.
+    signed = release("15.0.5", note="to forge")
+    raw = git(RELEASE, "cat-file", "commit", signed)
+    pgp = raw.replace("-----BEGIN SSH SIGNATURE-----", "-----BEGIN PGP SIGNATURE-----", 1)
+    forged = subprocess.run([*GIT, "hash-object", "-t", "commit", "-w", "--stdin"], cwd=RELEASE, input=pgp + "\n",
+                            check=True, capture_output=True, text=True).stdout.strip()
+    git(RELEASE, "push", "-q", "-f", str(SERVER), f"{forged}:refs/heads/main")
+    s = status_of(copy_at(first))
+    check("a commit with an OpenPGP signature header is refused", not s.behind and s.blocked_reason is not None
+          and "not signed" in s.blocked_reason, s.blocked_reason)
+    check("the updater's git cannot start gpg or gpgsm",
+          "gpg.program=/usr/bin/false" in updates._Git(copy, SOURCE).prefix
+          and "gpg.x509.program=/usr/bin/false" in updates._Git(copy, SOURCE).prefix)
+    git(RELEASE, "reset", "-q", "--hard", signed)
+    git(RELEASE, "push", "-q", "-f", str(SERVER), "HEAD:main")
     ahead = fresh_copy()
     release("15.0.1", note="rollback")
     s = status_of(ahead)

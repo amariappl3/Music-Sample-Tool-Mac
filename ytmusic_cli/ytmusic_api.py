@@ -16,11 +16,11 @@ from typing import Any, NamedTuple, Optional
 
 from .constants import (
     _BACKOFF_BASE, _BACKOFF_JITTER, _JITTER_RANGE, _MAX_ATTEMPTS, _MAX_LIMIT, _MAX_QUERY,
-    EPISODE_ORDERS, _RAW_ID_RE, _SEARCH_TITLE_RATIO, _tracker, _ytmusicapi_class, YTMusicWrapperError,
+    EPISODE_ORDERS, _PODCAST_BROWSE_PREFIX, _RAW_ID_RE, _SEARCH_TITLE_RATIO, _tracker, _ytmusicapi_class, YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _extract_ssl_eof, _is_valid_id, _reset_requests_session, _strip_control, _trace, album_url,
-    artist_url, extract_id, normalize_kind, playlist_url, podcast_id, podcast_url, song_url,
+    artist_url, extract_id, extract_video_id, normalize_kind, playlist_url, podcast_id, podcast_url, song_url,
 )
 from .tool_commands import _sanitize_query
 from .models import AlbumResolution, QueueEntry, SearchResult
@@ -395,7 +395,7 @@ class YouTubeMusic:
         Called by: playable_target().
         """
         try:
-            vid = extract_id(video_id_or_url)
+            vid = extract_video_id(video_id_or_url)
         except YTMusicWrapperError:
             return None
         return self._library.lookup(vid)
@@ -669,7 +669,7 @@ class YouTubeMusic:
         Called by: YouTubeMusic.resolve_song_entry(), cli._run_youtube_command(),
         commands_download._collect_download(), services.lookup(), services.open_link().
         """
-        vid = extract_id(video_id_or_url)
+        vid = extract_video_id(video_id_or_url)
         data = self._call(self._yt.get_song, "videos.list", vid)
         if not data:
             raise YTMusicWrapperError(f"get_song returned no data for {vid!r}")
@@ -744,6 +744,31 @@ class YouTubeMusic:
                     e["local_path"] = str(local)
         return data
 
+    def episode_show(self, video_id: str) -> Optional[str]:
+        """The title of the podcast (show) an episode belongs to, or None when YouTube Music does not say.
+
+        A song page names the channel as "author", not the show, so the episode's own page is read for its
+        podcast, and that podcast's page for its title: the same "album" resolve_podcast() gives it, so a
+        single episode is saved in the same Podcasts/<show>/ folder as the whole show. Never raises.
+        Called by: commands_download._mark_episode(), services.open_link().
+        """
+        getter = getattr(self._yt, "get_episode", None)
+        if getter is None or not _is_valid_id(video_id):
+            return None
+        try:
+            page = self._call(getter, "browse.list", video_id)
+            page = page if isinstance(page, dict) else {}
+            author = page.get("author")
+            pid = page.get("playlistId") or (author.get("id") if isinstance(author, dict) else None)
+            if not isinstance(pid, str) or not pid.startswith(_PODCAST_BROWSE_PREFIX) or not _is_valid_id(pid):
+                return None
+            show = self._call(self._yt.get_podcast, "browse.list", podcast_id(pid), limit=1)
+        except YTMusicWrapperError as exc:
+            _trace("YouTubeMusic.episode_show", f"no show for {video_id}: {type(exc).__name__}")
+            return None
+        title = _clamp_text(str(show.get("title") or "")) if isinstance(show, dict) else ""
+        return title or None
+
     def resolve_podcast(self, podcast_id_or_url: str, limit: int = 100,
                         order: str = "newest") -> list[tuple[str, str, str, str, str]]:
         """The playable episodes of a podcast: (video_id, target, title, artist, album).
@@ -802,7 +827,7 @@ class YouTubeMusic:
         if not isinstance(limit, int) or limit < 1:
             raise YTMusicWrapperError("Related tracks limit must be a positive integer.")
         limit = min(limit, 200)
-        vid = extract_id(video_id_or_url)
+        vid = extract_video_id(video_id_or_url)
         data = self._call(self._yt.get_watch_playlist, "playlistItems.list",
                           videoId=vid, limit=limit)
         tracks = _rows(_expect(data or {}, dict, "the 'up next' list").get("tracks"))
@@ -819,7 +844,7 @@ class YouTubeMusic:
 
         Called by: _run_youtube_command().
         """
-        vid = extract_id(video_id_or_url)
+        vid = extract_video_id(video_id_or_url)
         watch = self._call(self._yt.get_watch_playlist, "videos.list", videoId=vid)
         browse_id = _expect(watch or {}, dict, "the song's 'up next' page").get("lyrics")
         if isinstance(browse_id, dict):
@@ -854,7 +879,7 @@ class YouTubeMusic:
 
         Called by: _resolve_queue_target().
         """
-        vid = extract_id(video_id_or_url)
+        vid = extract_video_id(video_id_or_url)
         local = self._library.lookup(vid)
         if local is not None:
             entry = self._library.entry(vid) or {}

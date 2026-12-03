@@ -57,6 +57,43 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 15.1.1 (over 15.1.0) — review fixes: update signatures are ssh-only; podcast episodes by ID and show
+
+    - SEC  An update had to be signed by a key in update-signers, but git chose how
+           to check a signature from the signature itself: an OpenPGP or X.509
+           signature was checked by gpg/gpgsm against your own keyring, and a key
+           merely imported there (trust unknown) passed. The update's git now runs
+           with gpg.program and gpg.x509.program set to /usr/bin/false and
+           gpg.minTrustLevel=fully, and a commit whose signature header is not an
+           ssh signature is refused before git is asked (_Git.signed_by_known_key).
+    - FIX  The `ytmusic` launcher is executable in git again (15.1.0 committed it
+           as 644, so a fresh clone said "Permission denied").
+    - FIX  An episode ID (MPED + an 11-character video ID) with no digit or "_" in
+           it, about 1 in 8, was taken as search words by `queue add`, `download`
+           and the window's search box. Episode and MPSP podcast IDs are now always
+           read as IDs.
+    - FIX  `song`, `lyrics`, `related` and the window's Browse lookup accept an
+           MPED... episode ID: the prefix is removed in one place
+           (hardening.episode_video_id / extract_video_id) instead of by each caller.
+    - FIX  A single episode downloaded as a song was filed under the channel's name
+           (the page's "author"), not the show's, so one show could end up in two
+           folders. The show is now looked up from the episode's page
+           (YouTubeMusic.episode_show), the same album `download --kind podcast`
+           gives it; the window's episode view names the show the same way.
+    - FIX  `search --kind episodes` then `download --use-last` (or --from-cache)
+           saved the episode as a song; it now goes under Podcasts/<show>/.
+    - FIX  The leftover sweep restored a backup with a hard link only, which fails on
+           drives without hard links (exFAT, FAT32, many SMB shares): the track
+           stayed hidden and every sweep failed again. It now falls back to an
+           exclusive rename (renamex_np RENAME_EXCL on a Mac), still never
+           overwriting a file that took the name since.
+    - FIX  A note's link counts as a podcast only when its path is /podcast/...
+           (a "/podcast/" in a query or fragment no longer does), and a podcast's
+           note key drops the MPSP prefix, as its docstring said, so one show has
+           one key.
+    - TEST tests/test_updates.py: a commit with an OpenPGP signature header is
+           refused, and the update's git cannot start gpg or gpgsm.
+
 ## CHANGES IN 15.1.0 (over 15.0.2) — podcasts and episodes
 
     - NEW  Podcasts and episodes work like songs and albums. `search --kind

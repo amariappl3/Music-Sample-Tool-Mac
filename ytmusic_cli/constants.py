@@ -323,8 +323,8 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "15.1.0_Mac"
-# The program file's name is the version plus ".py" (15.1.0_Linux.py), so it is worked out here, never typed a
+__version__ = "15.1.1_Mac"
+# The program file's name is the version plus ".py" (15.1.1_Linux.py), so it is worked out here, never typed a
 # second time where it could drift from the version. _entry_script() uses it.
 _ENTRY_NAME = f"{__version__}.py"
 

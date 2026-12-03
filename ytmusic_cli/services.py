@@ -800,8 +800,8 @@ def open_link(yt: YouTubeMusic, text: str, limit: int = 100) -> Listing:
         is_episode = details.get("musicVideoType") == _EPISODE_VIDEO_TYPE
         row: dict[str, Any] = {"videoId": item_id, "title": details.get("title") or item_id,
                                "artist": details.get("author") or "", "resultType": "episode" if is_episode else "song"}
-        if is_episode:
-            row["podcast"] = {"name": details.get("author") or ""}       # the show is what the page names as author
+        if is_episode:   # the page's "author" is the channel; the show is looked up, as a download names it
+            row["podcast"] = {"name": yt.episode_show(item_id) or details.get("author") or ""}
         found = [r for r in [yt._to_result(row)] if r is not None]
         what = "episode" if is_episode else "song"
         return Listing(what, found[0].title if found else item_id, what.capitalize(), song_url(item_id), "", found)

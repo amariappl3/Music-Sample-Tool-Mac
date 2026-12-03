@@ -1228,12 +1228,12 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (15.1.0_Mac; program version 15.1.0)
+ON A MAC (15.1.1_Mac; program version 15.1.1)
 
 This Mac package is built on Linux, and its tests have also been run on a
 real macOS machine (GitHub's hosted Apple Silicon Mac). Not covered there:
 the Keychain's "allow access" question (it needs a person to click) and
-Intel Macs. On your Mac, `python3 tests/stress_15_1_0.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
+Intel Macs. On your Mac, `python3 tests/stress_15_1_1.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
 it checks macOS itself (Keychain, signatures, the private folder).
 Report anything it says failed.
 
@@ -1435,7 +1435,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{version}" becomes the program version, "{prog}" in the text becomes the command name (constants.PROG): the
-    file name run with python, for example "python 15.1.0_Mac.py".
+    file name run with python, for example "python 15.1.1_Mac.py".
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

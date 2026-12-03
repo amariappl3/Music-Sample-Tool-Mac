@@ -27,6 +27,7 @@ from .macos import IS_MAC, peer_uid, user_temp_dir
 from .constants import (
     _ALLOWED_HOSTS, _CONTROL_RE, _ID_PREFIXES,
     _INVISIBLE_RE, _KNOWN_CLIENTS, _MAX_INPUT, _MAX_JSON_BYTES, _MAX_METADATA, _MAX_PROMPT, _PODCAST_BROWSE_PREFIX,
+    _EPISODE_BROWSE_PREFIX,
     _MAX_STREAM_WAIT, _others_can_write, _RAW_ID_RE, _STATE_DIR_NAME,
     _TRUSTED_YTDLP, _ui, BASE_URL,
     SEARCH_KINDS, YTMusicWrapperError,
@@ -864,6 +865,32 @@ def podcast_id(value: str) -> str:
     return value[len(_PODCAST_BROWSE_PREFIX):] if value.startswith(_PODCAST_BROWSE_PREFIX) else value
 
 
+_VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def episode_video_id(value: str) -> Optional[str]:
+    """The video ID inside an episode's browse ID ("MPED" + 11 characters), or None for anything else.
+
+    An episode plays, downloads and is noted by its video ID; this is the one place that turns one into the other.
+    Called by: extract_video_id(), _looks_like_bare_id(), notes.link_kind(),
+    commands_download._collect_download(), commands_queue._resolve_queue_target().
+    """
+    if not isinstance(value, str) or not value.startswith(_EPISODE_BROWSE_PREFIX):
+        return None
+    rest = value[len(_EPISODE_BROWSE_PREFIX):]
+    return rest if _VIDEO_ID_RE.fullmatch(rest) else None
+
+
+def extract_video_id(value: str) -> str:
+    """extract_id() for a song or an episode: an episode's "MPED..." browse ID becomes its video ID.
+
+    Called by: YouTubeMusic.get_song(), get_lyrics(), get_related_tracks(), resolve_song_entry(),
+    library_lookup().
+    """
+    vid = extract_id(value)
+    return episode_video_id(vid) or vid
+
+
 def podcast_url(playlist_id: str) -> str:
     """The YouTube Music link for a podcast (its playlist ID, without the "MPSP" browse prefix).
 
@@ -1001,9 +1028,15 @@ def _looks_like_bare_id(token: str) -> bool:
 
     Called by: _looks_like_id_or_url().
     """
-    if not _RAW_ID_RE.match(token) or _is_plain_word(token):
+    if not _RAW_ID_RE.match(token):
+        return False
+    if episode_video_id(token) is not None:
+        return True     # an episode's ID is "MPED" + a video ID, which may hold no digit or "_"
+    if _is_plain_word(token):
         return False
     if len(token) == 11:
+        return True
+    if token.startswith(_PODCAST_BROWSE_PREFIX) and len(token) >= 13:
         return True
     return (
         len(token) >= 13
