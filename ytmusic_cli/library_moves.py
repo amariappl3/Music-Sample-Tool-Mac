@@ -200,6 +200,9 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
       * .<name>.<hex>.old backups (a replaced file moved aside): if the original name is
         free, the backup is put back; if it is in use, the new file is there and the
         backup is deleted.
+    Only items YOU own are touched (a file with such a name made by another account is left, and said so).
+    Putting a backup back never overwrites: it links the backup to the original name, which fails if that
+    name has been taken in the meantime (then the new file stays and the backup is deleted).
     Links are never followed or removed. Every action and every failure is reported with
     note(). Returns the actions taken. Called by: download_tracks(), DownloaderSession._sweep_once().
     """
@@ -222,6 +225,18 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
         except OSError:
             return False
 
+    me = os.geteuid()
+
+    def foreign(path: Path) -> bool:
+        """True when `path` is owned by another account (or cannot be read): the sweep leaves it alone.
+
+        Called by: sweep_leftovers() (before every deletion or restore).
+        """
+        try:
+            return os.lstat(path).st_uid != me
+        except OSError:
+            return True
+
     for dirpath, dirnames, filenames in os.walk(library_root):
         here = Path(dirpath)
         for name in list(dirnames):
@@ -231,6 +246,9 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
             dirnames.remove(name)   # never walk into a leftover
             if path.is_symlink():
                 note(f"  [cleanup] left {path}: it is a link, not a folder the tool made")
+                continue
+            if foreign(path):
+                note(f"  [cleanup] left {path}: it belongs to another account")
                 continue
             try:
                 shutil.rmtree(path)
@@ -246,11 +264,21 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
             if path.is_symlink():
                 note(f"  [cleanup] left {path}: it is a link, not a file the tool made")
                 continue
+            if foreign(path):
+                note(f"  [cleanup] left {path}: it belongs to another account")
+                continue
             try:
-                if backup is not None and not (here / backup.group(1)).exists():
+                if backup is not None:
                     original = here / backup.group(1)
-                    os.replace(path, original)
-                    actions.append(f"put the old file back at {original}")
+                    try:
+                        # A hard link fails if the name is taken, so a file that appeared since is never overwritten.
+                        os.link(path, original, follow_symlinks=False)
+                    except FileExistsError:
+                        path.unlink()
+                        actions.append(f"deleted the leftover {path}")
+                    else:
+                        path.unlink()
+                        actions.append(f"put the old file back at {original}")
                 else:
                     path.unlink()
                     actions.append(f"deleted the leftover {path}")

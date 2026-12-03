@@ -59,13 +59,16 @@ bad = {
     "None": ("song", None),
     "a song ID of the wrong length": ("song", "dQw4w9WgXcQQ"),
     "an album that is really a playlist": ("album", "PLabcdef123456"),
-    "an episode": ("episode", SONG_ID),
+    "an episode of the wrong length": ("episode", SONG_ID + "Q"),
+    "a podcast with a damaged ID": ("podcast", "MPSPbad id"),
     "an unknown kind": ("", SONG_ID),
 }
 for name, (kind, item_id) in bad.items():
     check(f"refused: {name}", services.copy_forms(kind, item_id) is None)  # type: ignore[arg-type]
 long_ok = services.copy_forms("playlist", "P" * 128)
 check("128 characters is the longest accepted", long_ok is not None and len(long_ok.id) == 128)
+check("an episode copies like a song (its video ID and watch link)",
+      services.copy_forms("episode", SONG_ID) == services.copy_forms("song", SONG_ID))
 forms = services.copy_forms("song", SONG_ID)
 check("the link is built, so it holds only the ID after a fixed start",
       forms is not None and forms.link == "https://music.youtube.com/watch?v=" + SONG_ID)
@@ -193,7 +196,8 @@ view.show_rows("Results", rows)
 expect = [("Copy ID", SONG_ID, f"https://music.youtube.com/watch?v={SONG_ID}"),
           ("Copy ID", "MPREb_abcdEFG123", "https://music.youtube.com/browse/MPREb_abcdEFG123"),
           ("Copy ID", "UCabcdefghij_-k", "https://music.youtube.com/channel/UCabcdefghij_-k"),
-          ("Copy ID", "PLabcdef123456", "https://music.youtube.com/playlist?list=PLabcdef123456")]
+          ("Copy ID", "PLabcdef123456", "https://music.youtube.com/playlist?list=PLabcdef123456"),
+          ("Copy ID", SONG_ID, f"https://music.youtube.com/watch?v={SONG_ID}")]
 for row, (_label, want_id, want_link) in enumerate(expect):
     menu = open_menu(view.results, row_pos(view.results, row))
     names = [a.text() for a in menu.actions()] if menu else []
@@ -209,7 +213,7 @@ for row, (_label, want_id, want_link) in enumerate(expect):
     menu.close()
     app.processEvents()
 check("the selection did not change by right-clicking", view.results.currentRow() == 0)
-for row in (4, 5, 6):
+for row in (5, 6):
     QApplication.clipboard().setText("before")
     menu = open_menu(view.results, row_pos(view.results, row))
     names = [(a.text(), a.isEnabled()) for a in menu.actions()] if menu else []

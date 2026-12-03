@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import (
     __version__, _ALBUM_FILL_MODES, _BROWSERS, _DEFAULT_LIBRARY, _DL_NUMBER_MAX, _MAX_INDEX, _MAX_LIMIT,
-    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, ALL_CHANNELS, ALL_SAMPLE_RATES, AUDIO_FORMATS, DOWNLOAD_KINDS, PROG, QUEUE_KINDS, SEARCH_KINDS,
-    YTMusicWrapperError,
+    _MAX_PARALLEL, _MAX_START, ALL_AUDIO_QUALITIES, ALL_CHANNELS, ALL_SAMPLE_RATES, AUDIO_FORMATS, DOWNLOAD_KINDS, EPISODE_ORDERS, PROG, QUEUE_KINDS,
+    SEARCH_KINDS, YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _safe_terminal_text, _strip_control, _trace,
@@ -116,7 +116,7 @@ def _kind_arg(value: str) -> Optional[str]:
 
 
 def _queue_kind_arg(value: str) -> str:
-    """Check --kind for `queue add`: song, album or playlist.
+    """Check --kind for `queue add`: song, album, playlist or podcast.
 
     Used by: argparse, for the options set up in _build_parser().
     """
@@ -131,7 +131,7 @@ def _queue_kind_arg(value: str) -> str:
 
 
 def _download_kind_arg(value: str) -> str:
-    """Check --kind for `download`: song, album or playlist.
+    """Check --kind for `download`: song, album, playlist or podcast.
 
     Used by: argparse, for the options set up in _build_parser().
     """
@@ -455,11 +455,13 @@ def _build_parser() -> argparse.ArgumentParser:
     qa.add_argument("target", nargs="?",
                     help="Search phrase, ID or URL (omit with --use-last / --from-cache)")
     qa.add_argument("--kind", type=_queue_kind_arg, metavar="KIND", default="song",
-                    help="song, album or playlist (default: song)")
+                    help="song, album, playlist or podcast (default: song)")
     qa.add_argument("--index", type=_index_arg, default=1,
                     help="Which search result to add, 1-based (default: 1)")
     qa.add_argument("--limit", type=_limit_arg, default=100,
-                    help="Max playlist tracks to add (default: 100)")
+                    help="Max playlist tracks or podcast episodes to add (default: 100)")
+    qa.add_argument("--order", choices=EPISODE_ORDERS, default=None,
+                    help="For a podcast: newest or oldest episodes first (default: ask, or newest with no one to ask)")
     _add_album_fill_opt(qa)
     _add_search_reuse_opts(qa, allow_from_cache=True)
     _add_library_opts(qa)
@@ -515,11 +517,11 @@ def _build_parser() -> argparse.ArgumentParser:
     dl.add_argument("target", nargs="?",
                     help="Search phrase, ID or URL (omit with --use-last / --from-cache)")
     dl.add_argument("--kind", type=_download_kind_arg, metavar="KIND", default="song",
-                    help="song, album or playlist (default: song)")
+                    help="song, album, playlist or podcast (default: song); episodes go to Podcasts/<show>/")
     dl.add_argument("--index", type=_index_arg, default=1,
                     help="Which search result to download, 1-based (default: 1)")
     dl.add_argument("--limit", type=_limit_arg, default=100,
-                    help="Max playlist tracks to download (default: 100)")
+                    help="Max playlist tracks or podcast episodes to download (default: 100)")
     _add_album_fill_opt(dl)
     dl.add_argument("--format", type=_audio_format_arg, default=None,
                     help="Audio format for this download only: " + ", ".join(AUDIO_FORMATS)
@@ -632,6 +634,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_lookup_subparser(sub, "album", "Get album + tracks")
     _add_lookup_subparser(sub, "artist", "Get artist page")
     _add_lookup_subparser(sub, "playlist", "Get playlist + tracks", limit_default=100)
+    _add_lookup_subparser(sub, "podcast", "Get podcast + episodes", limit_default=100)
     _add_lookup_subparser(sub, "lyrics", "Get song lyrics")
     _add_lookup_subparser(sub, "related", "Get related / up-next tracks", limit_default=25)
 
@@ -735,7 +738,7 @@ def main(argv: Optional[list[str]] = None) -> int:
          (then the full traceback). Ctrl-C exits with 130; output piped into
          a program that stopped reading is not an error (_quiet_closed_pipe).
 
-    Called by: 15.0.2_Mac.py, and this file when run as a program (the last line).
+    Called by: 15.1.0_Mac.py, and this file when run as a program (the last line).
     """
     raw_args = sys.argv[1:] if argv is None else list(argv)
     internal = _internal_mode(raw_args)
@@ -947,7 +950,7 @@ def _open_window(outdir_arg: str, auth_path: Optional[str], use_tracker: bool) -
         if getattr(exc, "name", "") not in ("ytmusic_gui", "ytmusic_gui.launch"):
             raise
         print("Error: the window's code folder (ytmusic_gui) is missing. "
-              "Keep it next to 15.0.2_Mac.py.", file=sys.stderr)
+              "Keep it next to 15.1.0_Mac.py.", file=sys.stderr)
         return 1
     return run_window(outdir=outdir_arg, auth=auth_path, use_tracker=use_tracker)
 
@@ -978,7 +981,7 @@ def _run_module_command(args: argparse.Namespace, use_json: bool) -> Optional[in
 
 
 def _run_youtube_command(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> int:
-    """Run search, play, suggest, lyrics, charts or a lookup (song, album, artist, playlist, related).
+    """Run search, play, suggest, lyrics, charts or a lookup (song, album, artist, playlist, podcast, related).
 
     Called by: _run_command().
     """
@@ -1007,6 +1010,7 @@ def _run_youtube_command(yt: "YouTubeMusic", args: argparse.Namespace, use_json:
             "album": lambda: yt.get_album(args.id),
             "artist": lambda: yt.get_artist(args.id),
             "playlist": lambda: yt.get_playlist(args.id, limit=args.limit),
+            "podcast": lambda: yt.get_podcast(args.id, limit=args.limit),
             "related": lambda: yt.get_related_tracks(args.id, limit=args.limit),
         }[args.command]
         _print_json(getter())
@@ -1081,10 +1085,10 @@ def _cmd_play(yt: "YouTubeMusic", args: argparse.Namespace, use_json: bool) -> i
             f"Only {len(results)} result(s); --index {args.index} is out of range."
         )
     chosen = results[args.index - 1]
-    if chosen.type in ("album", "artist"):
+    if chosen.type in ("album", "artist", "podcast"):
         raise YTMusicWrapperError(
-            f"Result #{args.index} is an {chosen.type}, which mpv cannot "
-            f"stream directly. Use `{PROG} queue add <link> --kind album` "
+            f"Result #{args.index} is {'an' if chosen.type != 'podcast' else 'a'} {chosen.type}, which mpv cannot "
+            f"stream directly. Use `{PROG} queue add <link> --kind {'podcast' if chosen.type == 'podcast' else 'album'}` "
             f"then `{PROG} queue play`, or pick a song."
         )
     target, local = playable_target(yt, chosen, f"Result #{args.index}")

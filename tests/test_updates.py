@@ -123,7 +123,7 @@ try:
 
     print("2. versions")
     v = updates.parse_version
-    check("15.0.2_Linux reads as 15.0.2", v("15.0.2_Linux") == (15, 0, 2))
+    check("14.4.9_Linux reads as 14.4.9", v("14.4.9_Linux") == (14, 4, 9))
     check("garbage is None", v("not a version") is None)
     check("1.2.10 > 1.2.9 (numbers, not text)", v("1.2.10") > v("1.2.9"))
     check("<= and >= work", v("1.2.3") <= v("1.2.3") and v("1.3.0") >= v("1.2.9"))
@@ -145,7 +145,7 @@ try:
 
     print("3. the gates")
     copy = fresh_copy()
-    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.0.2_Linux"\n# edited\n')
+    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.1.0_Linux"\n# edited\n')
     s = status_of(copy)
     check("a changed tracked file blocks", s.blocked_reason is not None and "uncommitted" in s.blocked_reason,
           s.blocked_reason)

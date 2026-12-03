@@ -18,9 +18,9 @@ from .common import HintList, clean, number_box, plain_label, text_box
 from .results_view import ResultsView
 from .workers import CANCELLED, JobRunner
 
-_LIMIT_DEFAULT = {"playlist": 100, "related": 25}
+_LIMIT_DEFAULT = {"playlist": 100, "podcast": 100, "related": 25}
 _EMPTY_HINT = ("Look up a link or ID, or press Charts.\n"
-               "Double-click a song to play it, or an album, playlist or artist to see what it holds.")
+               "Double-click a song or episode to play it, or an album, playlist, podcast or artist to see what it holds.")
 _ROWS, _TEXT, _SUGGESTIONS = 0, 1, 2
 
 
@@ -102,7 +102,7 @@ class BrowsePanel(QWidget):
         self.view.set_ready(client is not None)
 
     def _kind_changed(self, *_args: object) -> None:
-        """--limit only counts for playlist and related; show their default.
+        """--limit only counts for playlist, podcast and related; show their default.
 
         Called by: BrowsePanel.__init__().
         """

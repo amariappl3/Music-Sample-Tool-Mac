@@ -17,9 +17,10 @@ from ytmusic_cli import services
 from . import copy_menu, theme
 from .common import HintList, plain_label, primary
 
-QUEUE_KIND = {"song": "song", "video": "song", "album": "album", "playlist": "playlist"}
-PLAYABLE = ("song", "video")
-OPENABLE = ("album", "playlist", "artist")
+QUEUE_KIND = {"song": "song", "video": "song", "episode": "song", "album": "album", "playlist": "playlist",
+              "podcast": "podcast"}
+PLAYABLE = ("song", "video", "episode")
+OPENABLE = ("album", "playlist", "artist", "podcast")
 _MARKS_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 IN_LIBRARY, UNAVAILABLE = "In library", "Unavailable"
 _BACK_DEPTH = 10

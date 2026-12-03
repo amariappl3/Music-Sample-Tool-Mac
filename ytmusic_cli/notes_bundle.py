@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from .constants import _AUDIO_EXTS, _CONTROL_RE, YTMusicWrapperError
 from .hardening import _clamp_text, _trace
+from .library_moves import _TAG_TEMP_NAME_RE
 from .notes import _MAX_NOTE_CHARS, _MAX_NOTES, Note, NoteChanged, NotesStore, _valid_key, clean_note_text
 from .storage import LibraryIndex
 
@@ -65,7 +66,8 @@ def _note_file_name(key: str) -> str:
 
 
 def _rel_ok(rel: str) -> bool:
-    """True if `rel` is a safe relative path for a track: plain names, no "..", an audio file type.
+    """True if `rel` is a safe relative path for a track: plain names, no hidden part, no ".." and no name the
+    tool uses for its own temporary files (.yt-staging-*, backups, retag copies), an audio file type.
     Called by: _import_tracks(), export_bundle().
     """
     if not rel or len(rel) > _MAX_REL_PATH or "\\" in rel or _CONTROL_RE.search(rel):
@@ -73,7 +75,8 @@ def _rel_ok(rel: str) -> bool:
     path = PurePosixPath(rel)
     if path.is_absolute() or not path.parts:
         return False
-    if any(part in ("", ".", "..") or len(part.encode("utf-8")) > 255 for part in path.parts):
+    if any(part == "" or part.startswith(".") or len(part.encode("utf-8")) > 255
+           or _TAG_TEMP_NAME_RE.search(part) for part in path.parts):
         return False
     return path.suffix.lower() in _AUDIO_ONLY
 

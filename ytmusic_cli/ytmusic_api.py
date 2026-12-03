@@ -16,11 +16,11 @@ from typing import Any, NamedTuple, Optional
 
 from .constants import (
     _BACKOFF_BASE, _BACKOFF_JITTER, _JITTER_RANGE, _MAX_ATTEMPTS, _MAX_LIMIT, _MAX_QUERY,
-    _RAW_ID_RE, _SEARCH_TITLE_RATIO, _tracker, _ytmusicapi_class, YTMusicWrapperError,
+    EPISODE_ORDERS, _RAW_ID_RE, _SEARCH_TITLE_RATIO, _tracker, _ytmusicapi_class, YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _extract_ssl_eof, _is_valid_id, _reset_requests_session, _strip_control, _trace, album_url,
-    artist_url, extract_id, normalize_kind, playlist_url, song_url,
+    artist_url, extract_id, normalize_kind, playlist_url, podcast_id, podcast_url, song_url,
 )
 from .tool_commands import _sanitize_query
 from .models import AlbumResolution, QueueEntry, SearchResult
@@ -490,6 +490,11 @@ class YouTubeMusic:
             if not _RAW_ID_RE.match(rid):
                 return None
             url = album_url(rid)
+        elif rtype == "podcast" and (item.get("browseId") or item.get("playlistId")):
+            rid = podcast_id(str(item.get("browseId") or item.get("playlistId")))
+            if not _RAW_ID_RE.match(rid):
+                return None
+            url = podcast_url(rid)
         elif item.get("playlistId") or rtype == "playlist":
             rid = str(item.get("playlistId") or item.get("browseId") or "")
             if not rid or not _RAW_ID_RE.match(re.sub(r'^VL', '', rid)):
@@ -508,6 +513,11 @@ class YouTubeMusic:
             if isinstance(album, dict)
             else _clamp_text(album or "")
         )
+        if rtype == "episode":                 # the show is the episode's "album", and its artist when none is named
+            show = item.get("podcast")
+            show_name = _clamp_text(show.get("name") or "") if isinstance(show, dict) else ""
+            album_name = album_name or show_name
+            artists = artists or ([show_name] if show_name else [])
         return SearchResult(
             type=_clamp_text(str(rtype), 32),
             id=rid,
@@ -709,6 +719,57 @@ class YouTubeMusic:
         data = _expect(data, dict, "an artist page")
         data["url"] = artist_url(cid)
         return data
+
+    def get_podcast(self, podcast_id_or_url: str, limit: int = 100) -> dict[str, Any]:
+        """Fetch a podcast and up to `limit` of its episodes (newest first, as YouTube Music lists them).
+
+        Adds "url" for the podcast and for each episode (and "local_path" for one already downloaded).
+        Called by: YouTubeMusic.resolve_podcast(), _run_youtube_command(), services.lookup(),
+        services._podcast_listing().
+        """
+        if not isinstance(limit, int) or limit < 1:
+            raise YTMusicWrapperError("Podcast limit must be a positive integer.")
+        limit = min(limit, _MAX_LIMIT)
+        pid = podcast_id(extract_id(podcast_id_or_url, prefer="list"))
+        data = self._call(self._yt.get_podcast, "browse.list", pid, limit=limit)
+        if not data:
+            raise YTMusicWrapperError(f"get_podcast returned no data for {pid!r}")
+        data = _expect(data, dict, "a podcast page")
+        data["url"] = podcast_url(pid)
+        for e in _rows(data.get("episodes")):
+            if _is_valid_id(e.get("videoId")):
+                e["url"] = song_url(str(e["videoId"]))
+                local = self._library.lookup(str(e["videoId"]))
+                if local is not None:
+                    e["local_path"] = str(local)
+        return data
+
+    def resolve_podcast(self, podcast_id_or_url: str, limit: int = 100,
+                        order: str = "newest") -> list[tuple[str, str, str, str, str]]:
+        """The playable episodes of a podcast: (video_id, target, title, artist, album).
+
+        The show is the "album" and the author (or the show, if none is named) the "artist". `order` is
+        "newest" (as YouTube Music lists them) or "oldest": for oldest, up to _MAX_LIMIT episodes are fetched
+        and turned around first, so a long show starts at its real beginning, then `limit` are kept.
+        Called by: commands_download._collect_download(), commands_queue._resolve_queue_target().
+        """
+        if order not in EPISODE_ORDERS:
+            raise YTMusicWrapperError(f"Choose the order from: {', '.join(EPISODE_ORDERS)}.")
+        data = self.get_podcast(podcast_id_or_url, limit=_MAX_LIMIT if order == "oldest" else limit)
+        show = _clamp_text(str(data.get("title") or ""))
+        author = data.get("author")
+        author_name = _clamp_text(str(author.get("name") or "")) if isinstance(author, dict) else ""
+        out: list[tuple[str, str, str, str, str]] = []
+        for e in _rows(data.get("episodes")):
+            vid = e.get("videoId")
+            if not isinstance(vid, str) or not _RAW_ID_RE.match(vid):
+                continue
+            local = self._library.lookup(vid)
+            out.append((vid, str(local) if local else song_url(vid), _clamp_text(str(e.get("title") or "")),
+                        author_name or show, show))
+        if order == "oldest":
+            out.reverse()
+        return out[:limit]
 
     def get_playlist(self, playlist_id_or_url: str, limit: int = 100) -> dict[str, Any]:
         """Fetch a playlist and up to `limit` of its tracks.

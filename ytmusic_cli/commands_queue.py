@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .constants import (
-    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _MAX_INPUT,
+    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _EPISODE_BROWSE_PREFIX, _MAX_INPUT, _PODCAST_BROWSE_PREFIX,
     PROG, YTMusicWrapperError,
 )
 from .hardening import (
@@ -37,7 +37,7 @@ from .playback import (
 )
 from .commands_album import _album_report, _complete_album
 from .commands_player import (
-    _login_after_sign_in_error, _mpv_login_env, _print_json, _print_partial_matches,
+    _episode_order, _login_after_sign_in_error, _mpv_login_env, _podcast_target, _print_json, _print_partial_matches,
     _stream_login, player_status,
 )
 from .ui import get_ui
@@ -264,12 +264,13 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
                           index: int, limit: int, *,
                           use_last: bool = False, refresh: bool = False,
                           from_cache: bool = False, album_fill: Optional[str] = None,
-                          interactive: bool = False) -> list[QueueEntry]:
+                          interactive: bool = False, order: Optional[str] = None) -> list[QueueEntry]:
     """Turn what the user typed into the QueueEntry list to add.
 
         kind "song"       an ID/link, or search and take result --index
         kind "album"      resolve_album_report() + _complete_album()
         kind "playlist"   resolve_playlist(), up to --limit tracks
+        kind "podcast"    resolve_podcast(), up to --limit episodes; `order` (newest or oldest first) is asked when None
     Called by: queue_add().
     """
     entries: list[QueueEntry] = []
@@ -280,6 +281,12 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
                 raise YTMusicWrapperError(
                     f"{vid!r} is an album browse ID, not a song. Use --kind album."
                 )
+            if vid.startswith(_PODCAST_BROWSE_PREFIX):
+                raise YTMusicWrapperError(
+                    f"{vid!r} is a podcast, not a song or an episode. Use --kind podcast."
+                )
+            if vid.startswith(_EPISODE_BROWSE_PREFIX) and len(vid) == len(_EPISODE_BROWSE_PREFIX) + 11:
+                target = vid[len(_EPISODE_BROWSE_PREFIX):]          # an episode's browse ID: its video ID plays it
             entries.append(yt.resolve_song_entry(target))
             return entries
         results = yt.search_or_reuse(
@@ -314,12 +321,19 @@ def _resolve_queue_target(yt: YouTubeMusic, target: str, kind: str,
         if not entries:
             raise YTMusicWrapperError("Album has no playable tracks.")
         return entries
-    for vid, playable, title, artist, album in yt.resolve_playlist(target, limit=limit):
+    if kind == "podcast":
+        podcast = _podcast_target(yt, target, index, use_last=use_last, refresh=refresh, from_cache=from_cache)
+        rows = yt.resolve_podcast(podcast, limit=limit, order=_episode_order(order))
+        what = "Podcast has no playable episodes."
+    else:
+        rows = yt.resolve_playlist(target, limit=limit)
+        what = "Playlist has no playable tracks."
+    for vid, playable, title, artist, album in rows:
         source = "local" if not playable.startswith(("http://", "https://")) else "remote"
         entries.append(QueueEntry(video_id=vid, title=title, artist=artist,
                                   album=album, target=playable, source=source))
     if not entries:
-        raise YTMusicWrapperError("Playlist has no playable tracks.")
+        raise YTMusicWrapperError(what)
     return entries
 
 
@@ -454,12 +468,14 @@ class QueueStartResult:
 
 def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", index: int = 1,
               limit: int = 100, *, use_last: bool = False, refresh: bool = False,
-              from_cache: bool = False, album_fill: Optional[str] = None) -> QueueAddResult:
+              from_cache: bool = False, album_fill: Optional[str] = None,
+              order: Optional[str] = None) -> QueueAddResult:
     """Resolve `target` (search words, ID or link) and append its tracks to the queue, and to mpv.
 
-    kind is "song", "album" or "playlist"; index picks the search result;
-    limit caps a playlist. An album with gaps may ask how to fill them
-    (get_ui().choose) when the user interface can ask questions.
+    kind is "song", "album", "playlist" or "podcast"; index picks the search result;
+    limit caps a playlist or the episodes of a podcast. An album with gaps may ask how to fill them
+    (get_ui().choose) when the user interface can ask questions; a podcast asks which episodes go first
+    ("newest" or "oldest") unless `order` says.
     Called by: _queue_cmd_add(), the window's "Add to queue".
     """
     target = _clamp_text(target or "", _MAX_INPUT).strip()
@@ -468,7 +484,7 @@ def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", ind
     new_entries = _resolve_queue_target(
         yt, target, kind, index, limit,
         use_last=use_last, refresh=refresh, from_cache=from_cache,
-        album_fill=album_fill, interactive=get_ui().interactive(),
+        album_fill=album_fill, interactive=get_ui().interactive(), order=order,
     )
     total = PersistentQueue(root).add(new_entries)
     session = MpvSession.reconnect()
@@ -865,6 +881,7 @@ def _queue_cmd_add(args: argparse.Namespace, root: Path, use_json: bool) -> int:
         yt, root, args.target or "", args.kind, args.index, args.limit,
         use_last=use_last, refresh=bool(getattr(args, "refresh", False)),
         from_cache=from_cache, album_fill=getattr(args, "album_fill", None),
+        order=getattr(args, "order", None),
     )
     if use_json:
         _print_json({

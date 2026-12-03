@@ -130,12 +130,12 @@ export YTMUSIC_PROG
 
 if [ "${1:-}" = "selfcheck" ]; then
     shift
-    if [ ! -f "$DIR/tests/stress_15_0_2.py" ]; then
-        echo "ytmusic: tests/stress_15_0_2.py is missing; the package is incomplete." >&2
+    if [ ! -f "$DIR/tests/stress_15_1_0.py" ]; then
+        echo "ytmusic: tests/stress_15_1_0.py is missing; the package is incomplete." >&2
         exit 1
     fi
     # The self-check script is run with your rights, so it gets the same check as the entry file.
-    for P in "$DIR/tests" "$DIR/tests/stress_15_0_2.py"; do
+    for P in "$DIR/tests" "$DIR/tests/stress_15_1_0.py"; do
         path_is_safe "$P" refuse || exit 1
     done
     # The self-check starts Python normally (its tests need the libraries), so the environment's start-up
@@ -147,7 +147,7 @@ if [ "${1:-}" = "selfcheck" ]; then
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
     # -P: the tests folder is not put first on the search path (it is checked above, but need not be trusted twice).
-    exec "$PY" -P "$DIR/tests/stress_15_0_2.py" --quick --offline "$@"
+    exec "$PY" -P "$DIR/tests/stress_15_1_0.py" --quick --offline "$@"
 fi
 
 # exec replaces this shell with the program, so its exit code is the result.

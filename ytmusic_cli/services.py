@@ -13,13 +13,13 @@ from typing import Any, Callable, Optional
 from . import updates
 from .updates import UpdateError, UpdateStatus
 from .constants import (
-    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_LIMIT, _RAW_ID_RE, AUDIO_FORMATS,
+    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _EPISODE_VIDEO_TYPE, _MAX_INPUT, _MAX_LIMIT, _RAW_ID_RE, AUDIO_FORMATS,
     AUDIO_CHANNELS, AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DOWNLOAD_KINDS, YTMusicWrapperError,
     quality_problem,
 )
 from .hardening import (
     _clamp_text, _looks_like_id_or_url, _strip_control, _validate_mpv_ytdl_options, album_url, artist_url,
-    extract_id, playlist_url, song_url,
+    extract_id, playlist_url, podcast_id, podcast_url, song_url,
 )
 from .tool_commands import _ytdlp_isolated
 from .ytdlp_run import _check_ytdlp_version
@@ -375,7 +375,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         album_map=plan.album_map, track_number_map=plan.track_number_map,
         track_total=plan.track_total, skip_existing=skip_existing, keep_video=video,
         cookie_source=_resolve_login("download", chosen),
-        verify_sidecar=verify_tags, audio_quality=audio_quality)
+        verify_sidecar=verify_tags, audio_quality=audio_quality, podcast_ids=plan.podcast_ids)
     reply = _send_download(tasks, kind, plan.track_total if kind == "album" else None,
                            yes=never_ask)
     return _queued_lines(reply) + ([f"Note: {tag_note}"] if tag_note else [])
@@ -631,7 +631,7 @@ def apply_update(status: UpdateStatus, log: Callable[[str], None]) -> int:
 
 # ---- lookups, suggestions, charts and help: the window's Browse and Help tabs
 
-LOOKUPS = ("song", "album", "artist", "playlist", "lyrics", "related")
+LOOKUPS = ("song", "album", "artist", "playlist", "podcast", "lyrics", "related")
 
 
 def _checked_limit(limit: int) -> int:
@@ -642,11 +642,11 @@ def _checked_limit(limit: int) -> int:
 
 
 def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None) -> str:
-    """`song|album|artist|playlist|lyrics|related ID_OR_URL [--limit N]`: the result as text.
+    """`song|album|artist|playlist|podcast|lyrics|related ID_OR_URL [--limit N]`: the result as text.
 
     The same text the command line prints: the lyrics themselves, or
     JSON for the others (invisible characters escaped). `limit` counts for
-    playlist (default 100) and related (default 25).
+    playlist and podcast (default 100) and related (default 25).
     Called by: the window's Browse tab.
     """
     if what not in LOOKUPS:
@@ -659,6 +659,8 @@ def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None
         return text if text else "No lyrics available for this track."
     if what == "playlist":
         return _json_text(yt.get_playlist(target, limit=_checked_limit(100 if limit is None else limit)))
+    if what == "podcast":
+        return _json_text(yt.get_podcast(target, limit=_checked_limit(100 if limit is None else limit)))
     if what == "related":
         return _json_text(yt.get_related_tracks(target, limit=_checked_limit(25 if limit is None else limit)))
     getter = {"song": yt.get_song, "album": yt.get_album, "artist": yt.get_artist}[what]
@@ -666,7 +668,7 @@ def lookup(yt: YouTubeMusic, what: str, target: str, limit: Optional[int] = None
 
 
 
-LISTING_LOOKUPS = ("song", "album", "artist", "playlist", "related")
+LISTING_LOOKUPS = ("song", "album", "artist", "playlist", "podcast", "related")
 # How YouTube Music's videoType maps to a row's kind: an "ATV" is the
 # official audio track (a song); music videos and uploads are videos.
 _VIDEO_TYPES = {"MUSIC_VIDEO_TYPE_OMV": "video", "MUSIC_VIDEO_TYPE_UGC": "video"}
@@ -676,11 +678,11 @@ _VIDEO_TYPES = {"MUSIC_VIDEO_TYPE_OMV": "video", "MUSIC_VIDEO_TYPE_UGC": "video"
 class Listing:
     """A list of rows to show: a playlist's or album's tracks, an artist's page, related tracks, charts.
 
-        kind         "playlist", "album", "song", "artist", "related" or "charts"
+        kind         "playlist", "album", "song", "episode", "podcast", "artist", "related" or "charts"
         title        what it is called ("" if unknown)
         subtitle     a short second line: owner, artists, year, how many tracks
         target       a link to it: what "Add all" / "Download all" pass on ("" if none)
-        whole_kind   "album" or "playlist" when the whole thing can be queued or
+        whole_kind   "album", "playlist" or "podcast" when the whole thing can be queued or
                      downloaded as one ("" otherwise)
         results      the rows, in order
         unavailable  tracks YouTube Music listed without a playable link (not shown)
@@ -763,8 +765,22 @@ def _artist_listing(yt: YouTubeMusic, artist_id: str) -> Listing:
     return Listing("artist", name, "Artist", artist_url(artist_id), "", rows)
 
 
+def _podcast_listing(yt: YouTubeMusic, podcast: str, limit: int = 100) -> Listing:
+    """A podcast's page as rows: its episodes, newest first. Called by: open_link(), lookup_listing()."""
+    data = yt.get_podcast(podcast, limit=_checked_limit(limit))
+    title = _clamp_text(str(data.get("title") or ""))
+    author = data.get("author")
+    author_name = _clamp_text(str(author.get("name") or "")) if isinstance(author, dict) else ""
+    who = author_name or title
+    found, missing = _track_rows(yt, data.get("episodes"), album=title, artists=[who] if who else None, rtype="episode")
+    subtitle = " · ".join(p for p in ("Podcast", author_name, f"{len(found)} episode(s) shown") if p)
+    return Listing("podcast", title, subtitle, str(data.get("url") or podcast_url(podcast_id(podcast))), "podcast",
+                   found, missing)
+
+
 def open_link(yt: YouTubeMusic, text: str, limit: int = 100) -> Listing:
-    """What a pasted link or ID holds, as rows: a playlist's or album's tracks, a song, an artist.
+    """What a pasted link or ID holds, as rows: a playlist's or album's tracks, a podcast's episodes, a song, an
+    episode, an artist.
 
     `limit` caps a playlist's tracks (--limit). Raises YTMusicWrapperError
     for anything that is not a YouTube link or ID, or when YouTube Music
@@ -775,14 +791,20 @@ def open_link(yt: YouTubeMusic, text: str, limit: int = 100) -> Listing:
     kind, item_id = _link_kind(text)
     if kind == "artist":
         return _artist_listing(yt, item_id)
-    if kind == "song":
+    if kind == "podcast":
+        return _podcast_listing(yt, item_id, limit)
+    if kind in ("song", "episode"):
         data = yt.get_song(item_id)
         raw_details = data.get("videoDetails")
         details = raw_details if isinstance(raw_details, dict) else {}
-        row = {"videoId": item_id, "title": details.get("title") or item_id,
-               "artist": details.get("author") or "", "resultType": "song"}
+        is_episode = details.get("musicVideoType") == _EPISODE_VIDEO_TYPE
+        row: dict[str, Any] = {"videoId": item_id, "title": details.get("title") or item_id,
+                               "artist": details.get("author") or "", "resultType": "episode" if is_episode else "song"}
+        if is_episode:
+            row["podcast"] = {"name": details.get("author") or ""}       # the show is what the page names as author
         found = [r for r in [yt._to_result(row)] if r is not None]
-        return Listing("song", found[0].title if found else item_id, "Song", song_url(item_id), "", found)
+        what = "episode" if is_episode else "song"
+        return Listing(what, found[0].title if found else item_id, what.capitalize(), song_url(item_id), "", found)
     if kind == "album":
         data = yt.get_album(item_id)
         title = _clamp_text(str(data.get("title") or ""))
@@ -819,11 +841,13 @@ def lookup_listing(yt: YouTubeMusic, what: str, target: str, limit: Optional[int
         return Listing("related", "Related tracks", f"{len(found)} track(s)", "", "", found, missing)
     if what == "artist":
         return _artist_listing(yt, extract_id(target))
+    if what == "podcast":
+        return _podcast_listing(yt, extract_id(target, prefer="list"), 100 if limit is None else limit)
     if what == "playlist":
         return open_link(yt, target if "list=" in target else extract_id(target, prefer="list"),
                          100 if limit is None else limit)
     listing = open_link(yt, target)
-    if listing.kind != what:
+    if listing.kind != what and not (what == "song" and listing.kind == "episode"):
         raise YTMusicWrapperError(f"That is a link to a {listing.kind}, not a {what}. "
                                   f"Choose {listing.kind.capitalize()} and look it up again.")
     return listing
@@ -884,14 +908,15 @@ def help_text(topic: Optional[str] = None) -> str:
 # One store for the whole window: it keeps the last read in memory, so selecting
 # rows does not parse notes.json again unless it changed (see notes.NotesStore).
 _NOTES = NotesStore()
-_NOTABLE = {"song": "song", "video": "song", "album": "album", "playlist": "playlist", "artist": "artist"}
+_NOTABLE = {"song": "song", "video": "song", "episode": "song", "album": "album", "playlist": "playlist",
+            "podcast": "podcast", "artist": "artist"}
 
 
 def note_key_for(kind: str, item_id: str) -> Optional[str]:
     """The note key of a row (a search result, a listing's track, a queue entry), or None.
 
-    None for a row that cannot have a note (an episode, a podcast, a
-    damaged ID): the window then shows the Notes box switched off. An
+    None for a row that cannot have a note (a kind with no notes, a
+    damaged ID); an episode is noted as a song, a podcast as a podcast: the window then shows the Notes box switched off. An
     album row in its playlist form (OLAK5uy_) has no key here: opening it
     gives the album's own ID, which does.
     Called by: the window's Notes box.
@@ -922,7 +947,7 @@ _ALBUM_PLAYLIST_PREFIX = "OLAK5uy_"
 
 
 def copy_forms(kind: str, item_id: str) -> Optional[CopyForms]:
-    """The ID and link of a song, video, album, playlist or artist, or None when they cannot be trusted.
+    """The ID and link of a song, video, episode, album, playlist, podcast or artist, or None when they cannot be trusted.
 
     This is the one place that decides what the window may put on the clipboard. The ID
     must be made only of letters, digits, "-" and "_" and be the right shape for its
@@ -934,9 +959,11 @@ def copy_forms(kind: str, item_id: str) -> Optional[CopyForms]:
     clean_id = str(item_id or "")
     if kind == "playlist" and clean_id.startswith("VL"):
         clean_id = clean_id[2:]
+    if kind == "podcast":
+        clean_id = podcast_id(clean_id)
     if not _RAW_ID_RE.fullmatch(clean_id):
         return None
-    if kind in ("song", "video"):
+    if kind in ("song", "video", "episode"):
         return CopyForms(clean_id, song_url(clean_id)) if len(clean_id) == _SONG_ID_LENGTH else None
     if kind == "album":
         if clean_id.startswith(_ALBUM_BROWSE_PREFIX):
@@ -946,6 +973,8 @@ def copy_forms(kind: str, item_id: str) -> Optional[CopyForms]:
         return None
     if kind == "playlist":
         return CopyForms(clean_id, playlist_url(clean_id))
+    if kind == "podcast":
+        return CopyForms(clean_id, podcast_url(clean_id))
     if kind == "artist":
         return CopyForms(clean_id, artist_url(clean_id))
     return None
@@ -973,7 +1002,7 @@ def note_key_for_listing(listing: "Listing") -> Optional[str]:
     without a link. Worked out offline from its link (notes.note_key).
     Called by: the window's Notes box ("the list shown").
     """
-    if listing.kind not in ("album", "playlist", "artist", "song") or not listing.target:
+    if listing.kind not in ("album", "playlist", "podcast", "artist", "song", "episode") or not listing.target:
         return None
     try:
         key, needs_lookup = note_key(listing.target)

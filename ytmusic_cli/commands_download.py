@@ -12,7 +12,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
 from .constants import (
-    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _MAX_INPUT, _MAX_PROMPT_INVALID, AUDIO_QUALITIES, PROG,
+    _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _EPISODE_BROWSE_PREFIX, _EPISODE_VIDEO_TYPE, _MAX_INPUT,
+    _MAX_PROMPT_INVALID, _PODCAST_BROWSE_PREFIX, AUDIO_QUALITIES, PROG,
     YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
@@ -32,7 +33,7 @@ from .download_types import TrackTask
 from .login_errors import _COOKIE_FALLBACK_BROWSER
 from .ytmusic_api import YouTubeMusic
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES, question_choices
-from .commands_player import _print_json, _print_partial_matches
+from .commands_player import _podcast_target, _print_json, _print_partial_matches
 from .commands_queue import _album_report, _complete_album
 
 
@@ -44,6 +45,7 @@ class DownloadPlan:
         artist_map        video ID -> artist     album_map  video ID -> album
         track_number_map  video ID -> number on the album or playlist
         track_total       the album's track count (None for a song or playlist)
+        podcast_ids       the video IDs that are podcast episodes (they are saved under Podcasts/<show>/)
     Made by: _collect_download(). Read by: _cmd_download(), services.start_download().
     """
     tracks: list[tuple[str, str, str]] = field(default_factory=list)
@@ -51,18 +53,21 @@ class DownloadPlan:
     album_map: dict[str, str] = field(default_factory=dict)
     track_number_map: dict[str, int] = field(default_factory=dict)
     track_total: Optional[int] = None
+    podcast_ids: set[str] = field(default_factory=set)
 
 
 def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 1,
                       limit: int = 100, album_fill: Optional[str] = None,
                       interactive: bool = False, use_last: bool = False, refresh: bool = False,
                       from_cache: bool = False) -> tuple[YouTubeMusic, DownloadPlan]:
-    """Step 1 of a download: the track list for a song, an album or a playlist.
+    """Step 1 of a download: the track list for a song, an episode, an album, a playlist or a podcast.
 
         kind "song"      an ID/link, or search and take result `index`
         kind "album"     _album_report() (signed out first; your auth file is
                          offered when tracks are hidden) + _complete_album()
         kind "playlist"  resolve_playlist(), up to `limit` tracks
+        kind "podcast"   resolve_podcast(), up to `limit` episodes, newest first; saved under Podcasts/<show>/
+    A song ID that YouTube Music calls a podcast episode is saved the same way.
     Returns (the client to use from here on, the plan). An album or a
     playlist with nothing playable gives an empty plan.tracks; the caller
     says so.
@@ -79,6 +84,12 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
                 raise YTMusicWrapperError(
                     f"{vid!r} is an album browse ID, not a song. Use --kind album."
                 )
+            if vid.startswith(_PODCAST_BROWSE_PREFIX):
+                raise YTMusicWrapperError(
+                    f"{vid!r} is a podcast, not a song or an episode. Use --kind podcast."
+                )
+            if vid.startswith(_EPISODE_BROWSE_PREFIX) and len(vid) == len(_EPISODE_BROWSE_PREFIX) + 11:
+                vid = vid[len(_EPISODE_BROWSE_PREFIX):]             # an episode's browse ID: its video ID is the rest
             data = yt.get_song(vid)
             vd = data.get("videoDetails") or {}
             title = _clamp_text((vd.get("title") if isinstance(vd, dict) else "") or vid)
@@ -86,6 +97,9 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
             tracks.append((vid, song_url(vid), title))
             artist_map[vid] = artist
             album_map[vid] = ""
+            if isinstance(vd, dict) and vd.get("musicVideoType") == _EPISODE_VIDEO_TYPE:
+                plan.podcast_ids.add(vid)                           # the page names the show as author
+                album_map[vid] = artist
         else:
             results = yt.search_or_reuse(
                 target, "songs", max(index, 10),
@@ -122,6 +136,14 @@ def _collect_download(yt: YouTubeMusic, target: str, kind: str, *, index: int = 
             # (see YouTubeMusic._rebuild_album_rows). `pos` is only a safety
             # net; every track in report.rows already has a number.
             track_number_map[vid] = report.track_numbers.get(vid, pos)
+    elif kind == "podcast":
+        podcast = _podcast_target(yt, target, index, use_last=use_last, refresh=refresh, from_cache=from_cache,
+                                  persist=False)
+        for vid, _playable, title, artist, album in yt.resolve_podcast(podcast, limit=limit):
+            tracks.append((vid, song_url(vid), title))
+            artist_map[vid] = artist
+            album_map[vid] = album
+            plan.podcast_ids.add(vid)
     else:
         resolved = yt.resolve_playlist(target, limit=limit)
         for pos, (vid, _playable, title, artist, album) in enumerate(resolved, start=1):
@@ -261,7 +283,7 @@ def _download_in_background(args: argparse.Namespace, yt: YouTubeMusic, plan: Do
         album_map=album_map, track_number_map=track_number_map,
         track_total=album_track_total, skip_existing=args.skip_existing,
         keep_video=args.video, cookie_source=cookie_source,
-        verify_sidecar=verify_tags, audio_quality=args.quality,
+        verify_sidecar=verify_tags, audio_quality=args.quality, podcast_ids=plan.podcast_ids,
     )
     return _queue_download(
         tasks, kind, album_track_total if kind == "album" else None,
@@ -293,7 +315,7 @@ def _download_and_wait(args: argparse.Namespace, yt: YouTubeMusic, plan: Downloa
         library=yt.library, verify_sidecar=verify_tags,
         show_progress=not getattr(args, "quiet", False),
         assume_yes=bool(getattr(args, "yes", False)),
-        audio_quality=args.quality,
+        audio_quality=args.quality, podcast_ids=plan.podcast_ids,
     )
     ok = sum(1 for _u, success, _m in outcomes if success)
     failed = [(u, m) for u, success, m in outcomes if not success]

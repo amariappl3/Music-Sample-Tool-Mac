@@ -199,7 +199,7 @@ class NotesBox(QWidget):
         Called by: MainWindow._note_follow(), MainWindow._note_follow_queue().
         """
         key = services.note_key_for(kind, item_id) if kind else None
-        self._targets[_ROW] = (key, title, "song" if kind == "video" else kind) if key else None
+        self._targets[_ROW] = (key, title, "song" if kind in ("video", "episode") else kind) if key else None
         self._refresh_controls()
         self._load()
 
@@ -255,7 +255,7 @@ class NotesBox(QWidget):
             if key is None:
                 self._show_subject("")
                 self.text.setPlainText("")
-                self.text.setPlaceholderText("Select a song, album, playlist or artist to write a note on it.")
+                self.text.setPlaceholderText("Select a song, album, playlist, podcast or artist to write a note on it.")
                 self._set_editable(False)
                 self._set_state("")
                 return

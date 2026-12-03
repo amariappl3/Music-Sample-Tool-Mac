@@ -92,7 +92,7 @@ class Version(NamedTuple):
 
 
 def parse_version(text: str) -> Optional[Version]:
-    """The first X.Y.Z in `text` ("15.0.2_Linux" -> 15.0.2), or None.
+    """The first X.Y.Z in `text` ("15.1.0_Linux" -> 15.0.2), or None.
 
     Called by: _version_at().
     """

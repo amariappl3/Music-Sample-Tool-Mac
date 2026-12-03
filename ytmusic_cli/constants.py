@@ -323,8 +323,8 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "15.0.2_Mac"
-# The program file's name is the version plus ".py" (15.0.2_Linux.py), so it is worked out here, never typed a
+__version__ = "15.1.0_Mac"
+# The program file's name is the version plus ".py" (15.1.0_Linux.py), so it is worked out here, never typed a
 # second time where it could drift from the version. _entry_script() uses it.
 _ENTRY_NAME = f"{__version__}.py"
 
@@ -338,10 +338,18 @@ PROG = ("./ytmusic" if os.environ.get("YTMUSIC_PROG") == "./ytmusic"
 
 SEARCH_KINDS = (
     "songs", "videos", "albums", "artists", "playlists",
-    "community_playlists", "featured_playlists", "uploads",
+    "community_playlists", "featured_playlists", "uploads", "podcasts", "episodes",
 )
-QUEUE_KINDS = ("song", "album", "playlist")
-DOWNLOAD_KINDS = ("song", "album", "playlist")
+QUEUE_KINDS = ("song", "album", "playlist", "podcast")
+DOWNLOAD_KINDS = ("song", "album", "playlist", "podcast")
+# Podcasts. A podcast's own browse ID is "MPSP" + its playlist ID ("PL..."); an episode's is "MPED" + its video ID.
+# Downloaded episodes go to <library>/Podcasts/<show>/<episode> (the show is the album; the artist tag stays the
+# show's author). EPISODE_ORDERS: which end of a podcast's list is played or queued first.
+PODCAST_FOLDER = "Podcasts"
+_PODCAST_BROWSE_PREFIX = "MPSP"
+_EPISODE_BROWSE_PREFIX = "MPED"
+EPISODE_ORDERS = ("newest", "oldest")
+_EPISODE_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"   # what get_song calls a podcast episode
 # The audio formats `download --format` can save.
 # flac and wav are lossless containers, but YouTube's audio is already
 # compressed: they are bigger, not better. "best" keeps what YouTube sends.
@@ -599,7 +607,7 @@ _YTDLP_RESOLVE_TIMEOUT = 90.0
 _MAX_STREAM_WAIT = 30.0
 _PREFETCH_AHEAD = 2
 _PREFETCH_POLL = 2.0
-_ID_PREFIXES = ("MPREb_", "OLAK5uy_", "VL", "PL", "UC", "RD", "OL", "FL")
+_ID_PREFIXES = ("MPREb_", "OLAK5uy_", "MPSP", "MPED", "VL", "PL", "UC", "RD", "OL", "FL")
 
 _MIN_YTDLP_VERSION = "2026.06.09"
 _MIN_MPV_VERSION = (0, 42, 0)

@@ -9,7 +9,7 @@ Overview: Beginner Guide, chapter "ytmusic_cli/download_types.py".
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from .constants import FALLBACK_ALBUM, FALLBACK_ARTIST
+from .constants import FALLBACK_ALBUM, FALLBACK_ARTIST, PODCAST_FOLDER
 from .storage import _normalize_category, _true_category
 
 
@@ -25,6 +25,8 @@ class TrackTask:
                                   the options of the `download` command
         library_root              the library folder, as text
         verify_sidecar            True when an AcoustID key is configured
+        podcast                   True for a podcast episode: it goes to <library>/Podcasts/<show>/ whatever
+                                  its artist tag says (the folder name is a constant, never taken from the task)
 
     Made by: _build_tasks() and _task_from_dict(). Read by: _download_track().
     """
@@ -44,6 +46,7 @@ class TrackTask:
     audio_quality: str = "auto"
     skip_existing: bool = True
     verify_sidecar: bool = False
+    podcast: bool = False
 
 
 @dataclass
@@ -87,7 +90,7 @@ class _TrackNames:
     def of(cls, task: TrackTask) -> "_TrackNames":
         """The names of `task`. Called by: _download_track()."""
         return cls(
-            folder_artist=_normalize_category(task.artist, FALLBACK_ARTIST),
+            folder_artist=PODCAST_FOLDER if task.podcast else _normalize_category(task.artist, FALLBACK_ARTIST),
             folder_album=_normalize_category(task.album, FALLBACK_ALBUM),
             artist=_true_category(task.artist, FALLBACK_ARTIST),
             album=_true_category(task.album, FALLBACK_ALBUM),

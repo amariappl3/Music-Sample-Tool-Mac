@@ -1022,7 +1022,8 @@ for bad in ("https://evil.com/watch?v=AAAAAAAAAAA", "", "javascript:alert(1)", "
         check(f"not a YouTube link: refused ({bad[:20]!r})", True)
 check("row keys: a video is a song; odd kinds and IDs have none",
       services.note_key_for("video", "AAAAAAAAAAA") == "song:AAAAAAAAAAA"
-      and services.note_key_for("episode", "AAAAAAAAAAA") is None
+      and services.note_key_for("episode", "AAAAAAAAAAA") == "song:AAAAAAAAAAA"
+      and services.note_key_for("podcast", "PLabcdefghijk") == "podcast:PLabcdefghijk"
       and services.note_key_for("song", "../../etc") is None
       and services.note_key_for("album", "MPREb_a/b") is None
       and services.note_key_for("album", "OLAK5uy_abc") is None)

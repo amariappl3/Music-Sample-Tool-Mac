@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 from .macos import IS_MAC, peer_uid, user_temp_dir
 from .constants import (
     _ALLOWED_HOSTS, _CONTROL_RE, _ID_PREFIXES,
-    _INVISIBLE_RE, _KNOWN_CLIENTS, _MAX_INPUT, _MAX_JSON_BYTES, _MAX_METADATA, _MAX_PROMPT,
+    _INVISIBLE_RE, _KNOWN_CLIENTS, _MAX_INPUT, _MAX_JSON_BYTES, _MAX_METADATA, _MAX_PROMPT, _PODCAST_BROWSE_PREFIX,
     _MAX_STREAM_WAIT, _others_can_write, _RAW_ID_RE, _STATE_DIR_NAME,
     _TRUSTED_YTDLP, _ui, BASE_URL,
     SEARCH_KINDS, YTMusicWrapperError,
@@ -855,6 +855,23 @@ def playlist_url(playlist_id: str) -> str:
     return f"{BASE_URL}/playlist?list={re.sub(r'^VL', '', playlist_id)}"
 
 
+def podcast_id(value: str) -> str:
+    """A podcast's playlist ID ("PL..."): the "MPSP" browse prefix, when there is one, is dropped.
+
+    A podcast has one ID however it was written, as a playlist has (the "VL" prefix).
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), notes.link_kind(), services.copy_forms().
+    """
+    return value[len(_PODCAST_BROWSE_PREFIX):] if value.startswith(_PODCAST_BROWSE_PREFIX) else value
+
+
+def podcast_url(playlist_id: str) -> str:
+    """The YouTube Music link for a podcast (its playlist ID, without the "MPSP" browse prefix).
+
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), services.copy_forms().
+    """
+    return f"{BASE_URL}/podcast/{podcast_id(playlist_id)}"
+
+
 def album_url(browse_id: str) -> str:
     """The YouTube Music link for an album browse ID.
 
@@ -960,7 +977,7 @@ def extract_id(value: str, prefer: str = "v") -> str:
         if _RAW_ID_RE.match(parts[0]):
             return parts[0]
     if len(parts) >= 2 and parts[0] in {
-        "channel", "browse", "shorts", "embed", "live", "v",
+        "channel", "browse", "podcast", "shorts", "embed", "live", "v",
     } and _RAW_ID_RE.match(parts[1]):
         return parts[1]
     raise YTMusicWrapperError(

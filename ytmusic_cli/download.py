@@ -40,17 +40,19 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
                  track_number_map: Optional[dict[str, int]] = None,
                  track_total: Optional[int] = None, skip_existing: bool = True,
                  keep_video: bool = False, cookie_source: Optional[str] = None,
-                 verify_sidecar: bool = False, audio_quality: str = "auto") -> list[TrackTask]:
+                 verify_sidecar: bool = False, audio_quality: str = "auto",
+                 podcast_ids: Optional[set[str]] = None) -> list[TrackTask]:
     """Turn the (video_id, url, title) list and its lookup tables into TrackTasks.
 
     One TrackTask per track, in order. A track gets a track total only when
-    it has a track number.
+    it has a track number. A video ID in `podcast_ids` is a podcast episode.
     Called by: download_tracks(), commands_download._download_in_background(),
     services.start_download().
     """
     artist_map = artist_map or {}
     album_map = album_map or {}
     track_number_map = track_number_map or {}
+    podcast_ids = podcast_ids or set()
     if track_total is None and track_number_map:
         track_total = max(track_number_map.values())
     tasks: list[TrackTask] = []
@@ -64,7 +66,7 @@ def _build_tasks(tracks: list[tuple[str, str, str]], library_root: Path,
             number=i, total=len(tracks), audio_format=audio_format, audio_quality=audio_quality,
             keep_video=keep_video, cookie_source=cookie_source,
             library_root=str(library_root), skip_existing=skip_existing,
-            verify_sidecar=verify_sidecar,
+            verify_sidecar=verify_sidecar, podcast=vid in podcast_ids,
         ))
     return tasks
 
@@ -404,7 +406,8 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
                     verify_sidecar: bool = False,
                     show_progress: bool = True,
                     assume_yes: bool = False,
-                    audio_quality: str = "auto") -> list[tuple[str, bool, str]]:
+                    audio_quality: str = "auto",
+                    podcast_ids: Optional[set[str]] = None) -> list[tuple[str, bool, str]]:
     """Download a list of tracks in THIS terminal and wait. One result per track.
 
     This is `download --wait`. Without --wait the same work is done by the
@@ -434,7 +437,7 @@ def download_tracks(tracks: list[tuple[str, str, str]], library_root: Path,
         album_map=album_map, track_number_map=track_number_map,
         track_total=track_total, skip_existing=skip_existing,
         keep_video=keep_video, cookie_source=cookie_source,
-        verify_sidecar=verify_sidecar, audio_quality=audio_quality,
+        verify_sidecar=verify_sidecar, audio_quality=audio_quality, podcast_ids=podcast_ids,
     )
 
     def _run_safe(task: TrackTask) -> tuple[str, bool, str]:

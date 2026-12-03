@@ -269,5 +269,52 @@ check("sweep: a link is never followed or removed",
       link.is_symlink() and (outside / "keep.txt").read_bytes() == b"x")
 check("sweep: reports what it did", len(actions) == 4, f"{len(actions)} actions: {actions}")
 
+# ---- 6. S-L8: the sweep touches only what you own, and never overwrites ------------------------------------
+from unittest import mock  # noqa: E402
+
+foreign_root = ROOT / "sweep-foreign"
+(foreign_root / "A").mkdir(parents=True)
+foreign_staging = foreign_root / ".yt-staging-theirs"
+foreign_staging.mkdir()
+foreign_retag = foreign_root / "A" / "Song.retag.m4a"
+foreign_retag.write_bytes(b"x")
+for item in (foreign_staging, foreign_retag):
+    os.utime(item, (OLD_TIME, OLD_TIME))
+far_future = time.time() + 7 * 86400 + library_moves._LEFTOVER_AGE_SECONDS
+with mock.patch.object(os, "geteuid", lambda: os.getuid() + 1):             # every item now looks like another account's
+    foreign_actions = library_moves.sweep_leftovers(foreign_root, now=far_future)
+check("S-L8 sweep: an old folder and an old retag copy that another account owns are left alone",
+      not foreign_actions and foreign_staging.exists() and foreign_retag.exists())
+mine_actions = library_moves.sweep_leftovers(foreign_root, now=far_future)
+check("S-L8 sweep: the same items, owned by you, are cleaned up",
+      len(mine_actions) == 2 and not foreign_staging.exists() and not foreign_retag.exists())
+
+race_root = ROOT / "sweep-race"
+race_root.mkdir()
+race_backup = race_root / ".Song.m4a.0badc0de.old"
+race_backup.write_bytes(b"OLD-FILE")
+real_link = os.link
+
+
+def link_after_new_file(src, dst, **kwargs):
+    """What happens when a new file takes the original name just before the backup is put back."""
+    Path(dst).write_bytes(b"NEW-FILE")
+    return real_link(src, dst, **kwargs)
+
+
+with mock.patch.object(os, "link", link_after_new_file):
+    race_actions = library_moves.sweep_leftovers(race_root, now=far_future)
+check("S-L8 sweep: a file that took the original name meanwhile is NOT overwritten by the backup",
+      (race_root / "Song.m4a").read_bytes() == b"NEW-FILE" and not race_backup.exists() and len(race_actions) == 1,
+      f"{race_actions}")
+
+from ytmusic_cli import notes_bundle  # noqa: E402
+
+check("S-L8 bundle: a plain track path is accepted", notes_bundle._rel_ok("Artist/Album/01 Song.m4a"))
+for bad in (".hidden/Song.m4a", "Artist/.Song.m4a.0badc0de.old", ".yt-staging-x/Song.m4a",
+            "Artist/Song.retag.m4a", "Artist/Song.notetag.mp3", "Artist/.Song.m4a"):
+    check(f"S-L8 bundle: {bad!r} is refused (hidden part or the tool's own temporary name)",
+          not notes_bundle._rel_ok(bad))
+
 print("all passed" if not fails else f"{len(fails)} failed: {fails}", flush=True)
 sys.exit(1 if fails else 0)

@@ -57,6 +57,28 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            caches modules, not the file you start). Measured here: 85-95 ms
            per start instead of 140-160 ms, before counting those imports.
 
+## CHANGES IN 15.1.0 (over 15.0.2) — podcasts and episodes
+
+    - NEW  Podcasts and episodes work like songs and albums. `search --kind
+           podcasts|episodes`, and a podcast page link (music.youtube.com/podcast/...)
+           or an MPSP.../MPED... ID, are understood. `podcast ID_OR_URL` lists a
+           show and its episodes; the window's Listen and Browse pages show them,
+           play an episode, and open a podcast like an album.
+    - NEW  `queue add --kind podcast` and `download --kind podcast` take a whole show.
+           `queue add` asks which episodes go first (newest or oldest; the window
+           asks with a dialog); `--order newest|oldest` answers it, and with no one
+           to ask (a script, --json) the newest go first, with a note on stderr.
+           "oldest" looks at the newest 500 episodes at most.
+    - NEW  Downloaded episodes are saved as <library>/Podcasts/<Show>/<title> [<id>].<ext>;
+           the show is the album tag, the host the artist tag. The folder name is
+           fixed in the program, never taken from YouTube's data. An episode's
+           own link or ID downloaded as a song goes there too.
+    - NEW  Copy ID / Copy link work for podcasts and episodes, and notes can be
+           written on both (an episode's note is its song note). `mpv` cannot stream a
+           whole podcast, so `play` points to `queue add --kind podcast`.
+    - CHG  Queue and download kinds are now song, album, playlist, podcast. An older
+           version that reads a "podcast" note drops it when it saves.
+
 ## CHANGES IN 15.0.2 (over 15.0.1) — hardening from the second review: input checks, file reads, Mac Keychain and links, threads
 
     - SEC  Input checks that matched a trailing new line are fixed (a `$` in a pattern
@@ -189,6 +211,13 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            stopped, stays counted because YouTube may have received it (before, it was given back). A retry
            the budget refuses is not made, and its error names the failure that caused it. The safety buffer
            is 90% of each limit instead of 95% (the hard limit is unchanged; 90 searches per hour, not 95).
+    - SEC  The leftover sweep (library_moves.sweep_leftovers) only touches what you own: an old .yt-staging-*
+           folder, retag copy, index temp file or backup made by another account is left, and the log says so.
+           Putting a backup back no longer checks the name and then overwrites: it hard-links the backup to the
+           original name, which fails if a new file took that name in between (the new file stays; the backup is
+           deleted). A file system without hard links leaves the backup and says "could not clean up".
+    - SEC  A notes bundle can no longer name a track path with a hidden part (".x") or one of the tool's own
+           temporary names (.yt-staging-*, backups, *.retag.* and *.notetag.* copies), on export or import.
     - SEC  One job's login can no longer reach another job's mpv, or be deleted under it (window: several jobs run
            at once). The login handed to a new mpv is held for the thread that starts it (cookie_files._login_setting),
            not put into the process environment, where another job could read it or put back a stale value. The opened-login

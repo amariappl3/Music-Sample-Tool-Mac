@@ -19,9 +19,10 @@ from .results_view import (  # noqa: F401 - re-exported: the names the tests and
 from .workers import CANCELLED, JobRunner
 
 _KINDS = [("Everything", None), ("Songs", "songs"), ("Videos", "videos"), ("Albums", "albums"),
-          ("Artists", "artists"), ("Playlists", "playlists")]
-_EMPTY_HINT = ("Search for a song, album, artist or playlist above, or paste a YouTube link.\n"
-               "Double-click a song to play it, or an album, playlist or artist to see what it holds.")
+          ("Artists", "artists"), ("Playlists", "playlists"), ("Podcasts", "podcasts"),
+          ("Episodes", "episodes")]
+_EMPTY_HINT = ("Search for a song, album, artist, playlist or podcast above, or paste a YouTube link.\n"
+               "Double-click a song or episode to play it, or an album, playlist, podcast or artist to see what it holds.")
 
 
 class SearchPanel(QWidget):

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QMenu, QWidget
 from ytmusic_cli import services
 
 Report = Callable[[str, bool], None]            # report(message, is_error), the window's message line
-Item = tuple[str, str]                          # (kind, ID) of a row: "song", "album", "playlist", "artist"
+Item = tuple[str, str]                          # (kind, ID) of a row: "song", "album", "playlist", "podcast", "artist"
 ItemAt = Callable[[QPoint], Optional[Item]]     # the row under a position (in the list's own coordinates)
 
 MENU_NAME = "copyMenu"

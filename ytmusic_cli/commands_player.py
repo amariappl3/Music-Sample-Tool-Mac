@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from .constants import _JSON_UNSAFE_RE, PROG, YTMusicWrapperError
-from .hardening import _clamp_text, _is_valid_id, _trace, song_url
+from .hardening import _clamp_text, _is_valid_id, _looks_like_id_or_url, _trace, song_url
 from .models import QueueEntry, SearchResult
 from .storage import PersistentQueue, _clear_last_socket
 from .mpv_cleanup import _remove_socket_dir
@@ -227,23 +227,65 @@ class PlayOutcome:
         return self.outcome != "failed"
 
 
+def _podcast_target(yt: YouTubeMusic, target: str, index: int, *, use_last: bool = False, refresh: bool = False,
+                    from_cache: bool = False, persist: bool = True) -> str:
+    """The podcast to open: `target` itself when it is an ID or link, else result `index` of a podcast search.
+
+    Raises YTMusicWrapperError when nothing is found or the chosen result is not a podcast.
+    Called by: commands_download._collect_download(), commands_queue._resolve_queue_target().
+    """
+    if _looks_like_id_or_url(target):
+        return target
+    results = yt.search_or_reuse(target, "podcasts", max(index, 10), use_last=use_last, refresh=refresh,
+                                 from_cache=from_cache, persist=persist)
+    if not results:
+        if not use_last:
+            _print_partial_matches(yt, target, "podcasts")
+        raise YTMusicWrapperError("No podcasts found for that search.")
+    if index > len(results):
+        raise YTMusicWrapperError(f"Only {len(results)} result(s); --index {index} is out of range.")
+    chosen = results[index - 1]
+    if chosen.type != "podcast":
+        raise YTMusicWrapperError(f"Result #{index} is a {chosen.type}, not a podcast.")
+    return chosen.id
+
+
+def _episode_order(order: Optional[str]) -> str:
+    """"newest" or "oldest": the order given (--order), else asked with a menu, else newest with a note.
+
+    The window answers the menu with a dialog. With no one to ask (a script, --json), the newest episodes go first,
+    as YouTube Music lists them, and a line says how to start at the beginning.
+    Called by: commands_queue._resolve_queue_target().
+    """
+    if order:
+        return order
+    ui = get_ui()
+    if ui.interactive():
+        picked = ui.choose("Which episodes should go first?",
+                           ["Newest first (as YouTube Music lists them)", "Oldest first (from episode 1)"],
+                           on_no_answer="newest first")
+        return "oldest" if picked == 1 else "newest"
+    ui.say("Note: no one to ask, so the newest episodes go first (--order oldest starts at the beginning).", error=True)
+    return "newest"
+
+
 def playable_target(yt: YouTubeMusic, chosen: SearchResult,
                     label: str = "This result") -> tuple[str, Optional[Path]]:
     """What mpv should open for `chosen`: (target, local file or None).
 
     A downloaded copy in your library wins; otherwise the result's link,
     or a link built from a song/video ID. `label` names the result in
-    errors ("Result #3"). Albums and artists cannot be streamed.
+    errors ("Result #3"). Albums, podcasts and artists cannot be streamed (an episode can).
     Called by: _cmd_play() (`play`), the window's Play button.
     """
-    if chosen.type in ("album", "artist"):
-        raise YTMusicWrapperError(f"{label} is an {chosen.type}, which mpv cannot stream "
-                                  "directly. Add it to the queue instead, or pick a song.")
+    if chosen.type in ("album", "artist", "podcast"):
+        raise YTMusicWrapperError(f"{label} is {'an' if chosen.type != 'podcast' else 'a'} {chosen.type}, which mpv "
+                                  "cannot stream directly. Add it to the queue instead, or pick a song.")
     local = yt.library_lookup(chosen.id)
     if local is not None:
         return str(local), local
     url = chosen.url
-    if not url and chosen.type in ("song", "video") and _is_valid_id(chosen.id):
+    if not url and chosen.type in ("song", "video", "episode") and _is_valid_id(chosen.id):
         url = song_url(chosen.id)
     if not url:
         raise YTMusicWrapperError(f"{label} has no playable URL.")

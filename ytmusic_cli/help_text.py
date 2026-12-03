@@ -52,7 +52,7 @@ THE WINDOW
       Listen                search (or paste a YouTube link: its tracks are
                             listed); play, add to the queue, download or open
                             a result; the queue (the track playing now in bold)
-      Downloads             download a song, album or playlist (the format and
+      Downloads             download a song, album, playlist or podcast (the format and
                             quality you would like: the saved default, or one
                             picked for the next download; "Make default");
                             watch the
@@ -62,7 +62,7 @@ THE WINDOW
                             browser; log out; `cookies keep`; browsers owned by
                             you; the auth file; cookie profiles (import, folder,
                             remove)
-      Browse                song, album, artist, playlist, related and charts
+      Browse                song, album, artist, playlist, podcast, related and charts
                             as rows you can play, queue, download or open;
                             lyrics; suggestions (double-click one to search)
       Convert               change audio files (or a folder) to another format,
@@ -75,9 +75,10 @@ THE WINDOW
     jump in the track. Search results show their kind, the title in bold,
     then artists, album, length and year, and the marks "In library" and
     "Unavailable". Double-click a song to play it (it also goes into the
-    queue, right after the track playing now), or an album, playlist or
-    artist to open it (list what it holds; Back returns). For a whole album
-    or playlist on show: Add all, Download all.
+    queue, right after the track playing now), an episode the same way, or
+    an album, playlist, podcast or artist to open it (list what it holds;
+    Back returns). For a whole album, playlist or podcast on show: Add all,
+    Download all. A podcast asks which episodes go first (newest or oldest).
     Right-click a result, a queue track, or the heading of an album or
     playlist for Copy ID (the bare YouTube ID) or Copy link; Ctrl+Shift+C
     and Ctrl+Shift+L do the same for the selected row (Cmd on a Mac).
@@ -298,7 +299,7 @@ GLOBAL OPTIONS
 READ-ONLY
     {prog} search QUERY... [--kind KIND] [--limit N]
     {prog} suggest QUERY...             autocomplete suggestions
-    {prog} song|album|artist|playlist|lyrics|related ID_OR_URL
+    {prog} song|album|artist|playlist|podcast|lyrics|related ID_OR_URL
     {prog} charts [--country US]        ZZ = worldwide
 
 PLAY
@@ -310,8 +311,9 @@ PLAY
     {prog} pause [--on | --off | --status]
 
 QUEUE
-    {prog} queue add TARGET [--kind song|album|playlist] [--index N]
-                            [--limit N] [--use-last | --refresh | --from-cache]
+    {prog} queue add TARGET [--kind song|album|playlist|podcast] [--index N]
+                            [--limit N] [--order newest|oldest]
+                            [--use-last | --refresh | --from-cache]
                             [--album-fill ask|playlist|loose|search|versions|none]
     {prog} queue list|show [--watch | --refusals]
     {prog} queue remove N | clear [--all] | shuffle [--undo]
@@ -323,7 +325,7 @@ WINDOW
     {prog} gui                          open the window (needs PySide6)
 
 DOWNLOAD
-    {prog} download TARGET [--kind song|album|playlist] [--index N]
+    {prog} download TARGET [--kind song|album|playlist|podcast] [--index N]
                [--format m4a|mp3|opus|flac|wav|best] [--quality Q]
                [--parallel N] [--video]
                [--limit N] [--skip-existing | --no-skip-existing] [--yes]
@@ -377,7 +379,7 @@ CONVERT (files you already have, any audio file; download first, then change the
     The window has the same under Convert (Stop ends the running file at once
     and leaves no half-made file).
 
-NOTES (your own notes on songs, albums, playlists and artists)
+NOTES (your own notes on songs, episodes, albums, playlists, podcasts and artists)
     {prog} note TARGET                show the note on a link or ID
     {prog} note TARGET TEXT ...       save TEXT as its note
     {prog} note TARGET --clear        delete it
@@ -405,8 +407,13 @@ COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
 
 WHAT THE OPTIONS MEAN
     --kind            what to look for. search/play: songs, videos,
-                      albums, artists, playlists ... ; queue add and
-                      download: song, album or playlist.
+                      albums, artists, playlists, podcasts, episodes ... ;
+                      queue add and download: song, album, playlist or
+                      podcast (an episode is a song).
+    --order O         (queue add, podcasts) newest or oldest episodes first.
+                      Without it the window asks, the terminal asks, and a
+                      script gets newest. "oldest" looks at the newest 500
+                      episodes at most.
     --index N         use the Nth search result (1 = the first).
     --format F        (download) the audio format for this download only:
                       m4a, mp3, opus, flac, wav or best (what YouTube sends).
@@ -668,7 +675,7 @@ QUOTING
     "download": """\
 download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
 
-    {prog} download TARGET [--kind song|album|playlist] [--format m4a]
+    {prog} download TARGET [--kind song|album|playlist|podcast] [--format m4a]
     {prog} download --default-format mp3   the format for every later download
     {prog} download TARGET --format mp3 --quality 320k   this download only
     {prog} download --default-format flac --default-quality 16bit
@@ -677,7 +684,10 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
     {prog} download TARGET --wait     download here instead and wait
 
     TARGET is a search phrase, an ID, or a URL. Files are saved as
-    <library>/<Artist>/<Album>/<title> [<id>].<ext>.
+    <library>/<Artist>/<Album>/<title> [<id>].<ext>; podcast episodes as
+    <library>/Podcasts/<Show>/<title> [<id>].<ext> (the show is the album tag,
+    the host the artist tag). `--kind podcast` takes a whole show (--limit N
+    episodes, newest first); an episode's own link or ID works as a song.
 
 FORMAT AND QUALITY
     --format picks the file type you would like; --quality how it is encoded.
@@ -1218,12 +1228,12 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (15.0.2_Mac; program version 15.0.2)
+ON A MAC (15.1.0_Mac; program version 15.1.0)
 
 This Mac package is built on Linux, and its tests have also been run on a
 real macOS machine (GitHub's hosted Apple Silicon Mac). Not covered there:
 the Keychain's "allow access" question (it needs a person to click) and
-Intel Macs. On your Mac, `python3 tests/stress_15_0_2.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
+Intel Macs. On your Mac, `python3 tests/stress_15_1_0.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
 it checks macOS itself (Keychain, signatures, the private folder).
 Report anything it says failed.
 
@@ -1425,7 +1435,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{version}" becomes the program version, "{prog}" in the text becomes the command name (constants.PROG): the
-    file name run with python, for example "python 15.0.2_Mac.py".
+    file name run with python, for example "python 15.1.0_Mac.py".
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

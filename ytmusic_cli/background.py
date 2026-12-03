@@ -92,6 +92,10 @@ def _task_from_dict(data: Any) -> TrackTask:
         if type(value) is not wanted:
             raise YTMusicWrapperError(f"track field {key!r} has the wrong type")
         values[key] = value
+    flag = data.get("podcast", False)               # absent from a request made by an older version: not a podcast
+    if type(flag) is not bool:
+        raise YTMusicWrapperError("track field 'podcast' has the wrong type")
+    values["podcast"] = flag
     for key, wanted in _TASK_OPTIONAL_TYPES.items():
         value = data.get(key)
         if value is not None and type(value) is not wanted:

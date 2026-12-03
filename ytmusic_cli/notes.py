@@ -1,4 +1,4 @@
-"""ytmusic_cli/notes.py: your notes on songs, albums, playlists and artists.
+"""ytmusic_cli/notes.py: your notes on songs, albums, playlists, podcasts and artists.
 
 Overview: Beginner Guide, chapter "ytmusic_cli/notes.py".
 """
@@ -10,16 +10,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from .constants import _CONTROL_RE, _MAX_INPUT, YTMusicWrapperError
+from .constants import _CONTROL_RE, _EPISODE_BROWSE_PREFIX, _MAX_INPUT, _PODCAST_BROWSE_PREFIX, YTMusicWrapperError
 from .cookie_files import _atomic_write_private, _config_dir
-from .hardening import _clamp_text, _is_valid_id, _read_small_file, _strip_control, extract_id
+from .hardening import _clamp_text, _is_valid_id, _read_small_file, _strip_control, extract_id, podcast_id
 from .storage import _file_lock
 
 _NOTES_NAME = "notes.json"
 _MAX_NOTE_CHARS = 10_000
 _MAX_NOTES = 5_000
 _MAX_NOTES_BYTES = 8 * 1024 * 1024
-NOTE_KINDS = ("song", "album", "playlist", "artist")
+NOTE_KINDS = ("song", "album", "playlist", "podcast", "artist")
 _KEEP_IN_NOTES = {"\n", "\t"}
 
 
@@ -43,7 +43,7 @@ class Note:
 
     @property
     def kind(self) -> str:
-        """song, album, playlist or artist.
+        """song, album, playlist, podcast or artist.
 
         Called by: _note_json(), update_all_copies(), export_bundle().
         """
@@ -79,10 +79,11 @@ def make_key(kind: str, item_id: str) -> str:
     """The note key for a kind and an ID already known (a result row); raises if they do not fit.
 
     A playlist's "VL" browse prefix is dropped, so a playlist has one key
-    however its ID was written. A video is noted as a song (the same ID).
+    however its ID was written (a podcast's "MPSP", the same). A video or an episode is noted as a
+    song (the same ID).
     Called by: note_key(), the window (a selected row), services.
     """
-    kind = "song" if kind == "video" else kind
+    kind = "song" if kind in ("video", "episode") else kind
     item_id = _strip_control(str(item_id or "")).strip()
     if kind == "playlist" and item_id.startswith("VL"):
         item_id = item_id[2:]
@@ -94,10 +95,12 @@ def make_key(kind: str, item_id: str) -> str:
 
 
 def link_kind(text: str) -> tuple[str, str]:
-    """(kind, ID) of a link or ID: "album", "artist", "playlist" or "song" (offline).
+    """(kind, ID) of a link or ID: "album", "artist", "playlist", "podcast", "episode" or "song" (offline).
 
     A link with a list= part is a playlist (or an album's playlist form,
-    OLAK5uy_..., reported as "album"); otherwise the ID's shape decides.
+    OLAK5uy_..., reported as "album"); otherwise the ID's shape decides. A podcast is a
+    /podcast/ link or an MPSP... ID (reported by its playlist ID); an episode an MPED... ID
+    (reported by its video ID). A plain video link cannot say whether it is an episode: it is a "song".
     Raises YTMusicWrapperError for anything that is not a YouTube link or
     ID (extract_id's checks).
     Called by: note_key(), services._link_kind (Open a link in the window).
@@ -107,6 +110,10 @@ def link_kind(text: str) -> tuple[str, str]:
     item_id = extract_id(text, prefer="list")
     if item_id.startswith(("MPREb_", "OLAK5uy_")):
         return "album", item_id
+    if item_id.startswith(_EPISODE_BROWSE_PREFIX) and len(item_id) == len(_EPISODE_BROWSE_PREFIX) + 11:
+        return "episode", item_id[len(_EPISODE_BROWSE_PREFIX):]
+    if item_id.startswith(_PODCAST_BROWSE_PREFIX) or "/podcast/" in text:
+        return "podcast", podcast_id(item_id)
     if item_id.startswith("UC") and not has_list:
         return "artist", item_id
     if has_list or item_id.startswith(("VL", "PL", "RD", "OL", "FL")) or len(item_id) > 11:
