@@ -1,0 +1,5 @@
+# Keys whose signed commits ./ytmusic update will install (see: ./ytmusic help update).
+# Format: <principal> namespaces="git" <public key>. The updater reads YOUR copy of this
+# file, never the one being fetched; a change here reaches other copies only through a
+# release signed by a key already listed.
+ytmusic-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILI1KwU/+qR4O5hMs782tJcDsh3iDfqiFSl7eBB85ZD9
