@@ -22,12 +22,13 @@ from .constants import (
     YTMusicWrapperError,
 )
 from .hardening import _clamp_text, _ensure_private_dir, _private_state_dir, _resolve_tool, _trace
-from .macos import IS_MAC, filevault_on, keychain_delete, keychain_lookup, keychain_store, user_temp_dir
-from .storage import _say_once_a_day
+from .mpv_cleanup import _start_marker
+from .macos import IS_MAC, keychain_delete, keychain_lookup, keychain_store, user_temp_dir
 from .ui import get_ui
 from .cookie_files import (
     _atomic_write_private, _check_cookie_text, _cookie_defaults, _cookie_question,
-    _keyring_names, _KEYRING_PREFIX, _load_cookie_config, _save_cookie_config,
+    _keyring_names, _KEYRING_PREFIX, _load_cookie_config, _pid_is_gone, _save_cookie_config,
+    _warn_disk_not_encrypted,
 )
 
 
@@ -120,13 +121,7 @@ def _unlocked_dir() -> Path:
     state = _private_state_dir()
     mac_temp = user_temp_dir()
     if IS_MAC and mac_temp is not None and state is not None and state.parent == mac_temp:
-        if filevault_on() is not True:
-            _say_once_a_day("filevault", (
-                "Warning: on a Mac an opened login is kept for a moment in your private temp "
-                "folder, which is on disk, and FileVault "
-                + ("is off" if filevault_on() is False else "could not be checked")
-                + ": turn FileVault on (System Settings > Privacy & Security) so that disk "
-                "is encrypted."))
+        _warn_disk_not_encrypted()
         return _ensure_private_dir(state / _UNLOCKED_DIR_NAME)
     if not runtime.startswith("/") or state is None or state.parent != Path(runtime):
         raise YTMusicWrapperError(
@@ -182,11 +177,61 @@ def _write_owner_list() -> None:
     names = [p.name for p in open_now if p.parent == folder and _OPENED_NAME_RE.match(p.name)]
     try:
         if names:
-            _atomic_write_private(owner, ("\n".join(names) + "\n").encode("ascii"))
+            # First line: when this process started, so a later process that reuses the id is not mistaken for it.
+            marker = _start_marker(os.getpid())
+            head = f"start={marker!r}\n" if marker is not None else ""
+            _atomic_write_private(owner, (head + "\n".join(names) + "\n").encode("ascii"))
         else:
             owner.unlink(missing_ok=True)
     except (OSError, YTMusicWrapperError) as exc:
         _trace("_write_owner_list", f"could not update the list of opened logins: {type(exc).__name__}")
+
+
+def _owner_has_ended(pid: int, words: list[str]) -> bool:
+    """True when the process that wrote an owner list is gone, or its id now belongs to another process.
+
+    An id that cannot exist (0, or too large) counts as gone (os.kill(0, 0) would signal our own process
+    group and report success, so such a list was never swept). The list's `start=` line holds when its
+    writer started; a running process with the same id but a different start time is a newer process
+    that was given the id after the writer ended. A list without that line (an older one) is judged by
+    the id alone. A process of another account counts as alive.
+    Called by: _sweep_dead_owners_in().
+    """
+    if _pid_is_gone(pid):
+        return True
+    recorded: Optional[float] = None
+    for word in words:
+        if word.startswith("start="):
+            with contextlib.suppress(ValueError):
+                recorded = float(word[6:])
+    if recorded is None:
+        return False
+    current = _start_marker(pid)
+    return current is not None and abs(current - recorded) > 0.5
+
+
+def _existing_unlocked_dirs() -> list[Path]:
+    """The folders of opened logins that already exist and are ours (0700); nothing is created or warned about.
+
+    The sweep at start-up must be free for someone who never opened a login, so unlike _unlocked_dir()
+    it never makes a folder and never prints the FileVault warning.
+    Called by: _sweep_dead_owners().
+    """
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    bases = [Path(runtime)] if runtime.startswith("/") else []
+    mac_temp = user_temp_dir() if IS_MAC else None
+    if mac_temp is not None:
+        bases.append(mac_temp)
+    found: list[Path] = []
+    for base in bases:
+        folder = base / _STATE_DIR_NAME / _UNLOCKED_DIR_NAME
+        try:
+            st = folder.lstat()
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077:
+            found.append(folder)
+    return found
 
 
 def _sweep_dead_owners() -> int:
@@ -196,28 +241,37 @@ def _sweep_dead_owners() -> int:
     are deleted, but only real files with an opened-login name (use-*.txt)
     that you own; then the list itself. A process that is still running
     (or belongs to another account) is left alone.
-    Called by: services.startup() (when the window opens).
+    Never creates a folder and never raises: it runs at the start of every command and of the window.
+    Called by: services.startup() (when the window opens), cli._prepare_run().
     """
-    try:
-        folder = _unlocked_dir()
-    except YTMusicWrapperError:
-        return 0
     removed = 0
-    for owner in folder.iterdir():
+    for folder in _existing_unlocked_dirs():
+        removed += _sweep_dead_owners_in(folder)
+    if removed:
+        _trace("_sweep_dead_owners", f"deleted {removed} opened login(s) left by a process that ended")
+    return removed
+
+
+def _sweep_dead_owners_in(folder: Path) -> int:
+    """The sweep of one folder of opened logins (see _sweep_dead_owners). Returns how many logins were deleted.
+
+    Called by: _sweep_dead_owners().
+    """
+    removed = 0
+    try:
+        owners = list(folder.iterdir())
+    except OSError:
+        return 0
+    for owner in owners:
         match = _OWNER_LIST_RE.match(owner.name)
         if not match or int(match.group(1)) == os.getpid():
-            continue
-        try:
-            os.kill(int(match.group(1)), 0)
-            continue
-        except ProcessLookupError:
-            pass
-        except (PermissionError, OverflowError):
             continue
         try:
             names = owner.read_text(encoding="ascii", errors="replace").split()
         except OSError:
             names = []
+        if not _owner_has_ended(int(match.group(1)), names):
+            continue
         for name in names:
             target = folder / name
             if not _OPENED_NAME_RE.match(name):
@@ -229,8 +283,6 @@ def _sweep_dead_owners() -> int:
                     removed += 1
         with contextlib.suppress(OSError):
             owner.unlink()
-    if removed:
-        _trace("_sweep_dead_owners", f"deleted {removed} opened login(s) left by a process that ended")
     return removed
 
 

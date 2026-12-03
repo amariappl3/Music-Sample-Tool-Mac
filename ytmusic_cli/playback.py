@@ -36,7 +36,7 @@ from .storage import (
     _clear_last_socket, _mpv_start_lock, _read_last_socket, _read_last_socket_text,
     _write_last_socket,
 )
-from .mpv_cleanup import _reap_orphan_mpv, _remove_socket_dir
+from .mpv_cleanup import _import_psutil, _reap_orphan_mpv, _remove_socket_dir
 from .cookie_files import _cookie_copy
 from .ytdlp_run import _check_mpv_version
 from .ui import get_ui
@@ -954,7 +954,7 @@ def _spawn_prefetcher(sock_path: Path, ytdl_bin: Optional[str]) -> None:
         return
     with contextlib.suppress(OSError):
         _reap_child(subprocess.Popen(
-            [sys.executable, "-P", str(_entry_script()), "_prefetch", str(sock_path)],
+            [sys.executable, "-I", str(_entry_script()), "_prefetch", str(sock_path)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, cwd=str(sock_path.parent),
             start_new_session=True,
@@ -1049,11 +1049,11 @@ def _process_gone(pid: int) -> bool:
         return False
     if not Path("/proc").is_dir():
         # A Mac has no /proc (14.1.3_Mac): ask psutil whether it is a zombie.
-        try:
-            import psutil
-            return bool(psutil.Process(pid).status() == psutil.STATUS_ZOMBIE)
-        except ImportError:
+        psutil = _import_psutil()
+        if psutil is None:
             return False
+        try:
+            return bool(psutil.Process(pid).status() == psutil.STATUS_ZOMBIE)
         except Exception:  # noqa: BLE001 - psutil.Error: gone, or details refused
             return False
     try:

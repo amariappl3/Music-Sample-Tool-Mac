@@ -81,22 +81,44 @@ group_is_only_me() {
     return 0
 }
 
-for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
-    [ -e "$P" ] || continue
+# path_is_safe PATH MODE: succeeds when PATH is yours and nobody else can change it. A path that does
+# not exist counts as safe. MODE "refuse" prints why and fails (the caller then stops); MODE "warn" prints
+# the same reason as a warning and fails (the caller carries on).
+path_is_safe() {
+    P=$1
+    case "$2" in
+        refuse) ENDING="not running it." ;;
+        *) ENDING="running anyway (a warning only for now)." ;;
+    esac
+    [ -e "$P" ] || return 0
     if [ -n "$(find "$P" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) 2>/dev/null)" ]; then
-        echo "ytmusic: $P belongs to another account or can be changed by others; not running it." >&2
+        echo "ytmusic: $P belongs to another account or can be changed by others; $ENDING" >&2
         echo "         Fix its owner or permissions (chown / chmod o-w), then try again." >&2
-        exit 1
+        return 1
     fi
     if [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ]; then
         # ls -n prints the group as a number (field 4), so no name lookup is needed.
         GID=$(ls -ldn "$P" 2>/dev/null | awk '{ print $4 }')
         if ! group_is_only_me "$GID"; then
-            echo "ytmusic: $P can be changed by a group that has other members; not running it." >&2
+            echo "ytmusic: $P can be changed by a group that has other members; $ENDING" >&2
             echo "         Fix its permissions (chmod g-w), then try again." >&2
-            exit 1
+            return 1
         fi
     fi
+    return 0
+}
+
+for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
+    path_is_safe "$P" refuse || exit 1
+done
+
+# The environment's own code starts BEFORE the program's checks: Python runs every .pth file and any
+# sitecustomize.py in site-packages before the entry file. A change there is as dangerous as a change to
+# the entry file, so these are looked at too. For now they only warn (a shared or system-wide
+# environment may be group-writable on purpose); the program's own checks cannot see them.
+for P in "$DIR/.venv/bin" "$DIR"/.venv/lib/python*/site-packages "$DIR"/.venv/lib/python*/site-packages/*.pth \
+         "$DIR"/.venv/lib/python*/site-packages/sitecustomize.py "$DIR"/.venv/lib/python*/site-packages/usercustomize.py; do
+    path_is_safe "$P" warn || true
 done
 
 PY="$DIR/.venv/bin/python"
@@ -116,6 +138,10 @@ if [ "${1:-}" = "selfcheck" ]; then
         echo "ytmusic: tests/stress_15_0_2.py is missing; the package is incomplete." >&2
         exit 1
     fi
+    # The self-check script is run with your rights, so it gets the same check as the entry file.
+    for P in "$DIR/tests" "$DIR/tests/stress_15_0_2.py"; do
+        path_is_safe "$P" refuse || exit 1
+    done
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
     exec "$PY" "$DIR/tests/stress_15_0_2.py" --quick --offline "$@"

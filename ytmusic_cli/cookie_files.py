@@ -25,7 +25,9 @@ from .hardening import (
     _clamp_text, _ensure_private_dir, _expand_user, _private_ram_dir, _private_state_dir, _read_small_file,
     _strip_control, _trace,
 )
+from .macos import filevault_on
 from .secret_files import _validate_private_file, sanitize_and_validate_auth_path
+from .storage import _say_once_a_day
 from .ui import get_ui
 
 
@@ -612,6 +614,26 @@ def _in_private_ram_dir(folder: Path) -> bool:
     return True
 
 
+def _warn_disk_not_encrypted() -> None:
+    """Say (once a day) that an opened login is about to sit on a disk that FileVault does not encrypt.
+
+    A Mac has no folder that lives only in memory, so an opened login is kept for a moment in the
+    private temp folder ($TMPDIR), on disk. With FileVault on, that disk is encrypted; without it (or when
+    that cannot be checked) the login is readable from the disk by anyone who gets at the disk or a backup.
+    A RAM disk would remove the problem: see updates/staged-mac-ram-disk-for-logins.md (staged, not built).
+    Called by: _private_cookie_copy(), keyring_logins._unlocked_dir().
+    """
+    state = filevault_on()
+    if state is True:
+        return
+    _say_once_a_day("filevault", (
+        "Warning: on a Mac an opened login is kept for a moment in your private temp "
+        "folder, which is on disk, and FileVault "
+        + ("is off" if state is False else "could not be checked")
+        + ": turn FileVault on (System Settings > Privacy & Security) so that disk "
+        "is encrypted."))
+
+
 def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> Path:
     """Copy a checked cookie file into a private folder; return the copy's path.
 
@@ -619,11 +641,14 @@ def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> 
              private state folder (the runtime folder, or cache/ytmusic-cli).
     The copy is 0600 inside a 0700 folder. The source is read again through
     an owner-checked handle, so it cannot be swapped during the copy.
-    A saved profile (.enc) is decrypted into the copy, and a decrypted copy
-    must never reach a disk: it goes only into $XDG_RUNTIME_DIR (a folder
-    in memory) and the call refuses anywhere else, like an opened keyring
-    login. Without that folder (ssh, cron) a killed run would leave your
-    full YouTube session in plain text on disk for any backup to pick up.
+    A saved profile (.enc) is decrypted into the copy. On Linux that goes only
+    into $XDG_RUNTIME_DIR (a folder in memory) and the call refuses anywhere
+    else. A Mac has no such folder, so the copy goes into the private temp
+    folder ($TMPDIR, on disk, 0700, emptied at reboot); it is deleted when the
+    run ends (the mpv copy: when that player closes), a crash leaves it for
+    the next start-up sweep, and _warn_disk_not_encrypted() says so when
+    FileVault is off. With no private folder at all (ssh, cron) the call
+    refuses, never falling back to the cache folder.
     A plain cookies.txt is already plain text, so its copy may use cache.
     Called by: _cookie_copy() (no folder) and _mpv_cookie_entry() (mpv's
     private ytm-* folder).
@@ -638,15 +663,18 @@ def _private_cookie_copy(src: str, name: str, folder: Optional[Path] = None) -> 
     elif encrypted and not _in_private_ram_dir(folder):
         raise YTMusicWrapperError(_NO_RAM_DIR_MESSAGE)
     data = _cookie_file_bytes(src)
+    if encrypted:
+        _warn_disk_not_encrypted()      # only once the copy is really going to be written
     dest = folder / name
     _atomic_write_private(dest, data)
     return dest
 
 
 _NO_RAM_DIR_MESSAGE = (
-    "A saved login is only opened into your in-memory runtime folder, and "
-    "$XDG_RUNTIME_DIR is not set here (ssh or cron, for example). Run this in your "
-    "desktop session, or use a plain cookies file or a browser login.")
+    "A saved login is only opened into a private folder, and none is available here: "
+    "$XDG_RUNTIME_DIR is not set and the per-user temp folder cannot be used (ssh or cron, "
+    "for example). Run this in your desktop session, or use a plain cookies file or a "
+    "browser login.")
 
 
 def _pid_is_gone(pid: int) -> bool:
@@ -654,7 +682,7 @@ def _pid_is_gone(pid: int) -> bool:
 
     An id that cannot exist (0, or too large for the system to accept) counts as
     gone, so a copy with such a name is removed instead of crashing the sweep.
-    Called by: _sweep_cookie_copies().
+    Called by: _sweep_cookie_copies(), keyring_logins._owner_has_ended().
     """
     if pid <= 0:
         return True                              # os.kill(0, 0) would signal our own group

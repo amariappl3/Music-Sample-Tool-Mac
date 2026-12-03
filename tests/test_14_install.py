@@ -295,6 +295,31 @@ def main() -> int:
     group_case("7h5 group-writable, and the group is unknown to getent: refused (fails closed)", "exit 2\n", False)
     group_case("7h6 group-writable, and there is no getent at all (a Mac): refused (fails closed)", None, False, only_tools=True)
 
+    # 7m. the environment's own start-up files (.pth, sitecustomize) run before the program: the launcher warns
+    # about ones others can change (and still runs), and the self-check refuses a tests/ folder others can change
+    site_case = make_folder({
+        "ytmusic": launcher_src,
+        entry_name: "print('entry')\n",
+        ".venv/bin/python": "",
+        ".venv/lib/python3.14/site-packages/evil.pth": "import os\n",
+        "tests/stress_15_0_2.py": "print('self-check')\n",
+    })
+    (site_case / "ytmusic").chmod(0o755)
+    fake_python(site_case / ".venv" / "bin" / "python")
+    done = run(["sh", str(site_case / "ytmusic"), "search", "x"], site_case)
+    check("7m1 safe .pth file: no warning, the command runs", done.returncode == 0 and "evil.pth" not in done.stderr, done.stderr)
+    (site_case / ".venv/lib/python3.14/site-packages/evil.pth").chmod(0o666)
+    done = run(["sh", str(site_case / "ytmusic"), "search", "x"], site_case)
+    check("7m2 a .pth file others can change: a warning names it, and the command still runs",
+          done.returncode == 0 and "evil.pth" in done.stderr and "a warning only for now" in done.stderr, done.stderr)
+    (site_case / "tests").chmod(0o777)
+    done = run(["sh", str(site_case / "ytmusic"), "selfcheck"], site_case)
+    check("7m3 the self-check refuses a tests/ folder that others can change",
+          done.returncode == 1 and "not running it" in done.stderr, f"{done.returncode} {done.stderr}")
+    (site_case / "tests").chmod(0o755)
+    done = run(["sh", str(site_case / "ytmusic"), "selfcheck"], site_case)
+    check("7m4 ... and runs it once the folder is safe", done.returncode == 0 and "stress_15_0_2.py" in done.stdout, done.stdout + done.stderr)
+
     # 7i. a file planted beside the entry file is never imported by the launcher's Python (-P)
     plant = make_folder({"ytmusic": launcher_src})
     shutil.copytree(PROJECT / "ytmusic_cli", plant / "ytmusic_cli", ignore=shutil.ignore_patterns("__pycache__"))

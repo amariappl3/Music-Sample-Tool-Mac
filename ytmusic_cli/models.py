@@ -35,7 +35,8 @@ class SearchResult:
     def __str__(self) -> str:
         """The one-line text shown by `search`, e.g. "[song] Artist - Title  URL".
 
-        Called by: _cmd_search(), _cmd_play() and _print_partial_matches(), which print one result's line.
+        Called by: Python's built-in str, through print and f-strings, where _cmd_search, _cmd_play and
+        _print_partial_matches show one result's line (no direct call).
         """
         who = ", ".join(_safe_metadata_value(a) for a in self.artists if a)
         label = f"{who} - {_safe_metadata_value(self.title)}" if who else _safe_metadata_value(self.title)

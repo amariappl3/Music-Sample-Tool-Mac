@@ -1466,6 +1466,74 @@ check("... a changed choice is reported to the window", dialog.copies_change() =
 dialog.deleteLater()
 check("... and it is the same setting as `note --copies`", note_copies_module.copies_choice() == "none")
 
+print("16c. the Update button (15.0.2)")
+import dataclasses  # noqa: E402
+
+from ytmusic_cli import updates as _updates  # noqa: E402
+
+_up_status = _updates.UpdateStatus(PROJECT, _updates.default_source(), current=_updates.Version(15, 0, 2),
+                                   latest=_updates.Version(15, 0, 3), head="a" * 40, commit="b" * 40, behind=True)
+_up_release = threading.Event()
+_up_installed: list = []
+_up_next = {"status": dataclasses.replace(_up_status, behind=False, blocked_reason="a gate said no")}
+
+
+def _up_check(log):
+    """Stand-in for services.check_updates: one line, then the scripted status."""
+    log("checking (stand-in)")
+    return _up_next["status"]
+
+
+def _up_apply(status, log):
+    """Stand-in for services.apply_update: many lines, then wait until the test lets it finish."""
+    for number in range(50):
+        log(f"install line {number}")
+    _up_release.wait(10)
+    _up_installed.append(status.commit)
+    return 0
+
+
+def _up_text() -> str:
+    """What the current update dialog shows."""
+    return win._update_dialog._log.toPlainText() if win._update_dialog is not None else ""
+
+
+services.check_updates, services.apply_update = _up_check, _up_apply
+_up_saved = (QMessageBox.question, QMessageBox.information)
+_up_infos: list = []
+QMessageBox.question = lambda *_a, **_k: QMessageBox.StandardButton.Yes
+QMessageBox.information = lambda *a, **_k: _up_infos.append(a)
+try:
+    win.update_app()
+    check("a refused check: the reason is in the update window, the button works again",
+          wait_until(lambda: "Not updated: a gate said no" in _up_text()) and win.update_button.isEnabled())
+    _up_next["status"] = _up_status
+    first_dialog = win._update_dialog
+    win.update_app()
+    check("each run gets its own update window", win._update_dialog is not first_dialog)
+    check("the install's lines reach the update window as they arrive",
+          wait_until(lambda: "install line 49" in _up_text()))
+    check("the button and the menu item are off while it runs",
+          not win.update_button.isEnabled() and not win.update_action.isEnabled())
+    _up_other: list = []
+    win.work.submit(lambda: "searched", _up_other.append)
+    check("the work runner is free during an install (searches are not held up)",
+          wait_until(lambda: _up_other == ["searched"]))
+    _up_close = QCloseEvent()
+    win.closeEvent(_up_close)
+    check("closing the window is refused while an update runs, with a message",
+          not _up_close.isAccepted() and len(_up_infos) == 1)
+    _up_release.set()
+    check("after an install the window says to reopen it",
+          wait_until(lambda: "Close and reopen" in _up_text()))
+    text = _up_text()
+    check("every line arrives before the outcome", text.index("install line 49") < text.index("Installed."))
+    check("the commit that was checked is the one installed", _up_installed == ["b" * 40])
+    check("after an install, searching, downloading and the Update button stay off until a restart",
+          not win.search.search_button.isEnabled() and not win.update_button.isEnabled())
+finally:
+    QMessageBox.question, QMessageBox.information = _up_saved
+
 print("17. closing")
 answers.clear()
 t = threading.Thread(target=ask, args=("line",))

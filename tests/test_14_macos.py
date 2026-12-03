@@ -51,7 +51,7 @@ _home = Path(tempfile.mkdtemp(prefix="tm-", dir="/tmp"))
 os.environ.update(HOME=str(_home), XDG_CONFIG_HOME=str(_home / "cfg"))
 os.environ.pop("XDG_RUNTIME_DIR", None)
 
-from ytmusic_cli import hardening, keyring_logins, macos, mpv_cleanup, signin  # noqa: E402
+from ytmusic_cli import cookie_files, hardening, keyring_logins, macos, mpv_cleanup, signin  # noqa: E402
 from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, set_ui  # noqa: E402
 
@@ -255,7 +255,7 @@ keyring_logins.IS_MAC = True
 print("5. opened logins on a Mac, and the FileVault warning")
 rec = Recorder()
 set_ui(rec)
-keyring_logins.filevault_on = lambda: False
+cookie_files.filevault_on = lambda: False
 unlocked = keyring_logins._unlocked_dir()
 check("opened logins go to <private temp>/ytmusic-cli/unlocked, 0700",
       unlocked == good.resolve() / "ytmusic-cli" / "unlocked" and unlocked.stat().st_mode & 0o777 == 0o700,
@@ -268,7 +268,7 @@ check("... said once a day, not on every command",
       len([t for t, _e in rec.said if "FileVault" in t]) == 1)
 stamp = state / ".said-filevault"
 check("... remembered in a private stamp file (0600)", stamp.is_file() and stamp.stat().st_mode & 0o777 == 0o600)
-keyring_logins.filevault_on = lambda: True
+cookie_files.filevault_on = lambda: True
 stamp.unlink()
 rec.said.clear()
 keyring_logins._unlocked_dir()

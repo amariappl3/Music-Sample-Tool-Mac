@@ -405,7 +405,9 @@ def build_environment(python: str, system: str, lock: Path, force: bool) -> int:
     # an upgrade of pip would first download an unchecked program from whatever index is set
     # (PIP_INDEX_URL, pip.conf) and then trust it to enforce --require-hashes.
     # --require-hashes: pip refuses any download whose hash does not match the lock file.
-    if run_streamed([str(venv_python), "-m", "pip", "install", "--require-hashes",
+    # --only-binary=:all:: pip never builds a library from source, because a build would first download
+    # build tools (setuptools, wheel ...) that the lock file does not hash. Every locked library has a wheel.
+    if run_streamed([str(venv_python), "-m", "pip", "install", "--require-hashes", "--only-binary=:all:",
                      "--disable-pip-version-check", "--no-input", "-r", str(lock)], HERE) != 0:
         return fail(f"installing {lock.name} failed (see the messages above). Nothing else was changed.")
     return 0

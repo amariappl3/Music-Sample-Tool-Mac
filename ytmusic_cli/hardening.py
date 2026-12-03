@@ -291,7 +291,7 @@ def _read_small_file(path: Path, limit: int, *, follow_symlinks: bool = False,
     that handle, so it cannot be swapped between the check and the read.
 
     Called by: _checked_cookie_file(), _cookie_file_bytes(), _cookie_location(), _load_cookie_config(),
-        _cookies_import(), _cookies_remove(), _encrypt_old_profile(), _notice_active(), _safe_json_load(),
+        _cookies_import(), _cookies_remove(), _encrypt_old_profile(), _load_json_status(), _notice_active(), _safe_json_load(),
         read_job_log(), read_edit_file(), NotesStore._read(), read_log(), read_session_refusals(),
         _resolve_acoustid_key(), load(), _clear_all_logins(), _read_last_socket_text().
     """
@@ -325,10 +325,39 @@ def _read_small_file(path: Path, limit: int, *, follow_symlinks: bool = False,
         os.close(fd)
 
 
+def _load_json_status(path: Path, limit: int = _MAX_JSON_BYTES) -> tuple[str, Optional[Any]]:
+    """Read a JSON state file and say what became of it: (status, data).
+
+    status is one of
+      "missing"     there is no such file (a first run); data is None,
+      "unreadable" the file is there but could not be read (too large, a link, no permission, a
+                   passing read error); data is None,
+      "damaged"    it was read but is not valid JSON (a half-written file after a crash); data is None,
+      "ok"         data is whatever JSON holds.
+    _safe_json_load() folds all three bad cases into None. A file that holds our own data must not: a
+    caller that mistakes "unreadable" for "empty" saves over it and the data is gone.
+    Called by: LibraryIndex._load_locked(), PersistentQueue._load_locked().
+    """
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return "missing", None
+    except OSError:
+        return "unreadable", None
+    data = _read_small_file(path, limit)
+    if data is None:
+        return "unreadable", None
+    try:
+        return "ok", json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):      # UnicodeDecodeError is a ValueError
+        return "damaged", None
+
+
 def _safe_json_load(path: Path) -> Optional[Any]:
     """Load a JSON file with _read_small_file(); None if missing or damaged.
 
-    Called by: the library index, the queue and the last-search cache.
+    For the library index and the queue use _load_json_status(), which says WHY there is no data.
+    Called by: the last-search cache and the background downloader's state file.
     """
     data = _read_small_file(path, _MAX_JSON_BYTES)
     if data is None:
@@ -748,6 +777,7 @@ def _private_ram_dir() -> Optional[Path]:
     here: over ssh or from cron there may be no such folder, and the caller then
     refuses instead. On a Mac the per-user temp folder (macos.user_temp_dir) is
     private to the user and is where keyring_logins keeps opened logins too.
+    NOTE: on a Mac this is on disk (not memory): see cookie_files._warn_disk_not_encrypted().
     Called by: cookie_files._private_cookie_copy(), cookie_files._sweep_cookie_copies().
     """
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")

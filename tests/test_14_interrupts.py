@@ -218,21 +218,21 @@ check("option 4 Replace: the track is downloaded again and kept",
 check("... the index points at the kept file", storage.LibraryIndex(again_root).lookup(VID) == kept[0])
 
 # ---- 5. the startup sweep ----------------------------------------------------
+# An item's age is the LATER of its modification time and its change time: a rename keeps the old modification
+# time, so a backup made by renaming a month-old song must still look new (REVIEW H2). A test cannot set a change
+# time, so the "old" items are made first, then the "recent" ones a moment later, and the sweep is told to
+# act as if its cutoff fell between the two groups.
 sweep_root = ROOT / "sweep"
 sweep_root.mkdir()
 old_staging = sweep_root / ".yt-staging-oldone"
 old_staging.mkdir()
 (old_staging / "partial.m4a").write_bytes(b"x")
 os.utime(old_staging, (OLD_TIME, OLD_TIME))
-new_staging = sweep_root / ".yt-staging-newone"
-new_staging.mkdir()
 sweep_album = sweep_root / "Artist" / "Album"
 sweep_album.mkdir(parents=True)
 old_retag = sweep_album / "Song.retag.m4a"
 old_retag.write_bytes(b"x")
 os.utime(old_retag, (OLD_TIME, OLD_TIME))
-new_retag = sweep_album / "Other.retag.m4a"
-new_retag.write_bytes(b"x")
 orphan = sweep_album / ".Lost.m4a.deadbeef.old"        # the file it replaced is missing
 orphan.write_bytes(b"LOST")
 os.utime(orphan, (OLD_TIME, OLD_TIME))
@@ -240,16 +240,22 @@ done = sweep_album / ".Kept.m4a.cafebabe.old"          # the file is back in pla
 done.write_bytes(b"OLD")
 os.utime(done, (OLD_TIME, OLD_TIME))
 (sweep_album / "Kept.m4a").write_bytes(b"NEW")
-recent_backup = sweep_album / ".Fresh.m4a.00000001.old"   # too new to touch
-recent_backup.write_bytes(b"x")
 outside = ROOT / "outside"
 outside.mkdir()
 (outside / "keep.txt").write_bytes(b"x")
 link = sweep_root / ".yt-staging-link"
 os.symlink(outside, link)
 os.utime(link, (OLD_TIME, OLD_TIME), follow_symlinks=False)
+time.sleep(2.0)                                         # the recent items below get a later change time
+new_staging = sweep_root / ".yt-staging-newone"
+new_staging.mkdir()
+new_retag = sweep_album / "Other.retag.m4a"
+new_retag.write_bytes(b"x")
+recent_backup = sweep_album / ".Fresh.m4a.00000001.old"   # too new to touch
+recent_backup.write_bytes(b"x")
 
-actions = library_moves.sweep_leftovers(sweep_root)
+# cutoff = now - age = one second ago: the old items (changed 2 s ago or more) are over it, the recent ones are not
+actions = library_moves.sweep_leftovers(sweep_root, now=time.time() - 1.0 + library_moves._LEFTOVER_AGE_SECONDS)
 check("sweep: an old unfinished download folder is deleted, a recent one kept",
       not old_staging.exists() and new_staging.exists())
 check("sweep: an old retag copy is deleted, a recent one kept",

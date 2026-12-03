@@ -97,6 +97,86 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
     - CHG  Every function in the command-line package and the window (875 and 382 on
            Mac) now has a "Called by:" line that names a real caller, checked by the
            self-check. Six unused SearchPanel methods were removed.
+    - FIX  An index or saved queue that cannot be read is never written over. Before,
+           `.yt-index.json` (or `.yt-queue.json`) that was too big (over 10 MB), cut off by a
+           crash or hit by a passing read error was treated as empty, and the next download
+           saved a file with ONE entry: 300 tracks became 1, with no warning. Now a file that
+           exists but cannot be read is left exactly as it is and the change is reported as not
+           saved; a file that is not valid JSON is kept as <name>.damaged-<time>-<pid> and a
+           new one is started, with a warning that names the kept file. The index may now be
+           64 MB (about 240,000 tracks).
+    - FIX  The leftover sweep judged a replace-backup by its modification time, which a rename
+           keeps: the backup of a month-old track looked a month old the moment it was made, so
+           a second copy of the tool could put it back (duplicate files) or delete it while a
+           Replace was still in progress. It now uses the later of the modification and the
+           change time.
+    - FIX  `.owner-<pid>.list` files left by a crashed process (opened logins) were never swept
+           when the number was 0, too large for the system, or had since been given to another
+           program. Both cases are swept now, and each list records when its process started,
+           so a reused number is told apart from the real owner.
+    - SEC  install.py passes --only-binary=:all: to pip. The lock file's libraries all have
+           wheels; pip can no longer build one from source and fetch unhashed build tools on
+           the way.
+    - CHG  `pytest tests/` no longer crashes: tests/conftest.py starts each test_*.py as its
+           own program and passes when it exits 0.
+    - CHG  Two "Called by" lines on __str__ (models.py, updates.py) named callers that do not
+           mention it; the stress check caught this.
+    - FIX  A refused start-up check (a folder another account can change) or Ctrl-C during
+           it ended in a traceback; it now prints one line (exit 1) or "Cancelled." (exit 130),
+           like every other error.
+    - FIX  A login question left waiting for a track that a finished download had meanwhile
+           put in the library stopped that track with "internal error: no such answer"; the
+           file is now kept.
+    - FIX  Convert in Replace mode left the library index and the saved queue pointing at the
+           deleted original when the folder was reached through a link or in another letter
+           case (APFS). The entries are now found by the file itself and keep their own
+           spelling.
+    - CHG  The library index, the saved queue and the last-search file are written by one
+           shared routine that also flushes the file and its folder to disk before the swap,
+           so a power cut cannot bring back an empty file (which was then read as "no
+           downloads"). A failed write leaves no temporary file.
+    - SEC  Mac: decrypting a saved login for yt-dlp or mpv now says (once a
+           day) that the copy is on disk and FileVault is off or cannot be
+           checked, as the keyring login already did; before, this path was
+           silent. The comments and the "WHAT IS DIFFERENT ON A MAC" help
+           no longer claim the copy never reaches a disk. Opened logins
+           that a crashed run left behind are deleted at the start of every
+           command, not only when the window opens; the sweep makes no
+           folder and prints nothing when there is nothing to sweep.
+    - CHG  tools/check_copies.py ignores REVIEW.md (a git-ignored scratch file
+           that only one copy has); it was listed as a difference between
+           copies, which failed when only one copy had it.
+    - DOC  updates/staged-mac-ram-disk-for-logins.md: the idea of keeping
+           opened logins on a RAM disk on a Mac (so they never reach the
+           disk), what must be tested on a real Mac first, and the stricter
+           option held in reserve. Not built; the FileVault warning stays.
+    - SEC  The launcher also looks at the private environment's own start-up
+           files (.venv/bin, and in site-packages the .pth files,
+           sitecustomize.py and usercustomize.py): Python runs them before
+           the program's checks can. For now a file that others can change
+           only prints a warning; the program still starts. `./ytmusic
+           selfcheck` refuses a tests/ folder (or self-check script) that
+           others can change, as it does for the entry file.
+    - SEC  The background downloader and the look-ahead helper start Python
+           with -I, so no PYTHON* variable and no user folder can steer them.
+    - SEC  The optional tracker's __pycache__ folder is checked like the
+           tracker file: byte-code that others can change stops it loading.
+    - SEC  A library that is a namespace package (jaraco) had no files of its
+           own and was skipped by the library check; every folder of it is
+           checked now.
+    - SEC  Mac: keyring (with jaraco and more_itertools) and psutil are
+           checked before they are first loaded, like the other libraries.
+           A psutil that others can change is not used, and this is said
+           once a day.
+    - TEST tests/test_14_state_safety.py (new): an unreadable or damaged index and queue, a
+           45,000-entry index, a backup made by a rename, and the sweep of lists left by
+           process 0, an impossible process and a reused process number. test_14_interrupts.py
+           now makes its old and recent leftovers a moment apart (a test cannot set a change
+           time); test_14_logins.py allows the start= line in an owner list.
+           It also covers the library, launcher, helper-flag and tracker
+           checks, the start-up sweep of opened logins, the Mac FileVault
+           warning, the start-up errors, the parked login answer, Convert
+           Replace through a link, and the flushed writes.
 
 ## CHANGES IN 15.0.1 (over 15.0.0) — fixes from the code review: login copies, Python 3.14 only, queue and downloader state, child processes
 

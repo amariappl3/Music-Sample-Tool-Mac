@@ -85,8 +85,8 @@ class Version(NamedTuple):
     def __str__(self) -> str:
         """The usual dotted form, for messages.
 
-        Called by: Python's built-in str and f-strings wherever a Version is shown: _text(), check(),
-        apply_update(), _confirm_update(), MainWindow._update_checked().
+        Called by: Python's built-in str, through f-strings, wherever a Version is shown: _text, check,
+        apply_update, _confirm_update and MainWindow._update_checked (no direct call).
         """
         return f"{self.major}.{self.minor}.{self.patch}"
 

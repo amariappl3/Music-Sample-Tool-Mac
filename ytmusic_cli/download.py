@@ -197,7 +197,11 @@ def _settle_existing_track(task: TrackTask, lib: "LibraryIndex", names: _TrackNa
     tags: Optional[dict[str, Any]] = None
     if answer is not None:
         action = answer
-        if action not in ("nothing", "youtube", "custom", "replace", "acoustid"):
+        if action == "login":
+            # A login question was parked for this track, but a download that finished since has put the
+            # file in the library: there is nothing left to log in for, so the file is kept as it is.
+            action = "nothing"
+        elif action not in ("nothing", "youtube", "custom", "replace", "acoustid"):
             raise RuntimeError(f"internal error: no such answer {answer!r}")
         if action == "custom":
             if answer_tags is None:

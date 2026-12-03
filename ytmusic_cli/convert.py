@@ -508,7 +508,7 @@ def _follow_in_library(old: Path, new: Path, library_root: Optional[Path]) -> No
     """
     if library_root is not None:
         with contextlib.suppress(ValueError, OSError):
-            old.relative_to(library_root)
+            old.resolve().relative_to(library_root.resolve())    # through a link, or in another letter case, too
             LibraryIndex(library_root).repoint(old, new)
             PersistentQueue(library_root).retarget(old, new)
     old_note, new_note = sidecar_path(old), sidecar_path(new)

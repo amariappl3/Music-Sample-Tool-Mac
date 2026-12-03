@@ -209,12 +209,16 @@ def sweep_leftovers(library_root: Path, *, now: Optional[float] = None) -> list[
     cutoff = (time.time() if now is None else now) - _LEFTOVER_AGE_SECONDS
 
     def old_enough(path: Path) -> bool:
-        """True when `path` was last changed before the cutoff; False if it cannot be read.
+        """True when `path` was last changed or renamed before the cutoff; False if it cannot be read.
 
+        Both times are used: renaming a file (os.replace into a backup name) keeps its old modification
+        time but sets its change time (st_ctime), so a backup made a second ago of a month-old track must
+        not look a month old.
         Called by: sweep_leftovers() (every leftover candidate).
         """
         try:
-            return os.lstat(path).st_mtime <= cutoff
+            st = os.lstat(path)
+            return max(st.st_mtime, st.st_ctime) <= cutoff
         except OSError:
             return False
 

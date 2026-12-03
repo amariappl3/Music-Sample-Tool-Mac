@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .constants import YTMusicWrapperError
+from .constants import YTMusicWrapperError, _check_libraries_for
 
 IS_MAC = sys.platform == "darwin"
 
@@ -127,7 +127,7 @@ def filevault_on() -> Optional[bool]:
     """True if FileVault encrypts this Mac's disk, False if not, None if unknown.
 
     Asked once per run (`fdesetup status` needs no admin rights).
-    Called by: _unlocked_dir() (keyring_logins), for its warning.
+    Called by: _warn_disk_not_encrypted() (cookie_files), for its warning.
     """
     tool = _system_tool(_FDESETUP) if IS_MAC else None
     if tool is None:
@@ -153,6 +153,10 @@ def keychain_backend_ok() -> tuple[bool, str]:
     plain file, so the active backend's module is checked by its exact name.
     Called by: _keychain().
     """
+    try:
+        _check_libraries_for("keyring")
+    except YTMusicWrapperError as exc:
+        return False, str(exc)
     try:
         import keyring
     except ImportError:

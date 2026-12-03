@@ -28,6 +28,7 @@ from .tool_commands import _ytdlp_isolated
 from .help_text import _print_help, HELP_TOPICS
 from .secret_files import sanitize_and_validate_auth_path
 from .storage import library_root_from_arg, PersistentQueue
+from .keyring_logins import _sweep_dead_owners
 from .mpv_cleanup import _reap_orphan_mpv
 from .cookie_files import _parse_cookie_source
 from .downloader_state import _show_notice_banners
@@ -751,10 +752,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         except YTMusicWrapperError as exc:
             print(f"Error: {_safe_terminal_text(exc)}", file=sys.stderr)
             return 1
-    _prepare_run(args, debug)
-    # 4. Run the command; 5. errors. Expected problems print one line;
-    # YTMUSIC_DEBUG=1 shows the full traceback instead.
+    # 3-4. Prepare the run, then run the command; 5. errors. Expected problems print one line, and that
+    # includes the start-up checks (they used to run before this try, so a refused folder or Ctrl-C there
+    # ended in a traceback). YTMUSIC_DEBUG=1 shows the full traceback instead.
     try:
+        _prepare_run(args, debug)
         return _run_command(args, use_json, auth_path)
     except YTMusicWrapperError as exc:
         if debug:
@@ -864,6 +866,7 @@ def _prepare_run(args: argparse.Namespace, debug: bool) -> None:
         _check_ytdlp_version()
     if real_command:
         _reap_orphan_mpv()
+        _sweep_dead_owners()        # opened logins a crashed run left behind (free when there are none)
         outdir_arg = getattr(args, "outdir", _DEFAULT_LIBRARY)
         try:
             queue_root = library_root_from_arg(outdir_arg)

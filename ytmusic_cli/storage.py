@@ -20,12 +20,13 @@ from typing import Any, Optional
 
 from .constants import (
     _AUDIO_EXTS, _CONTROL_RE, _DEFAULT_LIBRARY, _INDEX_NAME, _LAST_SEARCH_NAME,
-    _LAST_SEARCH_TTL, _MAX_FS_COMPONENT_BYTES, _MAX_INPUT, _MAX_QUERY, _QUEUE_NAME, _RAW_ID_RE,
+    _LAST_SEARCH_TTL, _MAX_FS_COMPONENT_BYTES, _MAX_INDEX_FILE_BYTES, _MAX_INPUT, _MAX_QUERY, _QUEUE_NAME, _RAW_ID_RE,
     _START_LOCK_NAME, _START_LOCK_WAIT, _TRANSIENT_MARKERS, _UNSAFE_FS_CHARS,
     YTMusicWrapperError,
 )
 from .hardening import (
-    _clamp_text, _ensure_not_symlink, _expand_user, _is_valid_id, _private_state_dir, _read_small_file,
+    _clamp_text, _ensure_not_symlink, _expand_user, _is_valid_id, _load_json_status, _private_state_dir,
+    _read_small_file,
     _safe_int, _safe_json_load, _safe_socket_path, _safe_terminal_text, _strip_control,
     _strip_invisible, _trace,
     normalize_kind, song_url,
@@ -215,7 +216,7 @@ def _say_once_a_day(key: str, message: str) -> None:
     be a silent error. So the warning is said, and a stamp file
     (.said-<key> in your private state folder, 0600) remembers when; it is
     said again after 24 hours. Without a private folder it is said every time.
-    Called by: keyring_logins._unlocked_dir(), mpv_cleanup._orphan_scan().
+    Called by: cookie_files._warn_disk_not_encrypted(), mpv_cleanup._orphan_scan().
     """
     if not _ONCE_A_DAY_KEY_RE.match(key):
         raise ValueError(f"bad once-a-day key: {key!r}")
@@ -455,6 +456,102 @@ def _say_record_removed(video_id: str, entry: dict[str, Any]) -> None:
     _trace("LibraryIndex.lookup", f"record {video_id} removed: its file is gone")
 
 
+def _write_json_atomic(path: Path, payload: Any, *, prefix: str) -> None:
+    """Write `payload` as JSON to `path`: a crash leaves the old file or the new one, never half of one.
+
+    The data is written to a temporary file in the same folder, flushed to the disk (fsync), swapped into
+    place with os.replace, and the folder is flushed too, so a power cut right after cannot bring back the
+    old file or leave an empty one. Before 15.0.2 only the cookie files were flushed; an index or queue
+    that came back empty after a power cut was then read as "no downloads" (see _may_replace).
+    The temporary file is removed when anything fails. Raises OSError or ValueError, like json.dump.
+    Called by: LibraryIndex._save_locked(), PersistentQueue._save_locked(), LastSearchCache.save().
+    """
+    fd, tmp = tempfile.mkstemp(prefix=prefix, suffix=".json", dir=str(path.parent))
+    tmp_path = Path(tmp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
+    with contextlib.suppress(OSError):          # best effort: some systems cannot flush a folder
+        folder_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(folder_fd)
+        finally:
+            os.close(folder_fd)
+
+
+def _same_file(path: str, identity: Optional[tuple[int, int]]) -> bool:
+    """True when `path` is the very file `identity` (device, inode) names, however the path is spelled.
+
+    A link in the path, or another spelling of it (letter case on a Mac's APFS), still reaches the same file.
+    Called by: LibraryIndex.repoint(), PersistentQueue.retarget().
+    """
+    if identity is None or not path.startswith("/"):
+        return False
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return (st.st_dev, st.st_ino) == identity
+
+
+def _file_identity(path: Path) -> Optional[tuple[int, int]]:
+    """(device, inode) of the file at `path`, or None when it cannot be looked at.
+
+    Called by: LibraryIndex.repoint(), PersistentQueue.retarget().
+    """
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def _may_replace(path: Path, status: str, label: str) -> bool:
+    """True when a state file may be written over; False (after a warning) when that would lose data.
+
+    `status` is what _load_json_status() said when the file was last read:
+      "unreadable"  the file is there but could not be read, so what it holds is unknown. Nothing is
+                    written; the person is told, and the change is not saved (the file is left as it is).
+      "damaged"     the file is not valid JSON. It is moved aside as <name>.damaged-<time>-<pid> (kept, so it
+                    can be looked at or repaired by hand) and a new file may be started.
+      anything else the file is ours to replace.
+    Before 15.0.2 an index that could not be read was treated as empty and the next save wrote a file with
+    one entry, so a library of 300 tracks silently became 1.
+    Called by: LibraryIndex._save_locked(), PersistentQueue._save_locked().
+    """
+    if status == "unreadable":
+        get_ui().say(f"Warning: the {label} ({path}) could not be read, so it was NOT overwritten and this change "
+                     "was not saved. Check that the file is a normal file you can read, then run the command again.",
+                     error=True)
+        return False
+    if status == "damaged":
+        stem = f"{path.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+        aside = path.with_name(stem)
+        for number in range(1, 100):         # never replace an earlier damaged copy, even from the same second
+            if not os.path.lexists(aside):
+                break
+            aside = path.with_name(f"{stem}-{number}")
+        try:
+            os.replace(path, aside)
+        except FileNotFoundError:
+            return True                      # another copy of the tool moved it first
+        except OSError as exc:
+            get_ui().say(f"Warning: the {label} ({path}) is damaged and could not be moved aside ({exc.strerror}), "
+                         "so this change was not saved.", error=True)
+            return False
+        get_ui().say(f"Warning: the {label} was damaged (it is not valid JSON). It was kept as {aside}; "
+                     "a new one is started, so earlier entries are missing until you restore them from it.",
+                     error=True)
+    return True
+
+
 class LibraryIndex:
     """The record of what has been downloaded: video ID -> file on disk.
 
@@ -498,6 +595,8 @@ class LibraryIndex:
         # or written. The background downloader lives for minutes, so it
         # re-reads the file when another copy of the tool has changed it.
         self._stamp: Optional[tuple[int, int, int]] = None
+        # What the last read found: "missing", "unreadable", "damaged" or "ok" (see _load_json_status).
+        self._status = "missing"
 
     def _file_stamp(self) -> Optional[tuple[int, int, int]]:
         """(file identity, modification time, size) of the index file, or None if it is missing.
@@ -547,8 +646,11 @@ class LibraryIndex:
         self._data.clear()
         self._loaded = True
         self._stamp = stamp
-        raw = _safe_json_load(self.index_path)
-        if not isinstance(raw, dict):
+        status, raw = _load_json_status(self.index_path, _MAX_INDEX_FILE_BYTES)
+        if status == "ok" and not isinstance(raw, dict):
+            status = "damaged"
+        self._status = status
+        if status != "ok" or not isinstance(raw, dict):
             return
         for vid, entry in raw.items():
             if not _is_valid_id(vid):
@@ -570,17 +672,14 @@ class LibraryIndex:
         """
         self.root.mkdir(parents=True, exist_ok=True)
         _ensure_not_symlink(self.index_path, "library index")
-        fd, tmp = tempfile.mkstemp(prefix=".yt-index-", suffix=".json", dir=str(self.root))
-        tmp_path = Path(tmp)
+        if not _may_replace(self.index_path, self._status, "library index"):
+            return
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(self._data, fh, indent=2, ensure_ascii=False)
-            os.replace(tmp_path, self.index_path)
+            _write_json_atomic(self.index_path, self._data, prefix=".yt-index-")
             self._stamp = self._file_stamp()
+            self._status = "ok"
         except (OSError, ValueError) as exc:
             get_ui().say(f"Warning: failed to persist library index: {exc}", error=True)
-            with contextlib.suppress(OSError):
-                tmp_path.unlink(missing_ok=True)
 
     def lookup(self, video_id: str) -> Optional[Path]:
         """Return the downloaded file for a video ID, or None.
@@ -704,12 +803,19 @@ class LibraryIndex:
         The entry's other details and its download time are kept. Called by: convert._follow_in_library().
         """
         changed: list[str] = []
+        identity = _file_identity(old)
         with self._lock, _file_lock(self._flock_path):
             self._reload_locked()
-            for video_id, entry in self._data.items():
-                if entry["path"] == str(old):
-                    entry["path"] = str(new)
-                    changed.append(video_id)
+            exact = [vid for vid, entry in self._data.items() if entry["path"] == str(old)]
+            # No entry spells the path the way the caller does (the entry went through a link, or its letter
+            # case differs on a Mac's APFS): find the entries by the file itself, and keep their own spelling.
+            same_file = [] if exact else [vid for vid, entry in self._data.items() if _same_file(entry["path"], identity)]
+            for video_id in exact:
+                self._data[video_id]["path"] = str(new)
+                changed.append(video_id)
+            for video_id in same_file:
+                self._data[video_id]["path"] = str(Path(self._data[video_id]["path"]).with_name(new.name))
+                changed.append(video_id)
             if changed:
                 self._save_locked()
         return changed
@@ -827,16 +933,10 @@ class LastSearchCache:
                 "created_at": int(time.time()),
                 "results": [r.to_dict() for r in results[:100]],
             }
-            fd, tmp = tempfile.mkstemp(prefix=".yt-last-search-", suffix=".json", dir=str(self.root))
-            tmp_path = Path(tmp)
             try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(payload, fh, indent=2, ensure_ascii=False)
-                os.replace(tmp_path, self.path)
+                _write_json_atomic(self.path, payload, prefix=".yt-last-search-")
             except (OSError, ValueError) as exc:
                 get_ui().say(f"Warning: failed to persist last-search cache: {exc}", error=True)
-                with contextlib.suppress(OSError):
-                    tmp_path.unlink(missing_ok=True)
 
 
 def _sanitize_queue_target(target: str, video_id: str,
@@ -876,6 +976,7 @@ class PersistentQueue:
         self._lock = threading.Lock()
         self._entries: list[QueueEntry] = []
         self._loaded = False
+        self._status = "missing"             # what the last read of the file found (see _load_json_status)
         self._session_id: Optional[str] = None
         self._before_shuffle: Optional[list[QueueEntry]] = None
 
@@ -887,8 +988,11 @@ class PersistentQueue:
         if self._loaded:
             return
         self._loaded = True
-        raw = _safe_json_load(self.path)
-        if not isinstance(raw, dict):
+        status, raw = _load_json_status(self.path)
+        if status == "ok" and not isinstance(raw, dict):
+            status = "damaged"
+        self._status = status
+        if status != "ok" or not isinstance(raw, dict):
             return
         self._session_id = _clamp_text(raw.get("session_id") or "", 128) or None
         self._entries = self._entries_from(raw.get("entries"))
@@ -930,6 +1034,8 @@ class PersistentQueue:
         """
         self.root.mkdir(parents=True, exist_ok=True)
         _ensure_not_symlink(self.path, "queue file")
+        if not _may_replace(self.path, self._status, "saved queue"):
+            return
         payload = {
             "version": 1,
             "session_id": self._session_id,
@@ -938,16 +1044,11 @@ class PersistentQueue:
         }
         if self._before_shuffle is not None:
             payload["before_shuffle"] = [asdict(e) for e in self._before_shuffle]
-        fd, tmp = tempfile.mkstemp(prefix=".yt-queue-", suffix=".json", dir=str(self.root))
-        tmp_path = Path(tmp)
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(payload, fh, indent=2, ensure_ascii=False)
-            os.replace(tmp_path, self.path)
+            _write_json_atomic(self.path, payload, prefix=".yt-queue-")
+            self._status = "ok"
         except (OSError, ValueError) as exc:
             get_ui().say(f"Warning: failed to persist queue: {exc}", error=True)
-            with contextlib.suppress(OSError):
-                tmp_path.unlink(missing_ok=True)
 
     def _reload_from_disk_locked(self) -> None:
         """Forget what is in memory and read the queue file again.
@@ -1086,6 +1187,7 @@ class PersistentQueue:
 
         Returns how many entries were changed. Called by: convert._follow_in_library().
         """
+        identity = _file_identity(old)
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
             changed = 0
@@ -1093,6 +1195,9 @@ class PersistentQueue:
                 for entry in group:
                     if entry.target == str(old):
                         entry.target = str(new)
+                        changed += 1
+                    elif _same_file(entry.target, identity):     # the same file, reached through a link
+                        entry.target = str(Path(entry.target).with_name(new.name))
                         changed += 1
             if changed:
                 self._save_locked()

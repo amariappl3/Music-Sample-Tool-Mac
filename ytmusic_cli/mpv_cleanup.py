@@ -13,9 +13,9 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from .constants import _MPV_TAG_ENV, _MPV_TAG_FG_PREFIX, _ORPHAN_MIN_AGE
+from .constants import _MPV_TAG_ENV, _MPV_TAG_FG_PREFIX, _ORPHAN_MIN_AGE, YTMusicWrapperError, _check_libraries_for
 from .hardening import _mpv_parent_dirs, _trace
 from . import macos
 from .storage import _read_last_socket, _say_once_a_day
@@ -77,19 +77,36 @@ def _proc_age_seconds(pid: int, start_ticks: Optional[int] = None) -> Optional[f
         return None
 
 
+def _import_psutil() -> Any:
+    """The psutil module, or None when it is not installed or another account could change its files.
+
+    psutil is checked like the other libraries (_check_libraries_for) before it is first loaded: a change
+    to it would run as you. A refused psutil is said once a day, and the callers carry on without it.
+    Called by: _start_marker(), _scan_psutil(), playback._process_gone().
+    """
+    try:
+        _check_libraries_for("psutil")
+        import psutil
+    except ImportError:
+        return None
+    except YTMusicWrapperError as exc:
+        _say_once_a_day("psutil-unsafe", f"Warning: psutil is not used: {exc}")
+        return None
+    return psutil
+
+
 def _start_marker(pid: int) -> Optional[float]:
     """When process `pid` started, as a number that identifies it together with pid; None if unknown.
 
     A process ID can be reused after its process ends; the pair (pid, start
     time) cannot. Linux: /proc's start ticks. A Mac: psutil's create_time.
-    Called by: _kill_with_escalation().
+    Called by: _kill_with_escalation(), keyring_logins._write_owner_list(), keyring_logins._owner_has_ended().
     """
     if _PROC.is_dir():
         ticks = _proc_start_ticks(pid)
         return None if ticks is None else float(ticks)
-    try:
-        import psutil
-    except ImportError:
+    psutil = _import_psutil()
+    if psutil is None:
         return None
     try:
         return float(psutil.Process(pid).create_time())
@@ -216,9 +233,8 @@ def _scan_psutil() -> Optional[list[_TaggedProcess]]:
     ends while it is read, or whose details macOS will not give, is skipped.
     Called by: _orphan_scan().
     """
-    try:
-        import psutil
-    except ImportError:
+    psutil = _import_psutil()
+    if psutil is None:
         return None
     found = []
     me, now = os.getuid(), time.time()

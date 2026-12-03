@@ -965,7 +965,8 @@ folder = keyring_logins._unlocked_dir()
 copy = keyring_logins._write_unlocked(b"# Netscape HTTP Cookie File\n")
 mine = folder / f".owner-{os.getpid()}.list"
 check("an opened login is listed (by name only) in this process's .owner-<pid>.list",
-      mine.exists() and mine.read_text().split() == [copy.name] and mine.stat().st_mode & 0o777 == 0o600)
+      mine.exists() and [w for w in mine.read_text().split() if not w.startswith("start=")] == [copy.name]
+      and mine.stat().st_mode & 0o777 == 0o600)   # a start= line (when this process started) is not a login
 keyring_logins._delete_unlocked_copies()
 check("... and the list goes when its logins are deleted", not copy.exists() and not mine.exists())
 gone = _subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"],

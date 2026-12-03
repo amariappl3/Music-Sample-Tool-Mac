@@ -32,7 +32,7 @@ from pathlib import Path
 
 # Folders and files that a run creates; they are not part of either copy.
 IGNORED_DIRS = {".git", ".ruff_cache", ".mypy_cache", ".pytest_cache", "__pycache__"}
-IGNORED_NAMES = {"probe-keyring-report.txt"}
+IGNORED_NAMES = {"probe-keyring-report.txt", "REVIEW.md"}   # REVIEW.md: a git-ignored scratch review, kept on one copy
 IGNORED_SUFFIXES = {".pyc"}
 
 # Files that exist on one copy only, by design.
@@ -48,6 +48,7 @@ MAC_ONLY: dict[str, str] = {
     "tests/test_14_macos.py": "the live Mac checks",
     "tests/test_14_keychain_retry.py": "the Keychain retry checks",
     "tests/test_14_app.py": "the macOS application bundle checks (install.py --app)",
+    "updates/staged-mac-ram-disk-for-logins.md": "a staged idea for a Mac in-memory disk (not built; needs testing on a Mac)",
     ".github/workflows/stress-mac.yml": "runs the stress test on GitHub's Macs (the one deliberate Mac-only workflow)",
 }
 
@@ -75,7 +76,6 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "tests/test_14_core.py": "Mac stand-ins for the Keychain; .enc profile names instead of .gpg",
     "tests/test_14_fixes.py": "the stray-mpv checks are Linux-only (the Mac checks run in test_14_macos.py)",
     "install.py": "the macOS application bundle (--app, --remove-app); the Linux copy has the menu entry (--desktop) instead",
-    "REVIEW.md": "each copy has its own code review (the Mac copy has a placeholder until its review is done)",
     "README.md": "the Linux copy has an uninstall section (the Mac copy has none yet)",
     "QUICK START.md": "each copy has its own setup steps (lock file, system programs, commands)",
     "CHANGELOG.md": "each copy records its own platform changes",

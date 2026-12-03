@@ -35,8 +35,8 @@ from .results_view import ResultsView
 from .common import plain_label
 from .search_panel import SearchPanel
 from .sidebar import BROWSE, DOWNLOADS, HELP, LISTEN, LOGINS, PAGES, Sidebar
-from .update_dialog import UpdateDialog
 from .workers import JobRunner
+from .update_dialog import UpdateDialog
 
 _STATUS_MS = 8000
 _COPIES_AFTER_MS = 4000
@@ -166,11 +166,6 @@ class MainWindow(QMainWindow):
         Called by: MainWindow.__init__().
         """
         self.busy_label = plain_label("")
-        self.log_button = QToolButton()
-        self.log_button.setObjectName("logButton")
-        self.log_button.setAutoRaise(True)
-        self.log_button.setToolTip("Show or hide the message log (Ctrl+L)")
-        self._unseen_problems = 0
         self.update_button = QToolButton()
         self.update_button.setObjectName("updateButton")
         self.update_button.setAutoRaise(True)
@@ -178,8 +173,13 @@ class MainWindow(QMainWindow):
         self.update_button.setToolTip("Check for updates (File > Check for updates ...)")
         self._updating = False
         self._update_dialog: Optional[UpdateDialog] = None
-        self.statusBar().addPermanentWidget(self.busy_label)
         self.statusBar().addPermanentWidget(self.update_button)
+        self.log_button = QToolButton()
+        self.log_button.setObjectName("logButton")
+        self.log_button.setAutoRaise(True)
+        self.log_button.setToolTip("Show or hide the message log (Ctrl+L)")
+        self._unseen_problems = 0
+        self.statusBar().addPermanentWidget(self.busy_label)
         self.statusBar().addPermanentWidget(self.log_button)
 
     def _connect_signals(self, ui: QtUI) -> None:
@@ -236,6 +236,7 @@ class MainWindow(QMainWindow):
         file_menu = bar.addMenu("&File")
         self.update_action = file_menu.addAction("&Check for updates ...")
         self.update_action.triggered.connect(self.update_app)
+        file_menu.addSeparator()
         self.settings_action = file_menu.addAction("&Settings ...")
         self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
         self.settings_action.triggered.connect(self.edit_settings)
@@ -883,7 +884,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         """Closing: stop the timers, release waiting questions, stop the runners.
 
-        The player keeps playing (keep-alive); the window says so in the log
+        Refused while an update is checking or installing: closing would stop git or install.py
+        part way. The player keeps playing (keep-alive); the window says so in the log
         if it is running.
 
         Called by: Qt, when the window is closed.

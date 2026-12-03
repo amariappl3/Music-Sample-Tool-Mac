@@ -32,10 +32,14 @@ _LIBRARY_GROUPS: dict[str, tuple[str, ...]] = {
     # The Mac's encrypted cookie profiles; also used by yt-dlp.
     "Cryptodome": ("Cryptodome",),
     "PySide6": ("PySide6", "shiboken6"),
+    # The Mac's Keychain access (keyring and the libraries it runs) and the process-start times (psutil).
+    "keyring": ("keyring", "jaraco", "more_itertools"),
+    "psutil": ("psutil",),
 }
 
 _PIP_NAMES = {"PySide6": "PySide6-Essentials", "Cryptodome": "pycryptodomex", "aifc": "standard-aifc",
-              "sunau": "standard-sunau", "chunk": "standard-chunk", "audioop": "audioop-lts"}
+              "sunau": "standard-sunau", "chunk": "standard-chunk", "audioop": "audioop-lts",
+              "jaraco": "jaraco.classes", "more_itertools": "more-itertools"}
 
 
 def _library_problem(root: Path) -> tuple[Path, str] | None:
@@ -86,21 +90,24 @@ def _check_library(name: str) -> None:
         spec = importlib.util.find_spec(name)
     except (ImportError, ValueError):
         return
-    if spec is None or not spec.origin or spec.origin in ("built-in", "frozen"):
+    if spec is None or spec.origin in ("built-in", "frozen"):
         return
-    locations = list(spec.submodule_search_locations or [])
-    root = Path(locations[0]) if locations else Path(spec.origin)
-    try:
-        found = _library_problem(root)
-    except OSError as exc:
-        raise YTMusicWrapperError(f"Cannot check the library {name} ({root}): "
-                                  f"{exc.strerror or exc}") from None
-    if found:
-        path, why = found
-        fix = (f"chmod -R go-w '{path}'" if why.startswith("can be changed")
-               else "reinstall it:  pip install --force-reinstall "
-               + _PIP_NAMES.get(name, name.replace('_', '-')))
-        raise YTMusicWrapperError(f"Refusing to load {name}: {path} {why}. Fix: {fix}")
+    # A package has one folder; a namespace package (jaraco) has no file of its own and may have several.
+    roots = [Path(p) for p in (spec.submodule_search_locations or [])]
+    if not roots and spec.origin:
+        roots = [Path(spec.origin)]
+    for root in roots:
+        try:
+            found = _library_problem(root)
+        except OSError as exc:
+            raise YTMusicWrapperError(f"Cannot check the library {name} ({root}): "
+                                      f"{exc.strerror or exc}") from None
+        if found:
+            path, why = found
+            fix = (f"chmod -R go-w '{path}'" if why.startswith("can be changed")
+                   else "reinstall it:  pip install --force-reinstall "
+                   + _PIP_NAMES.get(name, name.replace('_', '-')))
+            raise YTMusicWrapperError(f"Refusing to load {name}: {path} {why}. Fix: {fix}")
 
 
 def _check_libraries_for(library: str) -> None:
@@ -269,6 +276,17 @@ def _load_tracker() -> Any:
                 or folder_st.st_uid not in (0, me) or _others_can_write(folder_st)):
             _ui().say(f"Warning: not loading {candidate}: it (or its folder) is "
                   "writable by other users or owned by another user. Running untracked.", error=True)
+            continue
+        # Python loads byte-code from the folder's __pycache__ before the source, so a folder that others can
+        # change would let them run code here even though yt_tracker.py itself looks fine.
+        cache = folder / "__pycache__"
+        try:
+            cache_problem = _library_problem(cache) if cache.exists() else None
+        except OSError:
+            cache_problem = (cache, "could not be checked")
+        if cache_problem is not None:
+            _ui().say(f"Warning: not loading {candidate}: {cache_problem[0]} {cache_problem[1]}. "
+                      "Running untracked.", error=True)
             continue
         try:
             spec = importlib.util.spec_from_file_location("yt_tracker", candidate)
@@ -813,6 +831,8 @@ _MAX_METADATA = 512
 _MAX_PROMPT = 64
 _MAX_PROMPT_INVALID = 5
 _MAX_JSON_BYTES = 10 * 1024 * 1024
+# The library index grows with the library (about 270 bytes per track): 64 MB is roughly 240,000 tracks.
+_MAX_INDEX_FILE_BYTES = 64 * 1024 * 1024
 _MAX_LIMIT = 500
 _MAX_PARALLEL = 16
 _MAX_INDEX = 500
