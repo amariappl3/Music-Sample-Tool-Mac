@@ -100,7 +100,8 @@ _OTHER_ERRORS: tuple[tuple[str, str], ...] = (
     (r"in your country|geo.?restrict", "blocked in your country"),
     (r"requested format is not available|unable to extract|signature|\bnsig\b"
      r"|js.?runtime|player response",
-     "yt-dlp could not read YouTube's page (update yt-dlp)"),
+     "yt-dlp found no playable audio (most often YouTube is limiting this connection; "
+     "else an old yt-dlp or no JavaScript runtime)"),
     (r"video unavailable|no longer available|has been removed|been terminated"
      r"|not available|copyright|http error 404",
      "the video is removed or unavailable"),
@@ -133,6 +134,25 @@ _UNRECOGNISED = ("YouTube or yt-dlp gave an error this tool does not recognise",
 _UNRECOGNISED_TAG = "[unrecognised error: update yt-dlp]"
 _warned_unrecognised: set[str] = set()
 _WARN_LOCK = threading.Lock()
+
+
+# What YouTube's connection limit looks like in yt-dlp's text. "Sign in to confirm you're not a bot" is NOT
+# here: that is a login question, answered by signing in, not by waiting.
+_RATE_LIMITED = (r"requested format is not available|http error 429|\b429\b.{0,30}too many requests|"
+                 r"too many requests|rate[- ]?limit")
+
+
+def _looks_rate_limited(message: object) -> bool:
+    """True when a download error looks like YouTube limiting this connection (a wait helps, a retry now does not).
+
+    Matches "Requested format is not available" (what yt-dlp says when YouTube offers no audio to a limited
+    connection), HTTP 429 and "too many requests". Text this tool wrote itself never matches, and neither
+    does anything but text. Never raises.
+    Called by: DownloaderSession._note_rate_limited_locked(), DownloaderSession._claimable_questions_locked().
+    """
+    if isinstance(message, _ToolMessage) or not isinstance(message, str):
+        return False
+    return re.search(_RATE_LIMITED, message[:2000], re.IGNORECASE) is not None
 
 
 def _classify_error(message: str) -> tuple[str, str, str]:

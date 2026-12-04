@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
-    _CONTROL_RE, _DL_IDLE_EXIT, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
+    _CONTROL_RE, _DL_IDLE_EXIT, _LATER_DEFAULT_HOURS, _LATER_MAX_TRACKS, _DL_MAX_QUESTIONS, _DL_MAX_TRACKS, _DL_MAX_WAITING, _DL_NORMAL_THREADS, _DL_NUMBER_MAX, _DL_QUESTION_MAX_AGE,
     _DL_SOCKET_NAME, _DL_SOCKET_PATH_MAX,
     _DL_MAX_UNSAVED_REPORTS, _DL_STOP_WAIT, _DL_TRACE_NAME, _MAX_INPUT, AUDIO_FORMATS, DOWNLOAD_KINDS, FALLBACK_ALBUM,
-    FALLBACK_ARTIST, YTMusicWrapperError, quality_problem,
+    FALLBACK_ARTIST, PROG, YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
     _clamp_text, _env_flag, _is_valid_id, _new_staging_dir, _peer_credentials_ok,
@@ -32,7 +32,9 @@ from .job_notes import job_scope, prune_old_logs
 from .keyring_logins import _is_unlocked_copy
 from .download import _download_track_safely
 from .download_types import Question, TrackTask
+from .later import later_add, later_hours_problem
 from .library_moves import sweep_leftovers
+from .login_errors import _looks_rate_limited
 from .tagging import _acoustid_ready, _retag_existing
 from .answers import MENU_KINDS, custom_tags, menu_keys
 from .downloader_client import (
@@ -245,6 +247,8 @@ class DownloaderSession:
         saved_logins           "same problem" key -> the login sent with a saved
                                "login" answer (kept until the session ends)
         resolving              the question thread 3 is carrying out now
+        rate_limited           tracks that failed because YouTube limited the connection, by video
+                               ID (at most _LATER_MAX_TRACKS); `download --defer` saves them for later
         unsaved_reports        job reports that could not be written to disk yet;
                                each later report retries them (at most _DL_MAX_UNSAVED_REPORTS)
         _banner_lock           the one thread writing the banner file; files and desktop
@@ -268,6 +272,7 @@ class DownloaderSession:
         self.questions: list[_ParkedItem] = []
         self.unsaved_reports: list[dict[str, Any]] = []     # reports that could not be written yet; retried by _report
         self.resolving: Optional[_ParkedItem] = None
+        self.rate_limited: dict[str, TrackTask] = {}   # video ID -> a track YouTube's limit stopped (see defer())
         self.libraries: dict[str, "LibraryIndex"] = {}
         self._swept: set[str] = set()   # libraries already swept for leftovers
         # Job numbers carry on from the saved reports, so "Job 7" is never two different jobs.
@@ -481,8 +486,9 @@ class DownloaderSession:
                                                 "full or the downloader was stopping; not downloaded"))
                 elif ok:
                     batch.ok += 1
+                    self.rate_limited.pop(task.video_id, None)
                 else:
-                    batch.failed.append((title, _clamp_text(msg, 300)))
+                    batch.failed.append((title, self._failure_text_locked(task, msg)))
                 counted = True
                 complete = self._complete_locked(batch)
             _trace("_run_entry", f"download thread {number}: track {task.number} of job {batch.id} "
@@ -502,6 +508,126 @@ class DownloaderSession:
                 complete = self._complete_locked(batch)
         if complete:
             self._report_batch(batch)
+
+    def _note_rate_limited_locked(self, task: TrackTask, msg: object) -> bool:
+        """Remember a track that failed because YouTube limited the connection. True when it was kept.
+
+        The list holds at most _LATER_MAX_TRACKS tracks; a track over the limit stays an ordinary failure.
+        The caller holds self.cond.
+        Called by: DownloaderSession._failure_text_locked(), DownloaderSession._drop_old_questions_locked().
+        """
+        if not _looks_rate_limited(msg):
+            return False
+        if task.video_id not in self.rate_limited and len(self.rate_limited) >= _LATER_MAX_TRACKS:
+            return False
+        self.rate_limited[task.video_id] = replace(task, cookie_source=None)
+        return True
+
+    def _failure_text_locked(self, task: TrackTask, msg: object) -> str:
+        """The text for a failed track's report; a rate-limited one also says how to save it for later.
+
+        The caller holds self.cond.
+        Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question().
+        """
+        text = _clamp_text(str(msg), 300)
+        if self._note_rate_limited_locked(task, msg):
+            return _clamp_text(text, 240) + f" (limited by YouTube: `{PROG} download --defer` saves it for later)"
+        return text
+
+    def _claimable_questions_locked(self) -> list["_ParkedItem"]:
+        """The unanswered "failed" questions whose error is YouTube's limit: tracks `--defer` can take.
+
+        The caller holds self.cond.
+        Called by: DownloaderSession.defer(), DownloaderSession.status().
+        """
+        return [item for item in self.questions
+                if item.answer is None and item.question.kind == "failed"
+                and _looks_rate_limited(str(item.question.detail.get("error") or ""))]
+
+    def defer(self, hours: Any) -> dict[str, Any]:
+        """Handle a "defer" request: move every track YouTube's limit stopped into the saved-for-later list.
+
+        Takes the tracks in self.rate_limited and the waiting "failed" questions whose error is the limit,
+        and saves them (per library folder, later.later_add) with a wait of `hours` from now. A track that
+        could not be saved (a full list, an unwritable folder) goes back where it was, so nothing is lost.
+        A saved question is closed in its job's report ("saved for later"). The file is written without
+        holding self.cond. Reply: ok, saved, unsaved (still held here), ready_at (seconds since 1970), errors.
+        Called by: DownloaderSession._handle().
+        """
+        problem = later_hours_problem(hours)
+        if problem:
+            return {"ok": False, "error": problem}
+        with self.cond:
+            items = self._claimable_questions_locked()
+            taken = {id(item) for item in items}
+            self.questions = [item for item in self.questions if id(item) not in taken]
+            tasks: dict[str, TrackTask] = dict(self.rate_limited)
+            for item in items:
+                tasks.setdefault(item.task.video_id, replace(item.task, cookie_source=None))
+            self.rate_limited = {}
+        by_root: dict[str, list[TrackTask]] = {}
+        for task in tasks.values():
+            by_root.setdefault(task.library_root, []).append(task)
+        kept: set[str] = set()
+        errors: list[str] = []
+        ready_at = 0.0
+        for root, group in by_root.items():
+            try:
+                found = later_add(Path(root), group, float(hours))
+            except YTMusicWrapperError as exc:
+                errors.append(_clamp_text(str(exc), 200))
+                continue
+            have = {task.video_id for task in found.tasks}
+            kept.update(task.video_id for task in group if task.video_id in have)
+            ready_at = max(ready_at, found.not_before)
+        with self.cond:                                   # what was not saved goes back
+            from_questions = {item.task.video_id for item in items}
+            for video_id, task in tasks.items():
+                if video_id not in kept and video_id not in from_questions and len(self.rate_limited) < _LATER_MAX_TRACKS:
+                    self.rate_limited.setdefault(video_id, task)
+            self.questions.extend(item for item in items if item.task.video_id not in kept)
+        for item in items:
+            if item.task.video_id in kept:
+                self._report(item.job_id, parked=-1, failed=[
+                    (_clamp_text(item.task.title, 120), "saved for later (download --later)")])
+        if items:
+            self._sync_attention()
+        saved = len(kept)
+        if errors and not saved:
+            return {"ok": False, "error": errors[0]}
+        return {"ok": True, "saved": saved, "unsaved": len(tasks) - saved, "ready_at": int(ready_at),
+                "errors": errors}
+
+    def _defer_on_idle(self) -> None:
+        """Before the session quits by itself (idle too long), save the tracks YouTube's limit stopped for later.
+
+        The same step as `download --defer` with the default wait, so those failures are not lost when the
+        downloader ends. The result, good or bad, is written as a note in a report of its own (shown by
+        `download --status`); a failure to save is also traced, and never stops the session from ending.
+        Not used for `download --stop`: you asked for the end. Does nothing when no track was stopped.
+        Called by: DownloaderSession.serve().
+        """
+        with self.cond:
+            if not self.rate_limited:
+                return
+            job = self.next_job
+            self.next_job += 1
+        try:
+            reply = self.defer(_LATER_DEFAULT_HOURS)
+        except Exception as exc:  # noqa: BLE001 - the session must still end; the report below says what happened
+            reply = {"ok": False, "error": f"unexpected {type(exc).__name__}"}
+        if reply.get("ok") and reply.get("saved"):
+            note = (f"{reply['saved']} track(s) stopped by YouTube's limit were saved for later when the downloader "
+                    f"ended on its own: {PROG} download --later queues them once the wait is over.")
+            if reply.get("unsaved"):
+                note += f" {reply['unsaved']} could not be saved and were lost."
+        elif reply.get("ok"):
+            return
+        else:
+            note = ("tracks stopped by YouTube's limit could NOT be saved for later when the downloader ended: "
+                    + _clamp_text(str(reply.get("error")), 200))
+        _trace("_defer_on_idle", note[:120])
+        self._report(job, label="saved for later", notes=[note])
 
     def _complete_locked(self, batch: _Batch) -> bool:
         """True exactly once: when every track of the batch is finished, parked or dropped.
@@ -699,6 +825,8 @@ class DownloaderSession:
 
         The caller holds self.cond, so nothing is written here; the caller
         reports the returned questions after letting go of the lock.
+        A "failed" question about YouTube's limit is not lost: its track goes to self.rate_limited, which the
+        idle exit saves for later (_defer_on_idle).
         Called by: DownloaderSession._next_answered_question().
         """
         now = time.monotonic()
@@ -706,6 +834,8 @@ class DownloaderSession:
                    if item.answer is None and now - item.created > _DL_QUESTION_MAX_AGE]
         for item in expired:
             self.questions.remove(item)
+            if item.question.kind == "failed":
+                self._note_rate_limited_locked(item.task, item.question.detail.get("error"))
             _trace("_drop_old_questions_locked", f"question {item.id} expired unanswered")
         return expired
 
@@ -850,7 +980,10 @@ class DownloaderSession:
                 self._report(item.job_id, auto=1, notes=notes)
                 return
         parked_again = follow_up is not None and self._park(item.job_id, item.task, follow_up)
-        failed = [] if ok or parked_again else [(title, _clamp_text(msg, 300))]
+        with self.cond:
+            if ok and not parked_again:
+                self.rate_limited.pop(task.video_id, None)
+            failed = [] if ok or parked_again else [(title, self._failure_text_locked(task, msg))]
         self._report(item.job_id, ok=1 if ok and not parked_again else 0, failed=failed,
                      parked=0 if parked_again else -1, notes=notes,
                      answered=0 if item.by_rule else 1, auto=1 if item.by_rule else 0)
@@ -925,6 +1058,8 @@ class DownloaderSession:
                     for index, entry in enumerate(self.running[:_DL_NORMAL_THREADS])],
                 "held": len(self.held),
                 "unsaved_reports": len(self.unsaved_reports),
+                "deferrable": len(set(self.rate_limited)
+                                  | {item.task.video_id for item in self._claimable_questions_locked()}),
                 "jobs": [{"id": b.id, "kind": b.kind, "state": b.state, "done": b.done,
                           "total": b.total,
                           "parked": sum(1 for q in self.questions
@@ -1043,6 +1178,8 @@ class DownloaderSession:
                                              request.get("login"), request.get("tags"))
             elif op == "stop":
                 reply = self.stop()
+            elif op == "defer":
+                reply = self.defer(request.get("hours"))
             else:
                 reply = {"ok": False, "error": "unknown request"}
         except (OSError, ValueError, RecursionError, YTMusicWrapperError) as exc:
@@ -1065,6 +1202,7 @@ class DownloaderSession:
                 return
             if self._idle_too_long():
                 _trace("serve", "nothing to do for a long time: the session ends")
+                self._defer_on_idle()
                 self.stop()
                 return
             try:

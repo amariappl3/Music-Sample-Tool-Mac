@@ -8,12 +8,14 @@ import argparse
 import contextlib
 import re
 import sys
-from dataclasses import asdict, dataclass, field
+import time
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
 from typing import Any, Optional
 
 from .constants import (
     _ALBUM_BROWSE_PREFIX, _DEFAULT_LIBRARY, _EPISODE_VIDEO_TYPE, _MAX_INPUT,
-    _MAX_PROMPT_INVALID, _PODCAST_BROWSE_PREFIX, AUDIO_QUALITIES, PROG,
+    _LATER_DEFAULT_HOURS, _MAX_PROMPT_INVALID, _PODCAST_BROWSE_PREFIX, AUDIO_QUALITIES, PROG,
     YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
@@ -22,6 +24,7 @@ from .hardening import (
 from .tagging import _acoustid_ready, _ask_custom_metadata
 from .downloader_state import _notice_active, _notice_set
 from .job_notes import read_job_log
+from .later import describe_wait, later_clear, later_load, later_remove, later_summary
 from .keyring_logins import _hand_over_unlocked
 from .cookie_files import (
     _describe_cookie_text, saved_download_format, saved_download_quality,
@@ -30,7 +33,8 @@ from .cookie_files import (
 from .signin import _open_login, _saved_login
 from .download import _build_tasks, download_tracks
 from .download_types import TrackTask
-from .login_errors import _COOKIE_FALLBACK_BROWSER
+from .login_errors import _classify_error, _COOKIE_FALLBACK_BROWSER
+from .storage import library_root_from_arg
 from .ytmusic_api import YouTubeMusic
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES, question_choices
 from .commands_player import _podcast_target, _print_json, _print_partial_matches
@@ -177,14 +181,22 @@ def _cmd_download(args: argparse.Namespace, use_json: bool) -> int:
     Step 3: with --wait, print a summary. Returns 0 if every track
             succeeded, else 1.
     `download --status` and `download --stop` skip steps 1 to 3 and talk to
-    the background downloader.
+    the background downloader; `--defer`, `--later` and `--later-clear` manage the list of downloads
+    saved for later (see later.py).
 
     Called by: _run_module_command().
     """
+    action = _later_action(args)
+    if action == "defer":
+        return _cmd_download_defer(args, use_json)
+    if action == "later":
+        return _cmd_download_later(args, use_json)
+    if action == "later_clear":
+        return _cmd_download_later_clear(args, use_json)
     if getattr(args, "job_log", None) is not None:
         return _cmd_download_log(args.job_log, use_json)
     if getattr(args, "status", False):
-        return _cmd_download_status(use_json)
+        return _cmd_download_status(use_json, getattr(args, "outdir", None))
     if getattr(args, "stop", False):
         return _cmd_download_stop(use_json)
     _refuse_removed_options(args)
@@ -443,8 +455,12 @@ def _describe_question(q: dict[str, Any]) -> str:
     raw_detail = q.get("detail")
     detail = raw_detail if isinstance(raw_detail, dict) else {}
     if q.get("kind") == "failed":
+        error_text = _clamp_text(detail.get("error") or "unknown error", 200)
+        # The error alone ("Requested format is not available") sends people to the wrong fix, so the
+        # most likely cause is named too (YouTube limiting the connection shows up this way).
+        why = _classify_error(error_text)[1]
         return (f'"{title}": the answer you saved for questions like this did not work '
-                f'({_clamp_text(detail.get("error") or "unknown error", 200)}).')
+                f'({error_text}). Likely cause: {why}.')
     if q.get("manual"):
         title += " (a saved answer did not work here; it waits for your own answer)"
     if q.get("kind") == "exists":
@@ -694,6 +710,9 @@ def _status_lines(reply: Optional[dict[str, Any]]) -> list[str]:
                  + (f"; {queued} answered and queued" if queued else ""))
     if reply.get("held"):
         lines.append(f"  {reply['held']} track(s) waiting for a free spot")
+    if type(reply.get("deferrable")) is int and reply["deferrable"] > 0:
+        lines.append(f"  {reply['deferrable']} failed track(s) were stopped by YouTube's limit: "
+                     f"{PROG} download --defer saves them to try again in a few hours.")
     if reply.get("unsaved_reports"):
         lines.append(f"  WARNING: {reply['unsaved_reports']} job result(s) could not be written to disk "
                      "(is the disk full?). They are kept and written when the disk allows.")
@@ -708,12 +727,13 @@ def _status_lines(reply: Optional[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def _cmd_download_status(use_json: bool) -> int:
+def _cmd_download_status(use_json: bool, outdir: Optional[str] = None) -> int:
     """`download --status`: a short summary of the threads, questions and recent jobs.
 
     In a terminal it then asks the waiting questions one after another
     (_ask_waiting_questions). If the downloader is gone but the banner file
     is still there (a crash), it removes the banner. --json prints everything.
+    `outdir` is the library whose saved-for-later list is mentioned (None: the default library).
     Called by: _cmd_download().
     """
     reply = _dl_request({"op": "status"}, start=False)
@@ -722,12 +742,19 @@ def _cmd_download_status(use_json: bool) -> int:
         with contextlib.suppress(YTMusicWrapperError):
             _notice_set("questions", False)
     if use_json:
+        try:
+            later = later_summary(later_load(library_root_from_arg(outdir)))
+        except YTMusicWrapperError as exc:
+            later = {"error": _clamp_text(str(exc), 300)}
         _print_json({"running": reply is not None,
                      "status": ({k: v for k, v in reply.items() if k != "ok"} if reply else None),
+                     "saved_for_later": later,
                      "reports": reports, "default_format": saved_download_format(),
                      "default_quality": {fmt: saved_download_quality(fmt) for fmt in AUDIO_QUALITIES}})
         return 0
     for line in _status_lines(reply):
+        print(line)
+    for line in _saved_for_later_lines(outdir):
         print(line)
     fmt = saved_download_format()
     print(f"Default format for new downloads: {fmt}, quality {saved_download_quality(fmt)} "
@@ -745,6 +772,262 @@ def _cmd_download_status(use_json: bool) -> int:
             for q in waiting:
                 print(f"  [{q.get('id')}] {_describe_question(q)}")
     return 0
+
+
+# ---- saved for later (`download --defer`, `--later`, `--later-clear`) ------------------------------------------
+
+_LATER_FLAGS = {"defer": "--defer", "later": "--later", "later_clear": "--later-clear"}
+
+
+def _later_action(args: argparse.Namespace) -> Optional[str]:
+    """Which saved-for-later action the options ask for ("defer", "later", "later_clear"), or None.
+
+    Refuses, with a sentence naming the problem, every combination that would do something other than
+    what was typed: two actions at once, --hours without --defer, --now without --later, or an action
+    together with a TARGET, --use-last, --from-cache, --wait, --status, --stop or --log.
+    Called by: _cmd_download().
+    """
+    chosen = [name for name in _LATER_FLAGS if getattr(args, name, False)]
+    hours = getattr(args, "later_hours", None)
+    now = bool(getattr(args, "later_now", False))
+    if len(chosen) > 1:
+        raise YTMusicWrapperError("Use only one of --defer, --later and --later-clear at a time.")
+    if not chosen:
+        if hours is not None:
+            raise YTMusicWrapperError("--hours goes with --defer (it sets how long to wait before --later).")
+        if now:
+            raise YTMusicWrapperError("--now goes with --later (it queues the saved list before the wait is over).")
+        return None
+    action = chosen[0]
+    flag = _LATER_FLAGS[action]
+    if hours is not None and action != "defer":
+        raise YTMusicWrapperError(f"--hours goes with --defer, not {flag}.")
+    if now and action != "later":
+        raise YTMusicWrapperError(f"--now goes with --later, not {flag}.")
+    others = (str(getattr(args, "target", "") or "").strip() or getattr(args, "use_last", False)
+              or getattr(args, "from_cache", False) or getattr(args, "wait", False)
+              or getattr(args, "status", False) or getattr(args, "stop", False)
+              or getattr(args, "job_log", None) is not None)
+    if others:
+        raise YTMusicWrapperError(
+            f"{flag} cannot be combined with a TARGET, --use-last, --from-cache, --wait, --status, --stop or --log.")
+    return action
+
+
+def _older_downloader_error() -> YTMusicWrapperError:
+    """The error for a downloader that was started by an older version and does not know "defer".
+
+    Called by: _defer_request().
+    """
+    return YTMusicWrapperError(
+        "The background downloader still running was started by an older version of the tool, so it cannot "
+        f"save tracks for later. Stop it ({PROG} download --stop) and download again after a few hours.")
+
+
+def _int_field(reply: dict[str, Any], key: str) -> int:
+    """A whole number from a downloader reply, or 0 when it is missing or not a number.
+
+    Called by: _defer_request().
+    """
+    value = reply.get(key)
+    return value if type(value) is int else 0
+
+
+@dataclass
+class _DeferResult:
+    """What the downloader saved for later: saved, unsaved (still held there), ready_at (seconds since 1970; 0 if none).
+
+    Made by: _defer_request(). Read by: _cmd_download_defer(), services.save_for_later().
+    """
+    saved: int
+    unsaved: int
+    ready_at: int
+
+
+def _defer_request(hours: float) -> Optional[_DeferResult]:
+    """Ask the running downloader to save the tracks YouTube's limit stopped for later; None when it is not running.
+
+    Never starts the downloader. Raises YTMusicWrapperError for a downloader that is too old or refuses.
+    Called by: _cmd_download_defer(), services.save_for_later().
+    """
+    reply = _dl_request({"op": "defer", "hours": hours}, start=False)
+    if reply is None:
+        return None
+    if not reply.get("ok") and reply.get("error") == "unknown request":
+        raise _older_downloader_error()
+    if not reply.get("ok"):
+        raise YTMusicWrapperError(f"Could not save for later: {_clamp_text(str(reply.get('error')), 200)}")
+    return _DeferResult(_int_field(reply, "saved"), _int_field(reply, "unsaved"), _int_field(reply, "ready_at"))
+
+
+def _not_running_message() -> str:
+    """The sentence for `--defer` when the downloader is not running (it holds no failed tracks).
+
+    Called by: _cmd_download_defer(), services.save_for_later().
+    """
+    return (f"The background downloader is not running, so it holds no failed tracks to save. "
+            f"(It quits 10 minutes after its work is done, and then saves them by itself; run "
+            f"{PROG} download --defer soon after a download finishes.)")
+
+
+def _defer_lines(result: _DeferResult) -> tuple[list[str], list[str]]:
+    """The words for a finished `--defer`: (what to print, what to print as a warning).
+
+    Called by: _cmd_download_defer(), services.save_for_later().
+    """
+    if not result.saved and not result.unsaved:
+        return ["Nothing to save: no track has failed because of YouTube's limit."], []
+    out = [f"Saved {result.saved} track(s) for later. They can be queued in "
+           f"{describe_wait(result.ready_at - time.time())}: {PROG} download --later "
+           "(add the same --outdir if the download used another folder)."]
+    warn = ([f"{result.unsaved} track(s) could not be saved; the downloader still holds them. Run --defer again."]
+            if result.unsaved else [])
+    return out, warn
+
+
+def _cmd_download_defer(args: argparse.Namespace, use_json: bool) -> int:
+    """`download --defer [--hours N]`: move the tracks YouTube's limit stopped into the saved-for-later list.
+
+    The background downloader holds those tracks (they show in `download --status`); this asks it to write
+    them to <library>/.yt-later.json with a wait of N hours (default _LATER_DEFAULT_HOURS). Returns 0 when
+    the request was handled (even if nothing needed saving), 1 when the downloader is not running.
+    Raises YTMusicWrapperError for a downloader that is too old or refuses.
+    Called by: _cmd_download().
+    """
+    given = getattr(args, "later_hours", None)
+    hours = _LATER_DEFAULT_HOURS if given is None else given
+    result = _defer_request(hours)
+    if result is None:
+        message = _not_running_message()
+        if use_json:
+            _print_json({"running": False, "saved": 0, "message": message})
+        else:
+            print(message, file=sys.stderr)
+        return 1
+    if use_json:
+        _print_json({"running": True, "saved": result.saved, "unsaved": result.unsaved,
+                     "ready_at": result.ready_at or None, "hours": hours})
+        return 0
+    out, warn = _defer_lines(result)
+    for line in out:
+        print(line)
+    for line in warn:
+        print(line, file=sys.stderr)
+    return 0
+
+
+@dataclass
+class _LaterRun:
+    """The outcome of queueing the saved-for-later list.
+
+        tracks        how many tracks the list held (0: nothing saved)
+        queued        True when they were handed to the downloader
+        seconds_left  when not queued because the wait is not over: how long is left
+        reply         the downloader's reply when queued
+        warning       a sentence when the list could not be updated after queueing ("" otherwise)
+    Made by: _run_later(). Read by: _cmd_download_later(), services.queue_saved_for_later().
+    """
+    tracks: int
+    queued: bool
+    seconds_left: float = 0.0
+    reply: Optional[dict[str, Any]] = None
+    warning: str = ""
+
+
+def _run_later(root: Path, *, now: bool, cookie_source: Optional[str], yes: bool) -> _LaterRun:
+    """Queue the whole saved-for-later list of the library `root`, once its wait is over (or `now`).
+
+    Each track is queued for `root` (even if the library was moved) with `cookie_source` as its login.
+    The tracks leave the list only after the downloader accepted them; if it refuses, the list is
+    unchanged. Raises YTMusicWrapperError when the list is damaged or the downloader cannot start or refuses.
+    Called by: _cmd_download_later(), services.queue_saved_for_later().
+    """
+    found = later_load(root)
+    if not found.tasks:
+        return _LaterRun(0, False)
+    left = found.not_before - time.time()
+    if left > 0 and not now:
+        return _LaterRun(len(found.tasks), False, seconds_left=left)
+    tasks = [replace(task, cookie_source=cookie_source, library_root=str(root)) for task in found.tasks]
+    reply = _send_download(tasks, "playlist", None, yes=yes)
+    warning = ""
+    try:
+        later_remove(root, {task.video_id for task in tasks})
+    except YTMusicWrapperError as exc:
+        warning = (f"The tracks were queued, but the saved list could not be updated ({_clamp_text(str(exc), 200)}). "
+                   f"Running {PROG} download --later again would queue them a second time (tracks already "
+                   "downloaded are skipped).")
+    return _LaterRun(len(tasks), True, reply=reply, warning=warning)
+
+
+def _cmd_download_later(args: argparse.Namespace, use_json: bool) -> int:
+    """`download --later [--now]`: queue the whole saved-for-later list of the library, once its wait is over.
+
+    Before the wait is over it queues nothing, says how long is left, and returns 1 (--now queues anyway).
+    Raises YTMusicWrapperError when the list is damaged or the downloader cannot start or refuses.
+    Called by: _cmd_download().
+    """
+    root = library_root_from_arg(getattr(args, "outdir", None))
+    run = _run_later(root, now=bool(getattr(args, "later_now", False)),
+                     cookie_source=getattr(args, "cookie_source", None), yes=bool(getattr(args, "yes", False)))
+    if not run.tracks:
+        if use_json:
+            _print_json({"tracks": 0, "queued": False})
+        else:
+            print(f"Nothing is saved for later in {root}. ({PROG} download --defer saves the tracks "
+                  "YouTube's limit stopped.)")
+        return 0
+    if not run.queued:
+        if use_json:
+            _print_json({"tracks": run.tracks, "queued": False, "ready": False, "seconds_left": int(run.seconds_left)})
+        else:
+            print(f"Not yet: {run.tracks} track(s) are saved for later and can be queued in "
+                  f"{describe_wait(run.seconds_left)}, so YouTube's limit has time to clear. Run this again then, or add "
+                  "--now to try anyway (it may fail the same way).", file=sys.stderr)
+        return 1
+    reply = run.reply or {}
+    if use_json:
+        _print_json({**reply, "queued": True, "warning": run.warning or None})
+        return 0
+    for line in _queued_lines(reply):
+        print(line)
+    if run.warning:
+        print(run.warning, file=sys.stderr)
+    print(f"Follow it with: {PROG} download --status")
+    return 0
+
+
+def _cmd_download_later_clear(args: argparse.Namespace, use_json: bool) -> int:
+    """`download --later-clear`: empty the saved-for-later list of the library.
+
+    Raises YTMusicWrapperError when the file cannot be read or changed.
+    Called by: _cmd_download().
+    """
+    root = library_root_from_arg(getattr(args, "outdir", None))
+    count = later_clear(root)
+    if use_json:
+        _print_json({"cleared": count})
+    else:
+        print(f"Cleared {count} track(s) from the saved-for-later list." if count
+              else "Nothing was saved for later.")
+    return 0
+
+
+def _saved_for_later_lines(outdir: Optional[str]) -> list[str]:
+    """The line(s) `download --status` prints about the saved-for-later list of the library (none when it is empty).
+
+    A folder or file that cannot be read gives one WARNING line, never an error: status must always answer.
+    Called by: _cmd_download_status().
+    """
+    try:
+        found = later_load(library_root_from_arg(outdir))
+    except YTMusicWrapperError as exc:
+        return [f"WARNING: {_clamp_text(str(exc), 300)}"]
+    if not found.tasks:
+        return []
+    left = found.not_before - time.time()
+    when = f"{PROG} download --later queues them now" if left <= 0 else f"ready in {describe_wait(left)}"
+    return [f"Saved for later: {len(found.tasks)} track(s); {when}."]
 
 
 def _cmd_download_log(job_id: int, use_json: bool) -> int:

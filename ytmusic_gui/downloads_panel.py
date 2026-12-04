@@ -19,8 +19,8 @@ from ytmusic_cli.constants import (
 )
 
 from .common import (
-    DeferredRefresh, HintList, OptionsSection, ask_choice, ask_yes_no, clean, fit_dialog, number_box, plain_label,
-    primary, text_box,
+    DeferredRefresh, HintList, OptionsSection, ask_choice, ask_yes_no, clean, number_box, plain_label, primary,
+    text_box,
 )
 from .job_logs import JobLogWindow
 from .workers import JobRunner
@@ -49,7 +49,6 @@ def _ask_custom_tags(parent: QWidget, defaults: dict[str, object]) -> Optional[d
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
-    fit_dialog(dialog)
     if not dialog.exec():
         return None
     number_text = fields["track_number"].text().strip()
@@ -81,6 +80,8 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         super().__init__(parent)
         self._work, self._poll, self._report, self._login = work, poll, report, login
         self._client: Optional[services.YouTubeMusic] = None
+        self._later = services.SavedForLater()
+        self._deferrable = 0
         self._questions: list[services.DownloadQuestion] = []
         self._again = False
         self._log_window: Optional[JobLogWindow] = None
@@ -139,6 +140,11 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.album_fill = QComboBox()
         for mode in _ALBUM_FILL_MODES:
             self.album_fill.addItem("Ask (a menu)" if mode == "ask" else mode, mode)
+        self.order = QComboBox()
+        self.order.addItem("Newest first (as YouTube Music lists them)", "newest")
+        self.order.addItem("Oldest first (from episode 1)", "oldest")
+        self.order.setToolTip("For a podcast download: which episodes go first when there are more than the "
+                              "limit. Ignored for songs, albums and playlists (download --order).")
         self.keep_video = QCheckBox("Keep the video too (--video)")
         self.replace = QCheckBox("Download again and replace tracks you already have (--no-skip-existing)")
         self.never_ask = QCheckBox("Never ask: keep tracks you have, leave each file as downloaded, "
@@ -146,6 +152,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         for label, widget in (("Search result, for a song (--index):", self.index),
                               ("Playlist tracks (--limit):", self.limit),
                               ("Album gaps (--album-fill):", self.album_fill),
+                              ("Podcast episodes (--order):", self.order),
                               ("", self.keep_video), ("", self.replace), ("", self.never_ask)):
             self.options.add_row(label, widget)
         self.state = QPlainTextEdit()
@@ -159,6 +166,15 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.refresh_button.setToolTip("Read the downloader's state now (it is re-read every 3 seconds)")
         self.logs_button = QPushButton("Show logs")
         self.logs_button.setToolTip("Open the warnings the background downloader logged (last 48 hours)")
+        self.later_save_button = QPushButton("Save failed for later")
+        self.later_save_button.setToolTip("Keep the tracks YouTube's limit stopped (\"Requested format is not "
+                                          "available\") in a list to try again in a few hours (download --defer). "
+                                          "The downloader also does this by itself when it quits after 10 idle minutes.")
+        self.later_run_button = QPushButton("Queue saved downloads")
+        self.later_run_button.setToolTip("Queue everything saved for later (download --later); asks first if "
+                                         "the wait is not over")
+        self.later_clear_button = QPushButton("Clear saved")
+        self.later_clear_button.setToolTip("Forget everything saved for later (download --later-clear)")
         self.stop_button = QPushButton("Stop downloader")
         self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
                                     "a track being downloaded finishes first")
@@ -175,7 +191,8 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         top.addWidget(self.default_button)
         top.addWidget(self.download_button)
         buttons = QHBoxLayout()
-        for button in (self.answer_button, self.refresh_button, self.logs_button, self.stop_button):
+        for button in (self.answer_button, self.refresh_button, self.logs_button, self.later_save_button,
+                       self.later_run_button, self.later_clear_button, self.stop_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
         layout = QVBoxLayout(self)
@@ -198,6 +215,9 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.questions.currentItemChanged.connect(lambda *_: self._update_buttons())
         self.refresh_button.clicked.connect(self.refresh)
         self.stop_button.clicked.connect(self.stop_downloader)
+        self.later_save_button.clicked.connect(self.save_for_later)
+        self.later_run_button.clicked.connect(self.queue_saved)
+        self.later_clear_button.clicked.connect(self.clear_saved)
         self.logs_button.clicked.connect(self.open_logs)
         self.default_button.clicked.connect(self.make_default)
         self.audio_format.currentIndexChanged.connect(lambda _i: self._fill_qualities())
@@ -214,6 +234,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             self._work.submit(self._read_defaults, lambda value: self._show_defaults(*value),
                               lambda message, bug: self._report(message, True), "Read the download format")
         self._fill_qualities()
+        self._update_later_buttons()
 
     # ---- the format ----------------------------------------------------------
 
@@ -358,16 +379,19 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             self._again = True
             return
         self._again = False
-        self._poll.submit(services.download_status, self.show_status,
+        client = self._client
+        self._poll.submit(lambda: self._read_state(client), lambda value: self.show_status(*value),
                           lambda message, bug: self._report(message, True), "Download status")
 
 
-    def show_status(self, status: services.DownloadStatus) -> None:
-        """Show `status`: the summary, the recent jobs, the waiting questions (selection kept).
+    def show_status(self, status: services.DownloadStatus, later: Optional[services.SavedForLater] = None) -> None:
+        """Show `status`: the summary, the saved-for-later line, the recent jobs, the waiting questions (selection kept).
 
         Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.refresh() submitted ends.
         """
-        text = "\n".join(status.summary + ([""] + status.recent if status.recent else []))
+        self._later = later if later is not None else services.SavedForLater()
+        self._deferrable = status.deferrable
+        text = "\n".join(status.summary + self._later.lines + ([""] + status.recent if status.recent else []))
         if self.state.toPlainText() != text:
             self.state.setPlainText(text)
         self._questions = status.questions
@@ -379,6 +403,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.waiting_heading.setText(f"Waiting for your answer: {count or 'none'}")
         self.waiting_changed.emit(count)
         self._update_buttons()
+        self._update_later_buttons()
 
     def _show_questions(self, questions: list[services.DownloadQuestion]) -> None:
         """Fill the question list, keeping the selected question and the scroll position.
@@ -436,6 +461,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         album_fill = None if fill_mode == "ask" else str(fill_mode)
         video, skip_existing = self.keep_video.isChecked(), not self.replace.isChecked()
         never_ask, login = self.never_ask.isChecked(), self._login()
+        order = str(self.order.currentData()) if kind == "podcast" else None
 
         def done(lines: list[str]) -> None:
             """Window part: show the lookup's report lines, then refresh the list.
@@ -458,7 +484,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             client, target, kind, audio_format=audio_format, audio_quality=audio_quality,
             index=index, limit=limit,
             album_fill=album_fill, video=video, skip_existing=skip_existing, never_ask=never_ask,
-            login=login), done, failed, "Download")
+            login=login, order=order), done, failed, "Download")
 
     # ---- answering ---------------------------------------------------------
 
@@ -513,6 +539,102 @@ class DownloadsPanel(QWidget, DeferredRefresh):
 
         self._work.submit(lambda: services.answer_download_question(question, key, apply_all, tags),
                           done, failed, "Answer")
+
+    # ---- saved for later ---------------------------------------------------
+
+    @staticmethod
+    def _read_state(client: Optional[services.YouTubeMusic]) -> tuple[services.DownloadStatus, services.SavedForLater]:
+        """The downloader's state and the saved-for-later list (on a worker: reads files and a socket).
+
+        Called by: DownloadsPanel.refresh(), through the poll runner.
+        """
+        return services.download_status(), services.saved_for_later(client)
+
+    def _update_later_buttons(self) -> None:
+        """Save needs failed tracks the downloader holds; Queue and Clear need a saved list.
+
+        Called by: DownloadsPanel.show_status(), DownloadsPanel.set_ready().
+        """
+        ready = self._client is not None
+        self.later_save_button.setEnabled(ready and self._deferrable > 0)
+        self.later_run_button.setEnabled(ready and self._later.tracks > 0)
+        self.later_clear_button.setEnabled(ready and self._later.tracks > 0)
+
+    def save_for_later(self) -> None:
+        """Save the tracks YouTube's limit stopped for later (`download --defer`).
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
+        def done(lines: list[str]) -> None:
+            """Window part: show what was saved, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.save_for_later() submitted ends.
+            """
+            self._report("\n".join(lines), False)
+            self.refresh()
+
+        self._work.submit(services.save_for_later, done,
+                          lambda message, bug: self._report(message, True), "Save for later")
+
+    def queue_saved(self) -> None:
+        """Queue everything saved for later (`download --later`); asks first when the wait is not over.
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
+        client = self._client
+        if client is None or self._later.tracks <= 0:
+            return
+        now = False
+        if not self._later.ready:
+            if not ask_yes_no(self, "Queue saved downloads",
+                              f"The saved tracks are not ready for {services.describe_wait(self._later.seconds_left)}: "
+                              "YouTube may still be limiting your connection, and they may fail the same way. "
+                              "Queue them anyway?"):
+                return
+            now = True
+        login, never_ask = self._login(), self.never_ask.isChecked()
+
+        def done(lines: list[str]) -> None:
+            """Window part: show the job that was queued, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.queue_saved() submitted ends.
+            """
+            self._report("\n".join(lines), False)
+            self.refresh()
+
+        def failed(message: str, bug: bool) -> None:
+            """Window part: show the failure, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.queue_saved() submitted fails.
+            """
+            self._report(message, True)
+            self.refresh()
+
+        self._work.submit(lambda: services.queue_saved_for_later(client, now=now, login=login, never_ask=never_ask),
+                          done, failed, "Queue saved downloads")
+
+    def clear_saved(self) -> None:
+        """Forget everything saved for later (`download --later-clear`), after asking.
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
+        client = self._client
+        if client is None or self._later.tracks <= 0:
+            return
+        if not ask_yes_no(self, "Clear saved downloads",
+                          f"Forget the {self._later.tracks} track(s) saved for later? They are not downloaded."):
+            return
+
+        def done(message: str) -> None:
+            """Window part: show the result, then refresh.
+
+            Called by: JobRunner, on the window's thread, when the job that DownloadsPanel.clear_saved() submitted ends.
+            """
+            self._report(message, False)
+            self.refresh()
+
+        self._work.submit(lambda: services.clear_saved_for_later(client), done,
+                          lambda message, bug: self._report(message, True), "Clear saved downloads")
 
     def stop_downloader(self) -> None:
         """Stop the background downloader, after asking.

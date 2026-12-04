@@ -420,6 +420,9 @@ class MainWindow(QMainWindow):
         replace = QMessageBox.question(
             self, "Import notes", "If a note you already have says something else in the bundle, take the "
             "bundle's text?\n\nNo (recommended): keep yours.") == QMessageBox.StandardButton.Yes
+        with_audio = QMessageBox.question(
+            self, "Import notes", "Bring the tracks in the bundle into your library too?\n\n"
+            "Yes: the notes and their tracks. No: the notes alone (--no-audio).") == QMessageBox.StandardButton.Yes
         self.notes.save()
 
         def done(report: object) -> None:
@@ -435,7 +438,7 @@ class MainWindow(QMainWindow):
                     self.report(f"Import: skipped {line}", True)
                 self.notes.reload()
 
-        self.work.submit(lambda: services.notes_import(path, root, replace=replace), done,
+        self.work.submit(lambda: services.notes_import(path, root, replace=replace, with_audio=with_audio), done,
                          lambda message, bug: self.report(message, True), "Import notes")
 
     def _save_notes_editor(self, choice: str) -> None:
@@ -788,8 +791,6 @@ class MainWindow(QMainWindow):
             self.report(f"Update: {status.blocked_reason}", True)
             self._update_finished(f"Not updated: {status.blocked_reason}")
             return
-        if status.stale:
-            self.report(f"Update: warning: {status.stale}", True)
         if not status.behind:
             self.report(f"Update: up to date ({status.current}).")
             self._update_finished(f"Up to date ({status.current}).")

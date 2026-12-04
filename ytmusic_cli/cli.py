@@ -27,6 +27,7 @@ from .hardening import (
 from .tool_commands import _ytdlp_isolated
 from .help_text import _print_help, HELP_TOPICS
 from .secret_files import sanitize_and_validate_auth_path
+from .later import later_hours_problem
 from .storage import library_root_from_arg, PersistentQueue
 from .keyring_logins import _sweep_dead_owners
 from .mpv_cleanup import _reap_orphan_mpv
@@ -93,6 +94,21 @@ def _job_arg(value: str) -> int:
     Used by: argparse, for the options set up in _build_parser().
     """
     return _positive_int(value, _DL_NUMBER_MAX)
+
+
+def _hours_arg(value: str) -> float:
+    """Check a --hours value: a number from _LATER_MIN_HOURS to _LATER_MAX_HOURS (fractions allowed).
+
+    Used by: argparse, for the options set up in _build_parser().
+    """
+    try:
+        number = float(_strip_control(value).strip())
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid number of hours: {value!r}") from None
+    problem = later_hours_problem(number)
+    if problem:
+        raise argparse.ArgumentTypeError(problem)
+    return number
 
 
 def _start_arg(value: str) -> int:
@@ -561,6 +577,19 @@ def _build_parser() -> argparse.ArgumentParser:
                          "are in --status)")
     dl.add_argument("--stop", action="store_true",
                     help="End the background downloader (a track in progress finishes first)")
+    dl.add_argument("--defer", action="store_true",
+                    help="Save the tracks YouTube's limit stopped (\"Requested format is not available\", "
+                         "HTTP 429) for later, instead of trying them again now (see --later)")
+    dl.add_argument("--hours", type=_hours_arg, default=None, dest="later_hours", metavar="N",
+                    help="With --defer: how long the saved tracks wait before --later queues them "
+                         "(0.25 to 168; default 6)")
+    dl.add_argument("--later", action="store_true",
+                    help="Queue everything saved for later in this library, once its wait is over "
+                         "(says how long is left if not)")
+    dl.add_argument("--now", action="store_true", dest="later_now",
+                    help="With --later: queue the saved list even if its wait is not over yet")
+    dl.add_argument("--later-clear", action="store_true", dest="later_clear",
+                    help="Forget everything saved for later in this library")
     dl.add_argument("--video", action="store_true",
                     help="Keep the video stream too")
     dl.add_argument("--cookies", type=_cookie_source_arg, default=None,
@@ -835,13 +864,14 @@ def _on_sigterm(signum: int, _frame: Any) -> None:
 
 
 def _needs_ytdlp_check(args: argparse.Namespace) -> bool:
-    """True for the commands that run yt-dlp: download (not --status/--stop), play, queue play|sync.
+    """True for the commands that run yt-dlp: download (not --status/--stop/--defer/--later-clear), play, queue play|sync.
 
     Called by: _prepare_run().
     """
     return (
         (args.command == "download"
-         and not (getattr(args, "status", False) or getattr(args, "stop", False)))
+         and not (getattr(args, "status", False) or getattr(args, "stop", False)
+                  or getattr(args, "defer", False) or getattr(args, "later_clear", False)))
         or args.command == "play"
         or (args.command == "queue" and getattr(args, "queue_cmd", None) in ("play", "sync"))
     )

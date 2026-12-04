@@ -1037,5 +1037,23 @@ for text_ in ("ERROR: unable to parse message from server",
               "ERROR: [youtube] abc: Video unavailable"):
     check(f"advice NOT shown (word only inside another word): {text_[-40:]}", not advice_shown(text_))
 
+print("16. a format error names its likely cause (YouTube limiting the connection)")
+_fmt = "ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list of available formats"
+_kind, _reason, _ = classify_error(_fmt)
+check("'Requested format is not available' stays 'other' and names the connection limit",
+      _kind == "other" and "limiting this connection" in _reason, _reason)
+from ytmusic_cli.commands_download import _describe_question  # noqa: E402
+_line = _describe_question({"kind": "failed", "title": "Song", "detail": {"error": _fmt}})
+check("the status line for a failed saved answer names the likely cause too",
+      "Requested format is not available" in _line and "Likely cause:" in _line and "limiting" in _line, _line)
+_line = _describe_question({"kind": "failed", "title": "Song", "detail": {}})
+check("... and still works when no error text was kept", "unknown error" in _line and "Likely cause:" in _line, _line)
+_shown = io.StringIO()
+with contextlib.redirect_stderr(_shown):
+    _playback_failed_hint("ytmusic", "", "", _fmt)
+check("the playback hint puts the connection limit before 'update yt-dlp'",
+      0 <= _shown.getvalue().find("limiting this connection") < _shown.getvalue().find("update yt-dlp"),
+      _shown.getvalue()[:300])
+
 print(f"\n{FAILURES} failed" if FAILURES else "\nall passed")
 sys.exit(1 if FAILURES else 0)

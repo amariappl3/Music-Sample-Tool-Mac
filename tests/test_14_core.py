@@ -395,7 +395,8 @@ services.start_download(yt, "words", "song", audio_format="mp3", index=3, limit=
 added = SENT[-1][0]
 task = added["tasks"][0]
 check("download: --index, --limit, --album-fill reach the track list; --yes means no menu",
-      got["collect"] == {"index": 3, "limit": 9, "album_fill": "loose", "interactive": False}, str(got))
+      got["collect"] == {"index": 3, "limit": 9, "album_fill": "loose", "interactive": False,
+                            "order": "newest"}, str(got))
 check("... --format, --video, --no-skip-existing, --cookies reach the track; --yes is mode 'yes'",
       task["audio_format"] == "mp3" and task["keep_video"] is True and task["skip_existing"] is False
       and task["cookie_source"] == "firefox" and added["mode"] == "yes", str(task)[:200])

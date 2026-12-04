@@ -2024,7 +2024,7 @@ try:
                             ("test_14_answers.py", 120), ("test_14_interrupts.py", 300),
                             ("test_14_job_logs.py", 120), ("test_14_notes.py", 300),
                             ("test_14_tracker.py", 120), ("test_14_podcasts.py", 120), ("test_15_1_2_review.py", 120),
-                            ("test_15_1_2.py", 600), ("test_14_review_fixes.py", 300),
+                            ("test_15_1_2.py", 600), ("test_14_review_fixes.py", 300), ("test_15_1_2_later.py", 120), ("test_15_1_2_sync.py", 120),
                             ("test_updates.py", 300), ("test_14_state_safety.py", 300)):
             run_test_file(name, limit)
 

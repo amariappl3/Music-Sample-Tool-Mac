@@ -543,6 +543,73 @@ check("Stop downloader asks first; No does nothing, Yes stops it",
       f"after No: {'nothing ran' if no_did_nothing else 'a stop ran'}; stops: "
       f"{CALLS.count('stop downloader')}; 'Stopping.' in the log: {'Stopping.' in win.log.toPlainText()}")
 
+# ---- saved for later (download --defer / --later / --later-clear) ----------
+STATE.update(deferrable=0, later=services.SavedForLater())
+services.download_status = lambda: services.DownloadStatus(
+    True, ["Background downloader: running"], [], [], STATE["deferrable"])
+services.saved_for_later = lambda client: STATE["later"]
+services.save_for_later = lambda hours=None: (CALLS.append("save later"), ["Saved 3 track(s) for later."])[1]
+services.queue_saved_for_later = lambda client, now=False, login=None, never_ask=False: (
+    CALLS.append(("queue saved", now)), ["Queued job 3: 2 track(s)."])[1]
+services.clear_saved_for_later = lambda client: (CALLS.append("clear saved"), "Cleared 2 track(s) from the saved-for-later list.")[1]
+dl = win.downloads
+dl.refresh()
+check("nothing failed or saved: the three later buttons are off",
+      wait_until(lambda: not dl.later_save_button.isEnabled() and not dl.later_run_button.isEnabled()
+                 and not dl.later_clear_button.isEnabled()))
+STATE["deferrable"] = 3
+STATE["later"] = services.SavedForLater(2, False, 3 * 3600.0, ["Saved for later: 2 track(s); ready in 3 h 0 min."])
+dl.refresh()
+check("failed tracks the downloader holds turn Save on; a saved list turns Queue and Clear on and is shown",
+      wait_until(lambda: dl.later_save_button.isEnabled() and dl.later_run_button.isEnabled()
+                 and dl.later_clear_button.isEnabled() and "Saved for later: 2 track(s)" in dl.state.toPlainText()))
+dl.later_save_button.click()
+check("Save failed for later runs the shared save and shows its answer",
+      wait_until(lambda: "save later" in CALLS and "Saved 3 track(s) for later." in win.log.toPlainText()))
+answer_next_dialog(click_no)
+dl.later_run_button.click()
+check("Queue before the wait is over asks first; No queues nothing",
+      not wait_until(lambda: ("queue saved", True) in CALLS or ("queue saved", False) in CALLS, 0.3))
+answer_next_dialog(click_yes)
+dl.later_run_button.click()
+check("... Yes queues it anyway (now=True) and shows the job",
+      wait_until(lambda: ("queue saved", True) in CALLS and "Queued job 3" in win.log.toPlainText()))
+STATE["later"] = services.SavedForLater(2, True, 0.0, ["Saved for later: 2 track(s); ready: Queue saved downloads now."])
+dl.refresh()
+wait_until(lambda: "ready: Queue saved" in dl.state.toPlainText())
+dl.later_run_button.click()
+check("a saved list whose wait is over is queued without asking (now=False)",
+      wait_until(lambda: ("queue saved", False) in CALLS))
+answer_next_dialog(click_no)
+dl.later_clear_button.click()
+check("Clear asks first; No clears nothing",
+      not wait_until(lambda: "clear saved" in CALLS, 0.3))
+answer_next_dialog(click_yes)
+dl.later_clear_button.click()
+check("... Yes clears the list", wait_until(lambda: "clear saved" in CALLS and "Cleared 2 track(s)" in win.log.toPlainText()))
+STATE["deferrable"] = 0
+STATE["later"] = services.SavedForLater()
+dl.refresh()
+wait_until(lambda: not dl.later_save_button.isEnabled())
+
+# ---- podcast episode order in the window (download --order) ----------------
+check("the Downloads tab offers newest / oldest first for podcasts",
+      [dl.order.itemData(i) for i in range(dl.order.count())] == ["newest", "oldest"])
+dl.order.setCurrentIndex(dl.order.findData("oldest"))
+dl.kind.setCurrentIndex(dl.kind.findData("podcast"))
+dl.target.setText("MPSPPLabcdefghij")
+dl.download_button.click()
+check("a podcast download sends the picked order (oldest)",
+      wait_until(lambda: OPTS.get("download", {}).get("order") == "oldest"), str(OPTS.get("download")))
+dl.kind.setCurrentIndex(dl.kind.findData("album"))
+dl.target.setText("MPREb_abcdefg")
+dl.download_button.click()
+check("an album download sends no order (the box is ignored)",
+      wait_until(lambda: "order" in OPTS.get("download", {}) and OPTS["download"]["order"] is None), str(OPTS.get("download")))
+dl.kind.setCurrentIndex(0)
+dl.order.setCurrentIndex(0)
+dl.target.clear()
+
 print("8. the Logins tab (14.0.1)")
 logins = win.logins
 check("the status and the logins to choose from are shown",
@@ -668,7 +735,7 @@ check("download: --index, --limit, --album-fill, --video, --no-skip-existing, --
                                                   "limit": 30,
                                                   "album_fill": "playlist",
                                                   "video": True, "skip_existing": False,
-                                                  "never_ask": True, "login": "firefox"}),
+                                                  "never_ask": True, "login": "firefox", "order": None}),
       str(OPTS.get("download")))
 win.search.last_button.click()
 check("Last search shows the saved results (--use-last / --from-cache)",
@@ -1450,6 +1517,26 @@ try:
     win.import_notes()
     check("... taking the bundle's text when asked to",
           wait_until(lambda: note_text("album:MPREb_abcdefg") == "exported from the window"))
+    asked_import: list[str] = []
+    seen_import: list[dict] = []
+    real_import = services.notes_import
+    services.notes_import = lambda path, root, **kw: (seen_import.append(kw), real_import(path, root, **kw))[1]
+
+    def scripted(answers):
+        """A stand-in for QMessageBox.question that gives `answers` in turn and records each question."""
+        turn = iter(answers)
+        return staticmethod(lambda *a, **k: (asked_import.append(a[2]), next(turn))[1])
+
+    _QMB.question = scripted([_QMB.StandardButton.No, _QMB.StandardButton.No])
+    win.import_notes()
+    check("File > Import notes asks about the tracks too; No sends with_audio=False (--no-audio)",
+          wait_until(lambda: bool(seen_import)) and seen_import[-1].get("with_audio") is False
+          and len(asked_import) == 2 and "tracks" in asked_import[1], str(seen_import))
+    _QMB.question = scripted([_QMB.StandardButton.No, _QMB.StandardButton.Yes])
+    win.import_notes()
+    check("... Yes sends with_audio=True", wait_until(lambda: len(seen_import) == 2) and seen_import[-1].get("with_audio") is True)
+    services.notes_import = real_import
+    _QMB.question = staticmethod(lambda *a, **k: _QMB.StandardButton.Yes)
     (_home / "not-a-bundle.zip").write_text("hello", encoding="utf-8")
     _QFD.getOpenFileName = staticmethod(lambda *a, **k: (str(_home / "not-a-bundle.zip"), ""))
     win.import_notes()

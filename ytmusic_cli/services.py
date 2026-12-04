@@ -6,6 +6,7 @@ Overview: Beginner Guide, chapter "ytmusic_cli/services.py".
 import argparse
 import contextlib
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -13,8 +14,8 @@ from typing import Any, Callable, Optional
 from . import updates
 from .updates import UpdateError, UpdateStatus
 from .constants import (
-    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _EPISODE_VIDEO_TYPE, _MAX_INPUT, _MAX_LIMIT, _RAW_ID_RE, AUDIO_FORMATS,
-    AUDIO_CHANNELS, AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DOWNLOAD_KINDS, YTMusicWrapperError,
+    __version__, _ALBUM_FILL_MODES, _DEFAULT_LIBRARY, _EPISODE_VIDEO_TYPE, _LATER_DEFAULT_HOURS, _MAX_INPUT, _MAX_LIMIT, _RAW_ID_RE, AUDIO_FORMATS,
+    AUDIO_CHANNELS, AUDIO_QUALITIES, AUDIO_SAMPLE_RATES, DOWNLOAD_KINDS, EPISODE_ORDERS, YTMusicWrapperError,
     quality_problem,
 )
 from .hardening import (
@@ -62,9 +63,11 @@ from .notes import Note, NoteChanged, NotesStore, link_kind, make_key, note_key
 from .notes_bundle import BundleReport
 from .tagging import _acoustid_ready
 from .commands_download import (
-    _collect_download, _describe_question, _login_offered, _queued_lines, _recent_job_lines,
-    _send_answer, _send_download, _status_lines, _stop_message, _waiting_questions,
+    _collect_download, _defer_lines, _defer_request, _describe_question, _login_offered, _not_running_message,
+    _queued_lines, _recent_job_lines, _run_later, _send_answer, _send_download, _status_lines, _stop_message,
+    _waiting_questions,
 )
+from .later import describe_wait, later_clear, later_hours_problem, later_load
 
 __all__ = [
     "__version__", "YTMusicWrapperError", "SearchResult", "QueueEntry", "YouTubeMusic",
@@ -78,6 +81,7 @@ __all__ = [
     "queue_add", "queue_state", "queue_remove", "queue_clear", "queue_shuffle", "start_queue",
     "DownloadQuestion", "DownloadStatus", "start_download", "download_status",
     "answer_download_question", "stop_downloader",
+    "SavedForLater", "saved_for_later", "save_for_later", "queue_saved_for_later", "clear_saved_for_later",
     "last_search", "LOOKUPS", "lookup", "suggest", "charts", "help_topics", "help_text",
     "Listing", "is_link", "open_link", "lookup_listing", "charts_listing", "LISTING_LOOKUPS",
     "download_format_default", "set_download_format_default", "download_quality_default",
@@ -283,11 +287,13 @@ class DownloadStatus:
         summary    the status lines (threads, questions, saved answers, jobs)
         recent     the newest job reports ([] when there are none)
         questions  the questions waiting for your answer
+        deferrable how many failed tracks YouTube's limit stopped: "Save failed for later" can keep them
     """
     running: bool
     summary: list[str]
     recent: list[str]
     questions: list[DownloadQuestion]
+    deferrable: int = 0
 
 
 def download_format_default() -> str:
@@ -327,7 +333,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
                    index: int = 1, limit: int = 100,
                    album_fill: Optional[str] = None, video: bool = False,
                    skip_existing: bool = True, never_ask: bool = False,
-                   login: Optional[str] = None) -> list[str]:
+                   login: Optional[str] = None, order: Optional[str] = None) -> list[str]:
     """Queue a song, an episode, an album, a playlist or a podcast with the background downloader; return what to say.
 
         target         a link or ID, or (for a song or podcast) search words
@@ -342,6 +348,7 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         never_ask      True: never ask (keep existing, keep tags,
                        no login offered)                             --yes
         login          a login from the start, or None               --cookies
+        order          podcasts only: "newest" or "oldest" episodes first (None: newest)   --order
     The same steps as `download`: the track list (_collect_download; an
     album is looked up signed out first, and missing tracks are filled the
     way you choose in a dialog), then the queue. Anonymous first: only a
@@ -364,10 +371,15 @@ def start_download(yt: YouTubeMusic, target: str, kind: str = "song", *,
         raise YTMusicWrapperError(problem)
     if album_fill is not None and album_fill not in _ALBUM_FILL_MODES:
         raise YTMusicWrapperError(f"Choose an album fill from: {', '.join(_ALBUM_FILL_MODES)}.")
+    if order is not None and order not in EPISODE_ORDERS:
+        raise YTMusicWrapperError(f"Choose an episode order from: {', '.join(EPISODE_ORDERS)}.")
+    if order and kind != "podcast":
+        raise YTMusicWrapperError(f"The episode order applies only to a podcast (this download is a {kind}).")
     chosen = _checked_login(login)
     verify_tags, tag_note = _acoustid_ready()
     yt, plan = _collect_download(yt, target, kind, index=index, limit=limit, album_fill=album_fill,
-                                 interactive=get_ui().interactive() and not never_ask)
+                                 interactive=get_ui().interactive() and not never_ask,
+                                 order=order or "newest")
     if not plan.tracks:
         raise YTMusicWrapperError(f"{kind.capitalize()} has no playable tracks.")
     tasks = _build_tasks(
@@ -402,8 +414,10 @@ def download_status() -> DownloadStatus:
         questions.append(DownloadQuestion(q.get("id"), kind, _describe_question(q), choices,
                                           isinstance(q.get("same_as"), str), q))
     reports = _load_reports()
+    deferrable = reply.get("deferrable") if reply is not None else 0
     return DownloadStatus(reply is not None, _status_lines(reply),
-                          _recent_job_lines(reports) if reports else [], questions)
+                          _recent_job_lines(reports) if reports else [], questions,
+                          deferrable if type(deferrable) is int else 0)
 
 
 def answer_download_question(question: DownloadQuestion, key: str,
@@ -455,6 +469,89 @@ def stop_downloader() -> str:
     Called by: the window's Downloads tab.
     """
     return _stop_message(_dl_request({"op": "stop"}, start=False))
+
+
+# ---- saved for later: the window's Downloads tab ------------------------
+# The same actions as `download --defer`, `--later` and `--later-clear` (they share the code in commands_download).
+
+@dataclass
+class SavedForLater:
+    """The list of downloads saved for later in the library, as data for the window.
+
+        tracks        how many tracks are saved
+        ready         True when their wait is over (--later would queue them without --now)
+        seconds_left  the wait left (0 when ready or when nothing is saved)
+        lines         the status line(s) to show ([] when nothing is saved; a WARNING line when the file is damaged)
+    """
+    tracks: int = 0
+    ready: bool = False
+    seconds_left: float = 0.0
+    lines: list[str] = field(default_factory=list)
+
+
+def saved_for_later(yt: Optional[YouTubeMusic]) -> SavedForLater:
+    """What is saved for later in the library of `yt`. Never raises: a bad file gives a WARNING line.
+
+    Called by: the window's Downloads tab, on a timer.
+    """
+    root = getattr(yt, "library_root", None)
+    if not isinstance(root, Path):
+        return SavedForLater()
+    try:
+        found = later_load(root)
+    except YTMusicWrapperError as exc:
+        return SavedForLater(lines=[f"WARNING: {_clamp_text(str(exc), 300)}"])
+    if not found.tasks:
+        return SavedForLater()
+    left = max(found.not_before - time.time(), 0.0)
+    when = "ready: Queue saved downloads now" if left <= 0 else f"ready in {describe_wait(left)}"
+    return SavedForLater(len(found.tasks), left <= 0, left, [f"Saved for later: {len(found.tasks)} track(s); {when}."])
+
+
+def save_for_later(hours: Optional[float] = None) -> list[str]:
+    """Save the tracks YouTube's limit stopped for later (`download --defer`); return what to say.
+
+    `hours` is the wait (None: the default, 6). Raises YTMusicWrapperError when the downloader is not
+    running, is too old, or refuses.
+    Called by: the window's Downloads tab.
+    """
+    wait = _LATER_DEFAULT_HOURS if hours is None else hours
+    problem = later_hours_problem(wait)
+    if problem:
+        raise YTMusicWrapperError(problem)
+    result = _defer_request(wait)
+    if result is None:
+        raise YTMusicWrapperError(_not_running_message())
+    out, warn = _defer_lines(result)
+    return out + warn
+
+
+def queue_saved_for_later(yt: YouTubeMusic, *, now: bool = False, login: Optional[str] = None,
+                          never_ask: bool = False) -> list[str]:
+    """Queue everything saved for later in the library (`download --later`); return what to say.
+
+    Before the wait is over (and not `now`) nothing is queued and the answer says how long is left.
+    `login` is a login for these downloads (like --cookies), `never_ask` is --yes.
+    Raises YTMusicWrapperError when the list is damaged or the downloader cannot start or refuses.
+    Called by: the window's Downloads tab.
+    """
+    chosen = _checked_login(login)
+    run = _run_later(yt.library_root, now=now, cookie_source=_resolve_login("download", chosen),
+                     yes=never_ask)
+    if not run.tracks:
+        return ["Nothing is saved for later."]
+    if not run.queued:
+        return [f"Not yet: {run.tracks} track(s) can be queued in {describe_wait(run.seconds_left)}."]
+    return _queued_lines(run.reply or {}) + ([run.warning] if run.warning else [])
+
+
+def clear_saved_for_later(yt: YouTubeMusic) -> str:
+    """Forget everything saved for later in the library (`download --later-clear`); return what to say.
+
+    Called by: the window's Downloads tab.
+    """
+    count = later_clear(yt.library_root)
+    return f"Cleared {count} track(s) from the saved-for-later list." if count else "Nothing was saved for later."
 
 
 # ---- login settings: the window's Logins tab ---------------------

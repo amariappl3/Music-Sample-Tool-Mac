@@ -163,6 +163,8 @@ From the package folder:
     ./ytmusic skip
     ./ytmusic pause
     ./ytmusic download "daft punk one more time" --format m4a
+    ./ytmusic download --defer      # after "Requested format is not available": save the failed tracks for later
+    ./ytmusic download --later      # a few hours on: queue them again
     ./ytmusic convert ~/Music/YTMusic/some-song.m4a --format mp3 --quality 192k
     ./ytmusic gui
 

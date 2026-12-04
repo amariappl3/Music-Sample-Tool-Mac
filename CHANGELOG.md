@@ -59,6 +59,40 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 
 ## CHANGES SINCE 15.1.2 (not yet released) — review fixes: every open security item; podcast limit, download --order, wording, tests
 
+    - FIX  The window now matches the command line in two places found by an audit. (1) Downloading a podcast in
+           the window can pick "Newest first" or "Oldest first (from episode 1)" (new box on the Downloads tab, used
+           only for podcasts, like `download --order`); services.start_download takes `order` and refuses an unknown
+           order, or an order for a song, album or playlist. (2) File > Import notes also asks whether to bring the
+           bundle's tracks in (No = notes only, like `note --import --no-audio`). New tests/test_15_1_2_sync.py (stress
+           test U list) and checks in tests/test_14_gui.py.
+    - NEW  The window's Downloads tab has the saved-for-later actions too: "Save failed for later", "Queue saved
+           downloads" (asks first when the wait is not over, then queues with --now) and "Clear saved" (asks first), and
+           its status text shows the same "Saved for later" line. The command and the window now run the same code
+           (commands_download._defer_request / _run_later; services.save_for_later, queue_saved_for_later,
+           clear_saved_for_later, saved_for_later; DownloadStatus.deferrable). Eight window checks in
+           tests/test_14_gui.py and a section 7 in tests/test_15_1_2_later.py.
+    - NEW  Downloads saved for later. When YouTube limits your connection, downloads fail with "Requested format
+           is not available" (or HTTP 429), and trying again at once only makes it worse. `download --defer
+           [--hours N]` moves every track that failed that way (and every waiting "failed" question about
+           one) into a list in the library folder (.yt-later.json) with a wait of N hours (0.25 to 168,
+           default 6). `download --later` queues the whole list once the wait is over; before that it queues
+           nothing and says how long is left (`--now` queues anyway). `download --later-clear` empties it.
+           Nothing waits or retries by itself: you run the commands. The list is checked on every read like a
+           download job (valid video IDs, links that match them, at most 1000 tracks, a time within one week,
+           no login kept), is written atomically under a lock, refuses a symlink, keeps a damaged file aside
+           and refuses it instead of treating it as empty; tracks leave the list only after the downloader
+           accepted them. `download --status` shows how many are saved and when they are ready, and how many
+           failed tracks `--defer` could save. When the downloader ends BY ITSELF (10 idle minutes) it saves
+           the tracks the limit stopped (and expired unanswered "failed" questions about it) for later with the
+           default wait, and writes a note in a report of its own ("saved for later") so `download --status`
+           shows it, or says loudly that saving failed; `download --stop` and a killed process do not save
+           (run `--defer` first). New module ytmusic_cli/later.py; new tests/test_15_1_2_later.py (stress test U list).
+
+    - FIX  "Requested format is not available" no longer sends you to "update yt-dlp" first. YouTube answers a
+           connection it is limiting (HTTP 429, "not a bot") by hiding the audio formats, and yt-dlp then reports
+           this error. The playback hint and `download --status` now name that cause first; the status line also
+           states a likely cause instead of only saying a saved answer "did not work". Four new checks
+           (tests/test_14_logins.py, section 16).
     - FIX  `update` now names the tracked files that block it ("uncommitted changes (ytmusic, ...)"), and
            says how to record the launcher's executable bit. A file MODE change counts as a change, and
            install.py makes `ytmusic` executable; a hosted runner's log said only "uncommitted changes".

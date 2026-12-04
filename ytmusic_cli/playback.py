@@ -1203,11 +1203,13 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
             except (YTMusicWrapperError, AttributeError):
                 ver = ""
             print(
-                f"\n  yt-dlp {ver or '(unknown version)'} could not find a playable audio\n"
-                "  format. Update it:  pip install -U yt-dlp   (inside your venv)\n"
-                "  If that doesn't help, current YouTube extraction may also need a\n"
-                "  JavaScript runtime (deno or node) installed; see the yt-dlp wiki\n"
-                "  page 'EJS' / `yt-dlp --help | grep js-runtimes`.\n",
+                f"\n  yt-dlp {ver or '(unknown version)'} could not find a playable audio format.\n"
+                "  Most often YouTube is limiting this connection (look for 'HTTP Error 429' or\n"
+                "  'not a bot' above, or run:  .venv/bin/yt-dlp -F <link>). Then wait a few\n"
+                "  hours, try another connection, or sign in (./ytmusic cookies).\n"
+                "  If it is not that: update yt-dlp (pip install -U yt-dlp, inside your venv),\n"
+                "  and make sure a JavaScript runtime (deno or node) is installed; see the\n"
+                "  yt-dlp wiki page 'EJS' / `yt-dlp --help | grep js-runtimes`.\n",
                 file=sys.stderr,
             )
         if not residual and _SIGN_IN_ADVICE_WORDS.search(probe):

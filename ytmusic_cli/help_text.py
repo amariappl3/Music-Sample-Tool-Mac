@@ -337,6 +337,10 @@ DOWNLOAD
     {prog} download --log JOB    the warnings a background job logged
                                  (kept 48 hours; job numbers are in --status)
     {prog} download --stop       end the background downloader
+    {prog} download --defer      save the tracks YouTube's limit stopped for later
+                                 (--hours N, default 6); then, after the wait:
+    {prog} download --later      queue everything saved for later (--now: before
+                                 the wait is over); --later-clear forgets it
     {prog} download --default-format FORMAT [--default-quality Q]
                                  the format (and quality) every later
                                  download uses (preferences: see FORMAT AND QUALITY)
@@ -452,6 +456,13 @@ WHAT THE OPTIONS MEAN
     --status          (download) show the background downloader and answer
                       its waiting questions.
     --stop            (download) end the background downloader.
+    --defer           (download) save the tracks YouTube's limit stopped (the
+                      "Requested format is not available" error) for later.
+    --hours N         (download --defer) wait N hours (0.25 to 168; default 6)
+                      before --later queues them.
+    --later           (download) queue what --defer saved, once its wait is over.
+    --now             (download --later) queue it before the wait is over.
+    --later-clear     (download) forget everything saved for later.
     --log JOB         (download) show the warnings a background job logged;
                       each log, and each report warning, is kept 48 hours.
     --parallel N      (download --wait) downloads at once in this terminal.
@@ -681,6 +692,8 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
     {prog} download --default-format flac --default-quality 16bit
     {prog} download --status          threads, waiting questions, reports
     {prog} download --stop            end the background downloader
+    {prog} download --defer           save the tracks YouTube's limit stopped for later
+    {prog} download --later           queue what was saved, once its wait is over
     {prog} download TARGET --wait     download here instead and wait
 
     TARGET is a search phrase, an ID, or a URL. Files are saved as
@@ -688,6 +701,31 @@ download - save music to disk with yt-dlp, tagged from ytmusicapi metadata
     <library>/Podcasts/<Show>/<title> [<id>].<ext> (the show is the album tag,
     the host the artist tag). `--kind podcast` takes a whole show (--limit N
     episodes, newest first); an episode's own link or ID works as a song.
+
+SAVE FOR LATER (when YouTube limits your connection)
+    "Requested format is not available" (and HTTP 429) usually means YouTube
+    is limiting your connection for a while; trying the same tracks again
+    straight away only makes it longer. Instead:
+
+        {prog} download --defer             save the tracks that failed that
+                                            way (default wait: 6 hours)
+        {prog} download --defer --hours 12  a longer wait
+        {prog} download --later             queue them once the wait is over
+        {prog} download --later --now       queue them right away
+        {prog} download --later-clear       forget the saved tracks
+
+    You run each command; nothing waits or retries by itself. --later says how
+    long is left if you run it too early, and removes a track from the list
+    only after the downloader accepted it. Add the same --outdir you used for
+    the download. The list is the file .yt-later.json in the library folder,
+    and `download --status` shows how many tracks are saved. The downloader
+    holds the failed tracks only while it runs. When it quits by itself (10
+    minutes after its work is done) it saves them for later on its own, with
+    the default wait, and says so in `download --status`; `download --stop`
+    does not (run --defer first). Use --cookies with --later to download with
+    a login. The window's Downloads tab has the same three actions as buttons
+    (Save failed for later, Queue saved downloads, Clear saved) and shows the
+    same "Saved for later" line.
 
 FORMAT AND QUALITY
     --format picks the file type you would like; --quality how it is encoded.
@@ -1426,7 +1464,7 @@ FINDING THE CODE BEHIND A MESSAGE
 
 WHERE THINGS ARE STORED
     ~/Music/YTMusic (or --outdir)      tracks, .yt-queue.json, .yt-index.json,
-                                       .yt-last-search.json
+                                       .yt-last-search.json, .yt-later.json
     ~/.config/ytmusic-cli/             cookies.json, cookies/ (saved profiles)
                                        notes.json (your notes; `note`)
     $XDG_RUNTIME_DIR/ytmusic-cli/      which mpv is running; download cookie

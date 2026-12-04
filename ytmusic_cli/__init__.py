@@ -59,6 +59,7 @@ MODULE MAP (15.1.2)   (the window, ytmusic_gui, has its own map in its __init__.
                                  saved reports, the question choices
     answers.py        -          the numbered answers to a download question: one
                                  list for the terminal, the window and the downloader
+    later.py          8b         downloads saved for later (`download --defer`, `--later`)
     job_notes.py      8b         warnings of background jobs: the job log and
                                  its 48-hour report notes
     background.py     8b         the background downloader process
