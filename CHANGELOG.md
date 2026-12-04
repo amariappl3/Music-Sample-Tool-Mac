@@ -195,6 +195,10 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.1.3 (over 15.1.2) — TODO: one line saying what this release is
+
+- TODO  List the changes here (NEW / CHG / SEC / FIX / HELP, as in the sections below), then delete this line.
+
 ## CHANGES IN 15.1.2 (over 15.1.1) — the Linux copy's review fixes: no-overwrite restores, --json never asks
 
     - SEC  Putting a file back never overwrites one that took its name in the meantime. 15.1.1 fixed the

@@ -1,7 +1,7 @@
 """Tests that the window's service functions match the command line (15.1.2), offline.
 
 Run from the project folder:
-    python tests/test_15_1_2_sync.py
+    python tests/test_15_1_3_sync.py
 
 What it checks:
   1. services.start_download takes the podcast episode order (download --order): "newest" or "oldest" reaches the

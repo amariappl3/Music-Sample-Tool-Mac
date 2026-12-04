@@ -1,7 +1,7 @@
 """Tests for downloads saved for later (`download --defer`, `--later`, `--later-clear`), offline.
 
 Run from the project folder:
-    python tests/test_15_1_2_later.py
+    python tests/test_15_1_3_later.py
 
 What it checks:
   1. the error classifier: YouTube's connection limit ("Requested format is not available", HTTP 429, too many
