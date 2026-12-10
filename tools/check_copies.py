@@ -26,12 +26,18 @@ say why in its reason.
 from __future__ import annotations
 
 import difflib
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
-# Folders and files that a run creates; they are not part of either copy.
-IGNORED_DIRS = {".git", ".ruff_cache", ".mypy_cache", ".pytest_cache", "__pycache__"}
+# Which files count as "part of a copy": what git tracks, plus new files git would
+# track (untracked and not ignored). So .venv, REVIEW.md, the staging documents and
+# anything else in .gitignore are skipped without a hand-kept list. The lists below
+# are the fallback for a copy that is not a git checkout (or when git cannot run),
+# and are also applied on top of git's answer.
+IGNORED_DIRS = {".git", ".venv", ".ruff_cache", ".mypy_cache", ".pytest_cache", "__pycache__"}
 IGNORED_NAMES = {"probe-keyring-report.txt", "REVIEW.md"}   # REVIEW.md: a git-ignored scratch review, kept on one copy
 IGNORED_SUFFIXES = {".pyc"}
 
@@ -43,6 +49,32 @@ LINUX_ONLY: dict[str, str] = {
     "tests/probe_keyring_14_4_4.py": "the Ubuntu keyring probe for review item 5a (secret-tool)",
     "requirements-dev-linux-x86_64.lock": "the developer tools' Linux pins (tools/lock_dev_tools.py --family linux)",
     "requirements-dev-linux-aarch64.lock": "the developer tools' Linux pins for ARM",
+    "docs/beginner-guide-updates.md": "outline chapters for the Linux Beginner Guide (the Mac guide is authored separately)",
+    # Google Drive upload and its prerequisites (staging doc, U14): Linux-only until the Mac port (milestone M8),
+    # which moves each of these to "identical on both copies" and deletes its line here.
+    "ytmusic_cli/gdrive_auth.py": "Drive sign-in (M1); Linux-only until the Mac port (M8)",
+    "ytmusic_cli/gdrive_client.py": "Drive client and resumable upload (M2); Linux-only until M8",
+    "ytmusic_cli/gdrive_files.py": "Drive upload file guards (M2); Linux-only until M8",
+    "ytmusic_cli/gdrive_queue.py": "Drive upload thread 4 (M2); Linux-only until M8",
+    "ytmusic_cli/commands_gdrive.py": "the gdrive command (M1-M4); Linux-only until M8",
+    "ytmusic_cli/local_trash.py": "the desktop Trash for --replace (M3); Linux-only until M8",
+    "ytmusic_cli/overrides.py": "the user's own setup (M5); Linux-only until M8",
+    "ytmusic_gui/upload_dialog.py": "the window's Upload to Drive dialog (M4); Linux-only until M8",
+    "ytmusic_cli/download_requests.py": "split out of background.py (staging section 20, R4); Linux-only until M8",
+    "PRIVACY.md": "the privacy policy (with the upload feature's required disclosure); Linux-only until M8",
+    "TERMS.md": "the terms of use; Linux-only until M8",
+    "site/index.md": "the project site's home page (GitHub Pages is published from this repository only)",
+    "site/_config.yml": "the project site's Jekyll settings (published from this repository only)",
+    ".github/workflows/pages.yml": "publishes the project site (home page, PRIVACY.md, TERMS.md); this repository only",
+    "tests/gdrive_fakes.py": "the in-memory FakeDrive the Drive tests share; Linux-only until M8",
+    "tests/test_gdrive_auth.py": "Drive sign-in checks (M1); Linux-only until M8",
+    "tests/test_gdrive_files.py": "Drive file-guard checks (M2); Linux-only until M8",
+    "tests/test_gdrive_upload.py": "Drive upload checks (M2); Linux-only until M8",
+    "tests/test_gdrive_replace.py": "convert-then-upload and replace checks (M3); Linux-only until M8",
+    "tests/test_gdrive_window.py": "transfer command and Settings field checks (M4); Linux-only until M8",
+    "tests/test_gdrive_retry.py": "the retry/skip question for failed uploads; Linux-only until M8",
+    "tests/test_overrides.py": "user setup checks (M5); Linux-only until M8",
+    "tests/test_secrets_redaction.py": "secret-canary checks (M0); Linux-only until M8",
 }
 MAC_ONLY: dict[str, str] = {
     "ytmusic_cli/macos.py": "the Mac-only checks and Keychain helpers",
@@ -66,7 +98,9 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "ytmusic_cli/hardening.py": ("trusted browser folders and the temp folder differ; the Mac accepts Homebrew's links to "
                                  "its programs and checks socket peers with LOCAL_PEERCRED (_mac_peer_check)"),
     "ytmusic_cli/constants.py": "tool search paths differ by platform",
-    "ytmusic_cli/secret_files.py": "to be recorded",
+    "ytmusic_cli/secret_files.py": ("the private temp-folder fallback: Linux uses $XDG_RUNTIME_DIR or the temp folder; "
+                                    "the Mac adds its private per-user temp folder (macos.user_temp_dir)"),
+    ".gitignore": "the Linux copy also ignores its own local staging documents",
     "ytmusic_cli/storage.py": "to be recorded",
     "ytmusic_cli/playback.py": "to be recorded",
     "ytmusic_cli/tagging.py": "to be recorded",
@@ -98,10 +132,36 @@ LAUNCHER_RE = re.compile(r"^\d+\.\d+\.\d+_(Linux|Mac)\.py$")
 VERSION_FILE = "ytmusic_cli/constants.py"
 
 
+def _git_files(root: Path) -> set[str] | None:
+    """The files git counts as part of the copy at root (tracked, or new and not ignored), or None.
+
+    None means "ask the filesystem instead": root is not a git checkout, git is
+    not installed, or git failed. git runs with every GIT_* variable removed and
+    with fsmonitor off, so neither the environment nor the repository's own
+    settings can make this listing run another program.
+    Called by: list_files().
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    try:
+        done = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", str(root),
+             "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            capture_output=True, env=env, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    names = done.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    return {name for name in names if name}
+
+
 def list_files(root: Path) -> set[str]:
-    """Every file under root, as posix paths, minus the folders a run creates."""
+    """Every file of the copy at root, as posix paths (see _git_files), minus the folders a run creates."""
+    tracked = _git_files(root)
     found: set[str] = set()
-    for path in root.rglob("*"):
+    candidates = (root / name for name in tracked) if tracked is not None else root.rglob("*")
+    for path in candidates:
         if not path.is_file():
             continue
         parts = path.relative_to(root).parts

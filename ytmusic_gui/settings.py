@@ -152,6 +152,11 @@ class SettingsDialog(QDialog):
             self.note_copies.addItem(label, value)
         self._copies_before = services.notes_copies_choice()
         self.note_copies.setCurrentIndex(max(self.note_copies.findData(self._copies_before), 0))
+        self.drive_folder = text_box("Built-in name (ytmusic-cli)", 200)
+        try:
+            self.drive_folder.setText(services.gdrive_default_folder() or "")
+        except YTMusicWrapperError as exc:
+            self.drive_folder.setPlaceholderText(f"Cannot be read: {exc}")
         self.problem = plain_label("")
         layout = QVBoxLayout(self)
         for label, box, button in (("Library folder (--outdir):", self.outdir, self.outdir_button),
@@ -163,6 +168,8 @@ class SettingsDialog(QDialog):
             row.addWidget(button)
             layout.addLayout(row)
         layout.addWidget(self.tracker)
+        layout.addWidget(plain_label("Google Drive folder for uploads (gdrive folder), usually empty:"))
+        layout.addWidget(self.drive_folder)
         layout.addWidget(plain_label("Text editor for notes (the pop-out editor's \"Open in text editor\"):"))
         layout.addWidget(self.notes_editor)
         layout.addWidget(plain_label("Archival copies of your song notes, kept with the music (optional):"))
@@ -204,6 +211,11 @@ class SettingsDialog(QDialog):
         """
         try:
             check_auth(clean(self.auth.text()) or None)
+        except YTMusicWrapperError as exc:
+            self.problem.setText(f"Not saved: {exc}")
+            return
+        try:
+            services.gdrive_set_default_folder(clean(self.drive_folder.text()) or None)
         except YTMusicWrapperError as exc:
             self.problem.setText(f"Not saved: {exc}")
             return

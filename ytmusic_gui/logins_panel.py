@@ -3,6 +3,7 @@
 Overview: Beginner Guide, chapter "ytmusic_gui/logins_panel.py".
 """
 
+import threading
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -39,6 +40,7 @@ class LoginsPanel(QWidget):
         super().__init__(parent)
         self._runner, self._report = logins, report
         self._settings: Optional[services.LoginSettings] = None
+        self._drive_cancel: Optional[threading.Event] = None     # set while a Drive sign-in waits
 
         self._build_widgets()
         self._build_layout()
@@ -72,6 +74,15 @@ class LoginsPanel(QWidget):
         self.auth_label = plain_label("Auth file for album lookups: none", stretch=True)
         self.auth_choose_button = QPushButton("Choose file ...")
         self.auth_forget_button = QPushButton("Forget")
+        self.drive_label = plain_label("Google Drive: ...", stretch=True)
+        self.drive_label.setWordWrap(True)
+        self.drive_signin_button = QPushButton("Sign in to Drive ...")
+        self.drive_signin_button.setToolTip("Opens your browser to Google. Permission asked: drive.file (only "
+                                            "files this tool creates). Needs the desktop keyring.")
+        self.drive_cancel_button = QPushButton("Cancel sign-in")
+        self.drive_cancel_button.setEnabled(False)
+        self.drive_signout_button = QPushButton("Sign out of Drive ...")
+        self.drive_signout_button.setToolTip("Revokes the token at Google, then deletes it here")
         self.profiles = OptionsSection("Cookie profiles")
         self.import_button = QPushButton("Import a cookies.txt ...")
         self.import_name = text_box("profile name (default: the file's name)", 40)
@@ -122,6 +133,11 @@ class LoginsPanel(QWidget):
         auth_row.addWidget(self.auth_label, 1)
         auth_row.addWidget(self.auth_choose_button)
         auth_row.addWidget(self.auth_forget_button)
+        drive_row = QHBoxLayout()
+        drive_row.addWidget(self.drive_signin_button)
+        drive_row.addWidget(self.drive_cancel_button)
+        drive_row.addWidget(self.drive_signout_button)
+        drive_row.addStretch(1)
         layout = QVBoxLayout(self)
         where = plain_label("The login Play, Play queue and Download use now is chosen in the sidebar "
                             "(\"Login for this window\"). Below: your saved logins and their settings.")
@@ -133,6 +149,8 @@ class LoginsPanel(QWidget):
         layout.addLayout(keep_row)
         layout.addWidget(self.user_browsers_box)
         layout.addLayout(auth_row)
+        layout.addWidget(self.drive_label)
+        layout.addLayout(drive_row)
         layout.addWidget(self.profiles)
 
     def _connect_signals(self) -> None:
@@ -143,6 +161,9 @@ class LoginsPanel(QWidget):
         self.use_button.clicked.connect(self.use_selected)
         self.signin_button.clicked.connect(self.sign_in)
         self.logout_button.clicked.connect(self.log_out)
+        self.drive_signin_button.clicked.connect(self.drive_sign_in)
+        self.drive_cancel_button.clicked.connect(self.drive_cancel)
+        self.drive_signout_button.clicked.connect(self.drive_sign_out)
         # clicked (not toggled): only YOUR clicks change a setting, never refresh() ticking the box.
         self.keep_box.clicked.connect(self.set_keep)
         self.keep_test_button.clicked.connect(self.test_keep)
@@ -172,6 +193,33 @@ class LoginsPanel(QWidget):
 
         self._runner.submit(work, self.show_state,
                             lambda message, bug: self._report(message, True), "Read logins")
+        self.refresh_drive()
+
+    def refresh_drive(self) -> None:
+        """Re-read the Google Drive sign-in (the keyring only; no network) and enable the buttons to match.
+
+        Called by: LoginsPanel.refresh().
+        """
+        def work() -> tuple[list[str], bool]:
+            """Worker part: the `gdrive status` lines and whether Drive can be used here.
+
+            Called by: JobRunner, on its background thread, as the job that LoginsPanel.refresh_drive() submitted.
+            """
+            return services.gdrive_status()
+
+        def show(state: tuple[list[str], bool]) -> None:
+            """Window part: show the lines; the buttons need a usable keyring (sign-out also needs a sign-in).
+
+            Called by: JobRunner, on the window's thread, when the job that LoginsPanel.refresh_drive() submitted ends.
+            """
+            lines, usable = state
+            self.drive_label.setText("\n".join(lines))
+            waiting = self._drive_cancel is not None
+            self.drive_cancel_button.setEnabled(waiting)
+            self.drive_signin_button.setEnabled(usable and not waiting)
+            self.drive_signout_button.setEnabled(usable and not waiting and any("signed in as" in x for x in lines))
+
+        self._runner.submit(work, show, lambda message, bug: self._report(message, True), "Read Drive sign-in")
 
     def show_state(self, state: tuple[list[str], list[tuple[str, str]], services.LoginSettings]) -> None:
         """Show what refresh() read, keeping the chosen login selected where possible.
@@ -246,6 +294,55 @@ class LoginsPanel(QWidget):
         self._report("Signing in: choose a browser in the dialog. The tool waits until you "
                      "close the sign-in browser.", False)
         self._run(services.login_signin, "Sign in")
+
+    def drive_sign_in(self) -> None:
+        """Sign in to Google Drive in the browser. The address is also shown in the log, in case no browser opens.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
+        cancel = threading.Event()
+        self._drive_cancel = cancel
+        self.drive_signin_button.setEnabled(False)
+        self.drive_cancel_button.setEnabled(True)
+        self._report("Google Drive: your browser should open. Allow access there; waiting up to 3 minutes.", False)
+
+        def finished(value: Any) -> None:
+            """Window part: say it worked (the buttons are put right by the refresh that _run() starts next).
+
+            Called by: LoginsPanel._run(), through JobRunner, when the sign-in ends.
+            """
+            self._report("Signed in to Google Drive.", False)
+
+        def work() -> list[str]:
+            """Worker part: the sign-in. Clears the waiting marker whether it worked or not; the widgets are
+            not touched here (only the window's thread may), refresh_drive() fixes them afterwards.
+
+            Called by: JobRunner, on its background thread, as the job that LoginsPanel._run() submitted.
+            """
+            try:
+                return services.gdrive_login(cancel)
+            finally:
+                self._drive_cancel = None
+
+        self._run(work, "Drive sign-in", finished)
+
+    def drive_cancel(self) -> None:
+        """Stop waiting for the browser (the sign-in ends with "cancelled"; nothing is saved).
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
+        if self._drive_cancel is not None:
+            self._drive_cancel.set()
+
+    def drive_sign_out(self) -> None:
+        """Ask, then revoke the Drive token at Google and delete it here.
+
+        Called by: Qt (a slot connected in LoginsPanel._connect_signals()).
+        """
+        if not ask_yes_no(self, "Sign out of Google Drive", "Revoke this tool's access at Google and delete "
+                          "the token here?"):
+            return
+        self._run(services.gdrive_logout, "Drive sign-out", lambda message: self._report(str(message), False))
 
     def log_out(self) -> None:
         """Delete one saved login, or every login this tool keeps; asks which, then asks again.

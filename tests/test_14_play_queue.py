@@ -396,6 +396,66 @@ finally:
     services.player_quit()
     PersistentQueue.insert = real_insert
 
+# ---------------------------------------------------------------- skip waits for a just-started track (15.4.1)
+# A playlist-next within ~50 ms of a track starting, while a client polls, can leave mpv's next file half-opened
+# (found with tests/test_14_speed.py). skip() first lets the current track reach _SKIP_SETTLE_POS, briefly.
+import time as _time  # noqa: E402
+
+from ytmusic_cli import constants as _constants  # noqa: E402
+
+
+def scripted_session(times, playing=None):
+    """A real MpvSession whose replies come from a script: time-pos follows `times`, then stays at the last one."""
+    session = object.__new__(MpvSession)
+    sent, reads = [], iter(times)
+    last = [None]
+    playing_pos = [0] if playing is None else playing
+
+    def fake_send(command):
+        sent.append(command)
+        if command[:2] == ["get_property", "time-pos"]:
+            last[0] = next(reads, last[0])
+            return {"data": last[0]}
+        if command[:2] in (["get_property", "playlist-pos"], ["get_property", "playlist-playing-pos"]):
+            return {"data": playing_pos[0] if command[1] == "playlist-playing-pos" else 0}
+        if command[:2] == ["get_property", "playlist-count"]:
+            return {"data": 3}
+        return {"data": None}
+    session._send = fake_send
+    return session, sent
+
+
+s_play, sent_play = scripted_session([42.0])
+start = _time.monotonic()
+check("15.4.1 skip on a track already playing: one time-pos read, then playlist-next at once",
+      s_play.skip() is True and sent_play[-1] == ["playlist-next"] and _time.monotonic() - start < 0.05
+      and sum(c[:2] == ["get_property", "time-pos"] for c in sent_play) == 1)
+s_new, sent_new = scripted_session([None, 0.01, 0.04, 0.12])
+check("15.4.1 skip on a track that just started waits until it has played 0.1 s, then skips",
+      s_new.skip() is True and sent_new[-1] == ["playlist-next"]
+      and sum(c[:2] == ["get_property", "time-pos"] for c in sent_new) == 4)
+s_stuck, sent_stuck = scripted_session([None])
+start = _time.monotonic()
+s_stuck.skip()
+waited = _time.monotonic() - start
+check("15.4.1 a stream still loading (no time-pos) is waited for at most _SKIP_SETTLE_MAX, then skipped anyway",
+      sent_stuck[-1] == ["playlist-next"] and _constants._SKIP_SETTLE_MAX - 0.01 <= waited < _constants._SKIP_SETTLE_MAX + 1.0,
+      f"{waited:.3f}s")
+s_stale, sent_stale = scripted_session([0.3], playing=[-1])
+start = _time.monotonic()
+s_stale.skip()
+check("15.4.1 a position left over from the track before (playlist-playing-pos not yet this entry) does not count",
+      sent_stale[-1] == ["playlist-next"] and _time.monotonic() - start >= _constants._SKIP_SETTLE_MAX - 0.01)
+s_back, sent_back = scripted_session([None, 0.05, 0.15], playing=[1])
+s_back._send = (lambda real: (lambda c: {"data": 1} if c[:2] == ["get_property", "playlist-pos"] else real(c)))(s_back._send)
+check("15.4.1 back (playlist-prev) waits the same way for a track that just started",
+      s_back.back() is True and sent_back[-1] == ["playlist-prev"]
+      and sum(c[:2] == ["get_property", "time-pos"] for c in sent_back) == 3, str(sent_back[-4:]))
+s_last, sent_last = scripted_session([0.0])
+s_last._send = (lambda real: (lambda c: {"data": 2} if c[:2] == ["get_property", "playlist-pos"] else real(c)))(s_last._send)
+check("15.4.1 at the last track skip still returns False without waiting or sending playlist-next",
+      s_last.skip() is False and ["playlist-next"] not in sent_last)
+
 shutil.rmtree(SCRATCH, ignore_errors=True)
 print(f"\n{'FAILED: ' + str(FAILURES) if FAILURES else 'all passed'}")
 sys.exit(1 if FAILURES else 0)

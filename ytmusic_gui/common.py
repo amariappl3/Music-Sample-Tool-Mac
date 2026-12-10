@@ -107,7 +107,7 @@ def fit_dialog(dialog: QDialog) -> None:
     """Size `dialog` before it is shown: _DIALOG_WIDTH wide (less on a small screen), its height from its
     contents, and never more than _DIALOG_SCREEN_SHARE of the screen. The user can still make it larger.
 
-    Called by: ask_choice(), downloads_panel._ask_custom_tags(), bridge.QtUI.show_dialog().
+    Called by: ask_choice(), bridge.QtUI.show_dialog(), UploadDialog.__init__().
     """
     screen = _screen_size(dialog.parentWidget() or dialog)
     width = _dialog_width(dialog.parentWidget() or dialog)
@@ -372,7 +372,7 @@ class HintList(QListWidget):
         """Single selection; `hint` is shown while the list has no rows.
 
         Called by: BrowsePanel.__init__(), ConvertPanel._build_widgets(), DownloadsPanel._build_widgets(),
-        QueuePanel.__init__(), ResultsView.__init__().
+        QueuePanel.__init__(), ResultsView.__init__(), UploadDialog._build_widgets().
         """
         super().__init__(parent)
         self._hint = hint

@@ -16,8 +16,21 @@ cookies*.json
 browser.json
 oauth*.json
 auth*.json
+# Google OAuth client files: the tool reads them from ~/.config/ytmusic-cli/, never from here.
+# Ignored so a copy downloaded or moved into the project can never be committed.
+gdrive-client.json
+client_secret*.json
 *.gpg
 .env
 
 # Review notes: program-specific, kept out of version control.
 REVIEW.md
+# Staging/design documents (and their backups): kept local, never pushed.
+docs/Staging for Google Drive Integration*
+
+# A user's own dependency lock and its list (see tools/lock_dependencies.py --local): never pushed, never overwritten by an update.
+requirements.local.in
+requirements.local.lock
+
+# Project instructions for Claude Code: kept out of version control.
+CLAUDE.md

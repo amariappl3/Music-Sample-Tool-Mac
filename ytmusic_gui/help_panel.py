@@ -20,6 +20,8 @@ TERMINAL ONLY (not in the window, on purpose)
     download --wait, --parallel N
                                 downloads inside the command and waits for it;
                                 the window always uses the background downloader
+    gdrive upload --yes         the window always shows the files and asks first
+    gdrive upload --wait        the window follows the upload on the Downloads page
     queue list --watch          reprints the queue as it changes; the window's
                                 queue is re-read every few seconds anyway
     help, --version             this page, and the version in the window's title

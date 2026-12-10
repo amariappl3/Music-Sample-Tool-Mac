@@ -16,7 +16,11 @@ set -eu
 
 # The folder this script lives in, with links resolved (pwd -P), so the
 # program is found even when the launcher is started through a link.
-DIR=$(cd "$(dirname "$0")" && pwd -P)
+case "$0" in
+    */*) DIR=${0%/*} ;;
+    *) DIR=. ;;
+esac
+DIR=$(cd "$DIR" && pwd -P)
 
 # The entry file is the one whose name ends in _Linux.py or _Mac.py. Looking
 # it up by suffix keeps this script identical in both packages.
@@ -53,8 +57,15 @@ fi
 # every user a private group and a umask of 002, so your own files are
 # group-writable and that is harmless. A group with a second member (staff,
 # developers, a shared project folder) is the same as a stranger and is refused.
+#
+# Speed: every check below starts helper programs (find, getent ...), and each costs a millisecond or two, on
+# every command. So paths are checked together: one `find` lists every path that fails, and the reason is
+# worked out only for a path that does. (15.4.1: 50 helper programs per command before, about 18 now.)
 ME=$(id -u)
-MYNAME=$(id -un)
+MYNAME=""
+MYGID=""
+NL='
+'
 
 # group_is_only_me GID: succeeds only when the group exists and nobody but you is in it,
 # either on its member list or by having it as their main group. Fails closed: with no
@@ -71,9 +82,22 @@ group_is_only_me() {
     command -v getent >/dev/null 2>&1 || return 1
     ENTRY_LINE=$(getent group "$1" 2>/dev/null) || return 1
     [ -n "$ENTRY_LINE" ] || return 1
-    # Field 4 of a group line is its comma-separated member list.
-    LISTED=$(printf '%s\n' "$ENTRY_LINE" | cut -d: -f4 | tr ',' '\n' | grep -v -x -e "$MYNAME" -e '' || true)
-    [ -z "$LISTED" ] || return 1
+    [ -n "$MYNAME" ] || MYNAME=$(id -un)
+    # The last field of a group line is its comma-separated member list. Split it in the shell (no
+    # globbing: set -f), and refuse any member that is not you.
+    MEMBERS=${ENTRY_LINE##*:}
+    OLD_IFS=$IFS
+    IFS=,
+    set -f
+    for MEMBER in $MEMBERS; do
+        if [ -n "$MEMBER" ] && [ "$MEMBER" != "$MYNAME" ]; then
+            IFS=$OLD_IFS
+            set +f
+            return 1
+        fi
+    done
+    IFS=$OLD_IFS
+    set +f
     # Accounts that have this group as their MAIN group are not on the member list.
     OTHERS=$(getent passwd 2>/dev/null | awk -F: -v g="$1" -v me="$MYNAME" '$4 == g && $1 != me { print $1 }')
     [ -z "$OTHERS" ] || return 1
@@ -81,101 +105,122 @@ group_is_only_me() {
     return 0
 }
 
-# path_is_safe PATH MODE: succeeds when PATH is yours and nobody else can change it. A path that does
-# not exist counts as safe. MODE "refuse" prints why and fails (the caller then stops); MODE "warn" prints
-# the same reason as a warning and fails (the caller carries on).
-path_is_safe() {
-    P=$1
-    case "$2" in
+# group_of PATH: the group number of PATH (ls -n prints it as field 4, so no name lookup is needed).
+group_of() {
+    ls -ldn "$1" 2>/dev/null | awk '{ print $4 }'
+}
+
+# paths_are_safe MODE PATH...: succeeds when every PATH is yours and nobody else can change it. A path that
+# does not exist counts as safe. MODE "refuse" prints why for the first path that fails and fails (the caller
+# then stops); MODE "warn" prints the same reason as a warning and fails (the caller carries on).
+paths_are_safe() {
+    case "$1" in
         refuse) ENDING="not running it." ;;
         *) ENDING="running anyway (a warning only for now)." ;;
     esac
-    [ -e "$P" ] || return 0
-    if [ -n "$(find "$P" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) 2>/dev/null)" ]; then
+    shift
+    for P do                          # keep only the paths that exist (the list is rebuilt in place)
+        shift
+        if [ -e "$P" ]; then
+            set -- "$@" "$P"
+        fi
+    done
+    [ "$#" -gt 0 ] || return 0
+    BAD=$(find "$@" -maxdepth 0 \( ! -user "$ME" -o -perm -o+w \) -print 2>/dev/null) || true
+    if [ -n "$BAD" ]; then
+        P=${BAD%%"$NL"*}
         echo "ytmusic: $P belongs to another account or can be changed by others; $ENDING" >&2
         echo "         Fix its owner or permissions (chown / chmod o-w), then try again." >&2
         return 1
     fi
-    if [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ]; then
-        # ls -n prints the group as a number (field 4), so no name lookup is needed.
-        GID=$(ls -ldn "$P" 2>/dev/null | awk '{ print $4 }')
-        if ! group_is_only_me "$GID"; then
+    GROUP_WRITABLE=$(find "$@" -maxdepth 0 -perm -g+w -print 2>/dev/null) || true
+    [ -n "$GROUP_WRITABLE" ] || return 0
+    # Usually every group-writable path here has your own private group: ask about that group once, and
+    # look one by one only at paths with some other group.
+    [ -n "$MYGID" ] || MYGID=$(id -g)
+    if group_is_only_me "$MYGID"; then
+        GROUP_WRITABLE=$(find "$@" -maxdepth 0 -perm -g+w ! -group "$MYGID" -print 2>/dev/null) || true
+        [ -n "$GROUP_WRITABLE" ] || return 0
+    fi
+    for P do
+        [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ] || continue
+        if ! group_is_only_me "$(group_of "$P")"; then
             echo "ytmusic: $P can be changed by a group that has other members; $ENDING" >&2
             echo "         Fix its permissions (chmod g-w), then try again." >&2
             return 1
         fi
-    fi
+    done
     return 0
 }
 
-# owner_is_me_or_root PATH: succeeds when PATH (a link itself, not where it leads) belongs to you or to root.
-owner_is_me_or_root() {
-    OWNER=$(ls -ldn "$1" 2>/dev/null | awk '{ print $3 }')
-    [ "$OWNER" = "$ME" ] || [ "$OWNER" = 0 ]
-}
-
-# program_is_safe PATH: the real Python program, or the folder it is in. It must belong to you or to root and
-# must not be writable by everyone; that refuses. A group with other members that can write it gets a warning
-# only: Homebrew on a Mac often makes its folders writable by the "admin" group.
-program_is_safe() {
-    P=$1
-    if ! owner_is_me_or_root "$P"; then
-        echo "ytmusic: $P (the Python program .venv uses) belongs to another account; not running it." >&2
-        echo "         Rebuild .venv with a Python that is yours or the system's:  python3 install.py" >&2
+# programs_are_safe PATH...: the real Python program and the folder it is in. Each must belong to you or to
+# root and must not be writable by everyone; that refuses. A group with other members that can write one gets
+# a warning only: Homebrew on a Mac often makes its folders writable by the "admin" group.
+programs_are_safe() {
+    BAD=$(find "$@" -maxdepth 0 \( \( ! -user "$ME" ! -user 0 \) -o -perm -o+w \) -print 2>/dev/null) || true
+    if [ -n "$BAD" ]; then
+        P=${BAD%%"$NL"*}
+        if [ -n "$(find "$P" -maxdepth 0 ! -user "$ME" ! -user 0 -print 2>/dev/null)" ]; then
+            echo "ytmusic: $P (the Python program .venv uses) belongs to another account; not running it." >&2
+            echo "         Rebuild .venv with a Python that is yours or the system's:  python3 install.py" >&2
+        else
+            echo "ytmusic: $P (the Python program .venv uses) can be changed by anyone; not running it." >&2
+            echo "         Fix its permissions (chmod o-w), then try again." >&2
+        fi
         return 1
     fi
-    if [ -n "$(find "$P" -maxdepth 0 -perm -o+w 2>/dev/null)" ]; then
-        echo "ytmusic: $P (the Python program .venv uses) can be changed by anyone; not running it." >&2
-        echo "         Fix its permissions (chmod o-w), then try again." >&2
-        return 1
-    fi
-    if [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ]; then
-        GID=$(ls -ldn "$P" 2>/dev/null | awk '{ print $4 }')
-        if ! group_is_only_me "$GID"; then
+    [ -n "$(find "$@" -maxdepth 0 -perm -g+w -print 2>/dev/null)" ] || return 0
+    for P do
+        [ -n "$(find "$P" -maxdepth 0 -perm -g+w 2>/dev/null)" ] || continue
+        if ! group_is_only_me "$(group_of "$P")"; then
             echo "ytmusic: warning: $P (the Python program .venv uses) can be changed by a group with" >&2
             echo "         other members. Running anyway; to stop this warning: chmod g-w \"$P\"" >&2
         fi
-    fi
+    done
     return 0
 }
 
 # python_is_safe LINK: follow .venv/bin/python to the real program (at most 16 links). Every link on the way
 # must belong to you or to root (a link's own permission bits mean nothing); then the real program and the
-# folder it is in must pass program_is_safe. Another account must not be able to swap the Python we start.
+# folder it is in must pass programs_are_safe. Another account must not be able to swap the Python we start.
+# The links are only read (readlink) on the way and all checked together before anything is started.
 python_is_safe() {
+    START=$1
     T=$1
     HOPS=0
+    set --                            # the links on the way
     while [ -L "$T" ]; do
-        if ! owner_is_me_or_root "$T"; then
-            echo "ytmusic: $T (a link to the Python program .venv uses) belongs to another account; not running it." >&2
-            return 1
-        fi
         HOPS=$((HOPS + 1))
         if [ "$HOPS" -gt 16 ]; then
-            echo "ytmusic: $1 leads through more than 16 links; not running it." >&2
+            echo "ytmusic: $START leads through more than 16 links; not running it." >&2
             return 1
         fi
+        set -- "$@" "$T"
         NEXT=$(readlink "$T") || return 1
         case "$NEXT" in
             /*) T=$NEXT ;;
-            *) T=$(dirname "$T")/$NEXT ;;
+            *) T=${T%/*}/$NEXT ;;
         esac
     done
+    if [ "$#" -gt 0 ]; then
+        BAD=$(find "$@" -maxdepth 0 ! -user "$ME" ! -user 0 -print 2>/dev/null) || true
+        if [ -n "$BAD" ]; then
+            echo "ytmusic: ${BAD%%"$NL"*} (a link to the Python program .venv uses) belongs to another account; not running it." >&2
+            return 1
+        fi
+    fi
     if [ ! -f "$T" ]; then
         echo "ytmusic: the Python program .venv uses ($T) is missing; run:  python3 install.py" >&2
         return 1
     fi
-    program_is_safe "$T" && program_is_safe "$(dirname "$T")"
+    FOLDER=${T%/*}
+    programs_are_safe "$T" "${FOLDER:-/}"
 }
 
-for P in "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY"; do
-    path_is_safe "$P" refuse || exit 1
-done
-
 # The program itself is started with -I -S (below), so Python's own start-up files (.pth, sitecustomize) are
-# checked by the entry file BEFORE they run. Checked here is what gets started: the folder holding the Python
-# program (refused if another account could change it), then the program's link and the real program.
-path_is_safe "$DIR/.venv/bin" refuse || exit 1
+# checked by the entry file BEFORE they run. Checked here is what gets started: the package folder, .venv,
+# the entry file, the folder holding the Python program, then the program's link and the real program.
+paths_are_safe refuse "$DIR" "$DIR/.venv" "$DIR/.venv/pyvenv.cfg" "$ENTRY" "$DIR/.venv/bin" || exit 1
 
 PY="$DIR/.venv/bin/python"
 if [ ! -x "$PY" ]; then
@@ -196,15 +241,12 @@ if [ "${1:-}" = "selfcheck" ]; then
         exit 1
     fi
     # The self-check script is run with your rights, so it gets the same check as the entry file.
-    for P in "$DIR/tests" "$DIR/tests/stress_15_4_1.py"; do
-        path_is_safe "$P" refuse || exit 1
-    done
+    paths_are_safe refuse "$DIR/tests" "$DIR/tests/stress_15_4_1.py" || exit 1
     # The self-check starts Python normally (its tests need the libraries), so the environment's start-up
     # files (.pth, sitecustomize) would run before any check of theirs: they are checked here instead.
-    for P in "$DIR"/.venv/lib/python*/site-packages "$DIR"/.venv/lib/python*/site-packages/*.pth \
-             "$DIR"/.venv/lib/python*/site-packages/sitecustomize.* "$DIR"/.venv/lib/python*/site-packages/usercustomize.*; do
-        path_is_safe "$P" refuse || exit 1
-    done
+    paths_are_safe refuse "$DIR"/.venv/lib/python*/site-packages "$DIR"/.venv/lib/python*/site-packages/*.pth \
+        "$DIR"/.venv/lib/python*/site-packages/sitecustomize.* "$DIR"/.venv/lib/python*/site-packages/usercustomize.* \
+        || exit 1
     # cd so the self-check finds its own files whatever folder you started from.
     cd "$DIR"
     # -P: the tests folder is not put first on the search path (it is checked above, but need not be trusted twice).

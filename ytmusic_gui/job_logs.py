@@ -13,7 +13,7 @@ import time
 from typing import Optional
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFontDatabase, QHideEvent, QShowEvent
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
@@ -108,7 +108,7 @@ class JobLogWindow(QDialog):
         self.activateWindow()
         self.refresh()
 
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt's name
         """Start the Live timer when the window appears.
 
         Called by: Qt, when the window is shown.
@@ -116,7 +116,7 @@ class JobLogWindow(QDialog):
         super().showEvent(event)
         self._live_changed(self.live.isChecked())
 
-    def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name
+    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802 - Qt's name
         """Stop the Live timer when the window is hidden (nothing is re-read then).
 
         Called by: Qt, when the window is hidden.

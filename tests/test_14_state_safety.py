@@ -428,7 +428,8 @@ check("the launcher program's yt-dlp child starts Python with -I -c and a short 
       and "env=child_env()" in inspect.getsource(_ytdl_launcher12.resolve))
 check("the self-check, which starts Python normally, refuses unsafe .pth and sitecustomize files first",
       "site-packages/*.pth" in text12 and "sitecustomize.*" in text12 and "usercustomize.*" in text12)
-check("the self-check checks tests/ before running it", 'path_is_safe "$P" refuse' in text12 and "$DIR/tests/stress_" in text12)
+check("the self-check checks tests/ before running it",
+      'paths_are_safe refuse "$DIR/tests" "$DIR/tests/stress_15_4_1.py"' in text12)
 shell12 = subprocess.run(["sh", "-n", str(launcher)], capture_output=True, text=True)
 check("the launcher is valid shell", shell12.returncode == 0, shell12.stderr)
 

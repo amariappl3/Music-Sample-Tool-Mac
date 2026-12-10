@@ -1450,7 +1450,8 @@ try:
         path.write_text("an editor save on an old version", encoding="utf-8")
         check("... but never over a version changed somewhere else since (said in the log)",
               wait_until(lambda: "was not taken" in win.log.toPlainText())
-              and note_text(edited_key) == "changed in a terminal meanwhile")
+              and note_text(edited_key) == "changed in a terminal meanwhile",
+              f"note now {note_text(edited_key)!r}; log ends {win.log.toPlainText()[-160:]!r}")
     win._settings.notes_editor = "built-in"
     nb.popout.close()
     nb.pop_out()

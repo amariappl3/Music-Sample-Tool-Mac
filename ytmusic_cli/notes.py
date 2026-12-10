@@ -163,6 +163,23 @@ def clean_note_text(text: str) -> str:
     return text
 
 
+def _next_stamp(old: Optional[dict[str, Any]]) -> float:
+    """The `updated` time for a new save of a note whose stored entry is `old` (None: a new note).
+
+    The stamp is also the note's version: a window saves only if it still matches (NotesStore.set's
+    `expected`). The clock in milliseconds alone gave two saves in the same millisecond the same stamp,
+    so a change made elsewhere went unnoticed (207 of 300 back-to-back saves in a test). So the stamp is
+    the clock, but always at least 1 ms after the old one (also when the clock was set back). The caller
+    holds the notes lock, so no two saves can read the same old stamp.
+    Called by: NotesStore.set().
+    """
+    now = round(time.time(), 3)
+    before = (old or {}).get("updated")
+    if isinstance(before, (int, float)) and not isinstance(before, bool) and now <= before:
+        return round(before + 0.001, 3)
+    return now
+
+
 class NotesStore:
     """notes.json: read on every call (the window and a terminal may both write it), written atomically.
 
@@ -283,7 +300,7 @@ class NotesStore:
                     raise YTMusicWrapperError(f"You have {_MAX_NOTES:,} notes, the most kept. "
                                               "Delete some first.")
                 notes[key] = {"title": title or (old or {}).get("title", ""), "text": text,
-                              "updated": round(time.time(), 3)}
+                              "updated": _next_stamp(old)}
                 saved = Note(key, notes[key]["title"], text, notes[key]["updated"])
             body = (json.dumps({"format": 1, "notes": notes}, ensure_ascii=False, indent=1) + "\n").encode("utf-8")
             if len(body) > _MAX_NOTES_BYTES:

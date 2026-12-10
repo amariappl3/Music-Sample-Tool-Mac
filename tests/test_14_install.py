@@ -308,7 +308,7 @@ def main() -> int:
     fake_python(site_case / ".venv" / "bin" / "python")
     site_dir = site_case / ".venv/lib/python3.14/site-packages"
     check("7m1 for ordinary commands the launcher leaves start-up files to the entry file (it only looks at them for the self-check)",
-          'path_is_safe "$DIR/.venv/bin" refuse' in launcher_src and 'python_is_safe "$PY"' in launcher_src
+          '"$DIR/.venv/bin" || exit 1' in launcher_src and 'python_is_safe "$PY"' in launcher_src
           and "site-packages/*.pth" in launcher_src
           and launcher_src.index("site-packages/*.pth") > launcher_src.index('if [ "${1:-}" = "selfcheck" ]'))
     site_dir.joinpath("evil.pth").chmod(0o666)

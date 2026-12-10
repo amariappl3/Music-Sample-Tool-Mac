@@ -24,7 +24,7 @@ from .constants import (
     YTMusicWrapperError, _DL_LOG_MAX_BYTES, _DL_LOG_PREFIX, _DL_LOG_SUFFIX,
     _DL_NOTE_LIFETIME, _DL_NOTES_PER_JOB,
 )
-from .hardening import _clamp_text, _private_state_dir, _read_small_file, _trace
+from .hardening import _clamp_text, _private_state_dir, _read_small_file, _trace, redact_secrets
 
 _SHORT_NOTE_MAX = 300      # characters of a note kept in the report
 _LOG_LINE_MAX = 2000       # characters of one line in the job log
@@ -92,7 +92,9 @@ def note(text: str, *, secrets: tuple[str, ...] = ()) -> None:
     """Report one warning: to the terminal, or to the running job's report and log.
 
     `secrets` are exact strings (such as an AcoustID key) replaced by
-    [hidden] before anything is stored. A job note that cannot reach its log
+    [hidden] before anything is stored; then hardening.redact_secrets() hides
+    every registered secret and anything secret-shaped (tokens, cookie and
+    Authorization headers, secret URL parameters). A job note that cannot reach its log
     file says why, in the report, so the loss is never silent.
     Called by: tagging._sidecar_fingerprint_lookup(), download._check_tags_with_acoustid().
     """
@@ -100,6 +102,7 @@ def note(text: str, *, secrets: tuple[str, ...] = ()) -> None:
     for secret in secrets:
         if len(secret) >= 4:
             redacted = redacted.replace(secret, _HIDDEN)
+    redacted = redact_secrets(redacted)
     current = getattr(_local, "job", None)
     if current is None:
         print(redacted, file=sys.stderr)          # no job running: the terminal, with secrets hidden too

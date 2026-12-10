@@ -14,9 +14,13 @@ choices), background (checks an answer), download (carries it out).
 """
 
 import re
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from .constants import _MAX_INPUT
+from .hardening import _clamp_text
+
+if TYPE_CHECKING:
+    from .download_types import Question
 
 # (key, label, needs AcoustID). The order is the order of the numbers on the menu.
 MENU: tuple[tuple[str, str, bool], ...] = (
@@ -70,3 +74,20 @@ def custom_tags(value: Any) -> tuple[Optional[dict[str, Any]], str]:
         return None, "the custom track number must be a whole number from 0 to 999"
     tags["track_number"] = number
     return tags, ""
+
+
+def _question_signature(question: "Question") -> Optional[str]:
+    """A short key that is the same for questions about the SAME problem, else None.
+
+    "exists" and "tags" questions are one problem each; a "login" question
+    also needs the same reason (age check, 403 ...), because a login may fix
+    one and not the other. A "failed" question has no key: it always waits
+    for your own answer, so a saved answer is never applied to it.
+    Called by: DownloaderSession.answer_question(),
+    DownloaderSession._apply_saved_answers_locked(), DownloaderSession.status().
+    """
+    if question.kind == "failed":
+        return None
+    if question.kind == "login":
+        return "login:" + _clamp_text(str(question.detail.get("reason") or ""), 120)
+    return question.kind

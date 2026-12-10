@@ -44,6 +44,10 @@ REQUIREMENTS_IN = PROJECT / "requirements.in"
 # One lock per system: a library's files (and so their hashes) differ between
 # Linux and a Mac, and a Mac needs two more libraries (psutil, keyring). 14.1.3_Mac.
 LOCK = PROJECT / ("requirements-macos.lock" if sys.platform == "darwin" else "requirements.lock")
+# A user's own lock (git-ignored, never touched by an update): requirements.local.in -> requirements.local.lock.
+LOCAL_IN = PROJECT / "requirements.local.in"
+LOCAL_LOCK = PROJECT / "requirements.local.lock"
+MAIN_HASH_PREFIX = "# main-requirements-sha256: "      # records which requirements.in a local lock was made from
 
 
 def check_target() -> Path:
@@ -61,7 +65,9 @@ def check_target() -> Path:
         path = Path(named)
         if path.is_absolute() and path.is_file() and not path.is_symlink():
             return path
-        print(f"YTMUSIC_LOCK_FILE names {named!r}, which is not a regular file; using {LOCK.name}.")
+        print(f"YTMUSIC_LOCK_FILE names {named!r}, which is not a regular file; using the project's lock.")
+    if LOCAL_LOCK.is_file() and not LOCAL_LOCK.is_symlink():
+        return LOCAL_LOCK                                   # order: YTMUSIC_LOCK_FILE, local lock, requirements.lock
     return LOCK
 
 
@@ -141,15 +147,20 @@ def download_hash(name: str, version: str, folder: Path) -> tuple[str, str]:
     return files[0].name, digest
 
 
-def write_lock(pins: dict[str, str], hashes: dict[str, tuple[str, str]]) -> None:
-    """Write requirements.lock in the format `pip install --require-hashes` reads."""
+def write_lock(pins: dict[str, str], hashes: dict[str, tuple[str, str]], target: Path = LOCK,
+               source: Path = REQUIREMENTS_IN) -> None:
+    """Write `target` (requirements.lock, or with --local requirements.local.lock) as `pip install --require-hashes` reads it.
+
+    A local lock also records the sha256 of requirements.in, so an update can tell when the main list changed under it.
+    """
     lines = [
-        f"# {LOCK.name}: exact versions and file hashes of every library this tool runs.",
-        "# Written by tools/lock_dependencies.py from requirements.in. Do not edit by hand:",
+        f"# {target.name}: exact versions and file hashes of every library this tool runs.",
+        f"# Written by tools/lock_dependencies.py from {source.name}. Do not edit by hand:",
         "# run that tool again after upgrading a library.",
         f"# Made {time.strftime('%Y-%m-%d %H:%M')} with Python {platform.python_version()} "
         f"on {platform.system()} {platform.machine()}.",
-        f"# Install exactly this:  pip install --require-hashes -r {LOCK.name}",
+        f"# Install exactly this:  pip install --require-hashes -r {target.name}",
+        *([f"{MAIN_HASH_PREFIX}{hashlib.sha256(REQUIREMENTS_IN.read_bytes()).hexdigest()}"] if target != LOCK else []),
         "",
     ]
     for name in sorted(pins):
@@ -157,7 +168,7 @@ def write_lock(pins: dict[str, str], hashes: dict[str, tuple[str, str]]) -> None
         lines.append(f"{name}=={pins[name]} \\")
         lines.append(f"    --hash=sha256:{digest}")
         lines.append(f"    # {file_name}")
-    LOCK.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def read_lock(path: Path) -> dict[str, str]:
@@ -199,10 +210,17 @@ def main() -> int:
     """Lock or check, as the command line says."""
     ap = argparse.ArgumentParser(description="Write or check requirements.lock (see the top of this file).")
     ap.add_argument("--check", action="store_true", help="offline: compare what is installed with the lock")
+    ap.add_argument("--local", action="store_true",
+                    help="make requirements.local.lock from requirements.local.in (your own setup; git-ignored; "
+                         "install.py then uses it instead of requirements.lock)")
     opt = ap.parse_args()
     if opt.check:
         return check(check_target())
-    pins, problems = installed_closure(read_requirements_in(REQUIREMENTS_IN))
+    source, target = (LOCAL_IN, LOCAL_LOCK) if opt.local else (REQUIREMENTS_IN, LOCK)
+    if opt.local and not source.is_file():
+        print(f"{source.name} is missing. Make it first: list the libraries you want (start from requirements.in).")
+        return 1
+    pins, problems = installed_closure(read_requirements_in(source))
     if problems:
         print("Fix these first (install what requirements.in needs):")
         for p in problems:
@@ -214,8 +232,9 @@ def main() -> int:
         for name, version in sorted(pins.items()):
             hashes[name] = download_hash(name, version, Path(tmp))
             print(f"  {name}=={version}  {hashes[name][1][:16]}...  ({hashes[name][0]})")
-    write_lock(pins, hashes)
-    print(f"Wrote {LOCK}. Commit it, and install with:  pip install --require-hashes -r {LOCK.name}")
+    write_lock(pins, hashes, target, source)
+    print(f"Wrote {target}. " + ("It is yours: git ignores it and updates leave it alone."
+                                 if opt.local else "Commit it, ") + f"Install with:  pip install --require-hashes -r {target.name}")
     return 0
 
 

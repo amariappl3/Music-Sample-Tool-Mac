@@ -23,6 +23,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Callable, Optional
 
 from .constants import (
@@ -544,7 +545,7 @@ class _Busy(Exception):
 
 
 @contextlib.contextmanager
-def _locked(source: Path, before: os.stat_result):
+def _locked(source: Path, before: os.stat_result) -> Iterator[None]:
     """Hold an exclusive lock on `source` while it is converted; raises _Busy when someone else holds it.
 
     The lock is flock() on the file itself, so there is no lock file to leave behind: the system drops it

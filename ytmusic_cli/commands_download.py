@@ -19,7 +19,7 @@ from .constants import (
     YTMusicWrapperError, quality_problem,
 )
 from .hardening import (
-    _clamp_text, _looks_like_id_or_url, _validate_prompt_input, episode_video_id, extract_id, song_url,
+    _clamp_text, _looks_like_id_or_url, _safe_int, _validate_prompt_input, episode_video_id, extract_id, song_url,
 )
 from .tagging import _acoustid_ready, _ask_custom_metadata
 from .downloader_state import _notice_active, _notice_set
@@ -36,6 +36,7 @@ from .download_types import TrackTask
 from .login_errors import _classify_error, _COOKIE_FALLBACK_BROWSER
 from .storage import library_root_from_arg
 from .ytmusic_api import YouTubeMusic
+from .overrides import active_customisations
 from .downloader_client import _dl_request, _load_reports, _QUESTION_CHOICES, question_choices
 from .commands_player import _podcast_target, _print_json, _print_partial_matches
 from .commands_queue import _album_report, _complete_album
@@ -454,6 +455,14 @@ def _describe_question(q: dict[str, Any]) -> str:
     title = _clamp_text(q.get("title") or "(untitled)", 120)
     raw_detail = q.get("detail")
     detail = raw_detail if isinstance(raw_detail, dict) else {}
+    if q.get("kind") == "upload":
+        names = [f'"{_clamp_text(str(n), 80)}"' for n in (detail.get("files") or [])[:5]]
+        raw_count = detail.get("count")
+        count = raw_count if isinstance(raw_count, int) and not isinstance(raw_count, bool) else len(names)
+        more = f" and {count - len(names)} more" if count > len(names) else ""
+        return (f"Upload job {detail.get('job')}: {count} file(s) were not uploaded "
+                f"({_clamp_text(detail.get('error') or 'unknown error', 200)}): {', '.join(names)}{more}. "
+                "If you signed in again, made room in Drive or the network is back, try them again.")
     if q.get("kind") == "failed":
         error_text = _clamp_text(detail.get("error") or "unknown error", 200)
         # The error alone ("Requested format is not available") sends people to the wrong fix, so the
@@ -486,7 +495,7 @@ def _ask_waiting_questions() -> None:
       - a question your saved answer already covers is never asked;
       - Enter leaves a question for later (not asked again this time).
     After each answer you may SAVE it for every question about the same
-    problem (_question_signature). Five wrong answers in a row, or the end
+    problem (answers._question_signature). Five wrong answers in a row, or the end
     of the input, stop the asking.
     Called by: _cmd_download_status().
     """
@@ -509,7 +518,7 @@ def _ask_waiting_questions() -> None:
         offered = _login_offered()[0] if q["kind"] == "login" else ""
         numbers = tuple(str(i) for i in range(1, len(choices) + 1))
         print("\n" + "=" * 60)
-        print("A DOWNLOAD NEEDS YOUR ANSWER")
+        print("AN UPLOAD NEEDS YOUR ANSWER" if q["kind"] == "upload" else "A DOWNLOAD NEEDS YOUR ANSWER")
         print("=" * 60)
         print(_describe_question(q))
         for number, (key, label) in zip(numbers, choices):
@@ -598,6 +607,10 @@ def _send_answer(q: dict[str, Any], key: str, apply_all: bool,
     if reply is not None and reply.get("ok") and "login" in answer:
         _hand_over_unlocked(answer["login"])
     if reply is not None and reply.get("ok"):
+        if q.get("kind") == "upload":
+            return "ok", ("Answered. Upload thread 4 sends those files again; follow it with "
+                          f"{PROG} download --status." if key == "retry"
+                          else "Skipped: those files are reported as not uploaded.")
         return "ok", ("Answered and saved: questions with the same problem are answered for you."
                       if reply.get("saved") else "Answered. Download thread 3 will carry it out.")
     if "already answered" in error:
@@ -695,19 +708,30 @@ def _status_lines(reply: Optional[dict[str, Any]]) -> list[str]:
     is not running. Every text from the downloader is cleaned and cut short.
     Called by: _cmd_download_status(), services.download_status().
     """
+    custom = [f"Customised: {line}" for line in active_customisations()]
     if reply is None:
-        return ["The background downloader is not running, so nothing is queued."]
-    lines = ["Background downloader: running"]
+        return ["The background downloader is not running, so nothing is queued.", *custom]
+    lines = ["Background downloader: running", *custom]
     for thread in reply.get("threads") or []:
         running = thread.get("running")
         state = f'downloading "{_clamp_text(str(running), 120)}"' if running else "idle"
         lines.append(f"  Download thread {thread.get('thread')}: {state}; "
                      f"{thread.get('waiting', 0)} track(s) waiting")
-    questions = [q for q in reply.get("questions") or [] if isinstance(q, dict)]
-    waiting = _waiting_questions(reply)
+    uploads = reply.get("uploads")
+    if isinstance(uploads, dict) and (uploads.get("busy") or uploads.get("waiting_jobs")):
+        sending = uploads.get("running")
+        lines.append("  Upload thread 4: " + (f'uploading "{_clamp_text(str(sending), 120)}" ({_safe_int(uploads.get("percent"))}%)'
+                                              if sending else "starting") + f"; {_safe_int(uploads.get('waiting_jobs'))} more job(s) waiting"
+                     + " (download thread 2 waits until uploads finish)")
+    questions = [q for q in reply.get("questions") or [] if isinstance(q, dict) and q.get("kind") != "upload"]
+    waiting = [q for q in _waiting_questions(reply) if q.get("kind") != "upload"]
     queued = len(questions) - len(waiting)
     lines.append(f"  Download thread 3: {len(waiting)} question(s) waiting for your answer"
                  + (f"; {queued} answered and queued" if queued else ""))
+    upload_waiting = len(_waiting_questions(reply)) - len(waiting)
+    if upload_waiting:
+        lines.append(f"  Upload thread 4: {upload_waiting} job(s) with files that were not uploaded, "
+                     "waiting for your answer (retry or skip)")
     if reply.get("held"):
         lines.append(f"  {reply['held']} track(s) waiting for a free spot")
     if type(reply.get("deferrable")) is int and reply["deferrable"] > 0:
@@ -721,10 +745,24 @@ def _status_lines(reply: Optional[dict[str, Any]]) -> list[str]:
             lines.append(f"  Saved answer: {_clamp_text(str(rule.get('answer')), 20)} for every "
                          f"\"{_clamp_text(str(rule.get('same_as')), 140)}\" question")
     for job in reply.get("jobs") or []:
+        unit = "files" if job.get("direction") == "up" else "tracks"
         lines.append(f"  Job {job.get('id')} ({_clamp_text(str(job.get('kind')), 20)}): "
-                     f"{job.get('done')} of {job.get('total')} tracks finished"
+                     f"{job.get('done')} of {job.get('total')} {unit} finished"
                      + (f", {job.get('parked')} waiting for an answer" if job.get("parked") else ""))
     return lines
+
+
+def _cmd_transfer(args: argparse.Namespace, use_json: bool) -> int:
+    """The `transfer` command: --status (the default), --log JOB or --stop, for downloads AND Drive uploads.
+
+    The same three actions as `download --status`, `--log` and `--stop`, under a name that fits uploads too.
+    Called by: _run_module_command().
+    """
+    if getattr(args, "job_log", None) is not None:
+        return _cmd_download_log(args.job_log, use_json)
+    if getattr(args, "stop", False):
+        return _cmd_download_stop(use_json)
+    return _cmd_download_status(use_json, getattr(args, "outdir", None))
 
 
 def _cmd_download_status(use_json: bool, outdir: Optional[str] = None) -> int:
@@ -748,6 +786,7 @@ def _cmd_download_status(use_json: bool, outdir: Optional[str] = None) -> int:
             later = {"error": _clamp_text(str(exc), 300)}
         _print_json({"running": reply is not None,
                      "status": ({k: v for k, v in reply.items() if k != "ok"} if reply else None),
+                     "customisations": active_customisations(),
                      "saved_for_later": later,
                      "reports": reports, "default_format": saved_download_format(),
                      "default_quality": {fmt: saved_download_quality(fmt) for fmt in AUDIO_QUALITIES}})

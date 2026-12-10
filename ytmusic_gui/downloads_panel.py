@@ -3,6 +3,7 @@
 Overview: Beginner Guide, chapter "ytmusic_gui/downloads_panel.py".
 """
 
+from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QTimer, Qt, Signal
@@ -23,9 +24,11 @@ from .common import (
     text_box,
 )
 from .job_logs import JobLogWindow
+from .upload_dialog import UploadDialog
 from .workers import JobRunner
 
 _REFRESH_MS = 3000
+_CONFIRM_LINES = 25        # the most lines of the upload check shown in its yes/no box (all go to the log)
 
 
 def _ask_custom_tags(parent: QWidget, defaults: dict[str, object]) -> Optional[dict[str, object]]:
@@ -80,6 +83,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         super().__init__(parent)
         self._work, self._poll, self._report, self._login = work, poll, report, login
         self._client: Optional[services.YouTubeMusic] = None
+        self._root: Optional[Path] = None              # the window's library folder (set_ready); uploads check against it
         self._later = services.SavedForLater()
         self._deferrable = 0
         self._questions: list[services.DownloadQuestion] = []
@@ -175,6 +179,9 @@ class DownloadsPanel(QWidget, DeferredRefresh):
                                          "the wait is not over")
         self.later_clear_button = QPushButton("Clear saved")
         self.later_clear_button.setToolTip("Forget everything saved for later (download --later-clear)")
+        self.upload_button = QPushButton("Upload to Drive ...")
+        self.upload_button.setToolTip("Choose audio files or a folder and upload them to your Google Drive "
+                                      "(gdrive upload). Sign in first on the Logins page.")
         self.stop_button = QPushButton("Stop downloader")
         self.stop_button.setToolTip("Drop the tracks not started yet and the waiting questions; "
                                     "a track being downloaded finishes first")
@@ -192,7 +199,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         top.addWidget(self.download_button)
         buttons = QHBoxLayout()
         for button in (self.answer_button, self.refresh_button, self.logs_button, self.later_save_button,
-                       self.later_run_button, self.later_clear_button, self.stop_button):
+                       self.later_run_button, self.later_clear_button, self.upload_button, self.stop_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
         layout = QVBoxLayout(self)
@@ -219,12 +226,19 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         self.later_run_button.clicked.connect(self.queue_saved)
         self.later_clear_button.clicked.connect(self.clear_saved)
         self.logs_button.clicked.connect(self.open_logs)
+        self.upload_button.clicked.connect(self.upload_to_drive)
         self.default_button.clicked.connect(self.make_default)
         self.audio_format.currentIndexChanged.connect(lambda _i: self._fill_qualities())
         self.audio_quality.currentIndexChanged.connect(lambda _i: self._update_buttons())
-    def set_ready(self, client: Optional[services.YouTubeMusic]) -> None:
-        """Called by MainWindow once the YouTube Music client is ready; starts the refresh timer."""
+    def set_ready(self, client: Optional[services.YouTubeMusic], root: Optional[Path] = None) -> None:
+        """Called by MainWindow once the YouTube Music client and library folder are ready; starts the refresh timer.
+
+        Upload to Drive needs the library folder (the checks keep uploads inside it), not the client, so it
+        is enabled by `root` alone.
+        """
         self._client = client
+        self._root = root
+        self.upload_button.setEnabled(root is not None)
         for widget in (self.target, self.kind, self.audio_format, self.audio_quality,
                        self.download_button):
             widget.setEnabled(client is not None)
@@ -486,6 +500,60 @@ class DownloadsPanel(QWidget, DeferredRefresh):
             album_fill=album_fill, video=video, skip_existing=skip_existing, never_ask=never_ask,
             login=login, order=order), done, failed, "Download")
 
+    # ---- uploading to Google Drive (gdrive upload) -------------------------
+    # Three steps, as in the terminal: choose (UploadDialog), check and show what would go
+    # (services.gdrive_upload_preview, the command's lines before its question), then, only on Yes,
+    # queue it (services.gdrive_upload, which checks again). Both checks run on the work runner: they
+    # read the keyring and every file, and ffprobe is never run on the window's thread.
+
+    def upload_to_drive(self) -> None:
+        """Choose what to upload, check it, ask, then hand it to the background downloader's upload thread.
+
+        Called by: Qt (a slot connected in DownloadsPanel._connect_signals()).
+        """
+        root = self._root
+        if root is None:
+            self._report("Wait until the window is ready (the library is being opened).", True)
+            return
+        dialog = UploadDialog(root, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        options = {**dialog.choices().as_kwargs(), "outdir": str(root)}
+
+        def checked(lines: list[str]) -> None:
+            """Window part: every line goes to the message log; ask with them (shortened if very long), then queue.
+
+            Called by: JobRunner, on the window's thread, when the check that upload_to_drive() submitted ends.
+            """
+            self._report("\n".join(lines), False)
+            shown = lines if len(lines) <= _CONFIRM_LINES else [
+                *lines[:_CONFIRM_LINES], f"... and {len(lines) - _CONFIRM_LINES} more line(s), all in the message log."]
+            if not ask_yes_no(self, "Upload to Google Drive",
+                              "\n".join([*shown, "", "Upload these files to your Google Drive?"])):
+                self._report("Cancelled; nothing was uploaded.", False)
+                return
+            self._work.submit(lambda: services.gdrive_upload(**options), queued, failed, "Upload to Drive")
+
+        def queued(lines: list[str]) -> None:
+            """Window part: say the job number (the last line), then show it in the status list.
+
+            Called by: JobRunner, on the window's thread, when the upload that checked() submitted is queued.
+            """
+            self._report(lines[-1] + " Follow it here, or with: download --status", False)
+            self.refresh()
+
+        def failed(message: str, bug: bool) -> None:
+            """Window part: show why nothing was checked or queued (not signed in, no audio, a cap, a refusal).
+
+            Called by: JobRunner, on the window's thread, when the check or the upload that upload_to_drive()
+            or checked() submitted fails.
+            """
+            self._report(message, True)
+            self.refresh()
+
+        self._report("Checking the files to upload ...", False)
+        self._work.submit(lambda: services.gdrive_upload_preview(**options), checked, failed, "Check files to upload")
+
     # ---- answering ---------------------------------------------------------
 
     def answer_selected(self) -> None:
@@ -500,7 +568,8 @@ class DownloadsPanel(QWidget, DeferredRefresh):
         question = next((q for q in self._questions if q.id == wanted), None)
         if question is None:
             return
-        picked = ask_choice(self, "A download needs your answer", question.text,
+        heading = "An upload needs your answer" if question.kind == "upload" else "A download needs your answer"
+        picked = ask_choice(self, heading, question.text,
                             [label for _key, label in question.choices],
                             check_text=("Use this answer for every question with the same "
                                         "problem, now and later in this session")

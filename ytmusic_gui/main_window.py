@@ -729,7 +729,7 @@ class MainWindow(QMainWindow):
             self._library_root = root
             self.search.set_ready(client, root)
             self.queue.set_ready(root)
-            self.downloads.set_ready(client)
+            self.downloads.set_ready(client, root)
             self.browse.set_ready(client)
             self.convert.set_ready(root)
             self.logins.refresh()

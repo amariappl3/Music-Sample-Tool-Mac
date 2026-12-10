@@ -20,6 +20,7 @@ from typing import Any, Optional
 from .constants import (
     _LATER_MAX_HOURS, _LATER_MAX_TRACKS, _LATER_MIN_HOURS, _LATER_NAME, YTMusicWrapperError,
 )
+from .download_requests import _task_from_dict    # the one track check (it imports nothing from here: no cycle)
 from .download_types import TrackTask
 from .hardening import _clamp_text, _ensure_not_symlink, _load_json_status, _trace
 from .state_files import _may_replace, _write_json_atomic
@@ -70,8 +71,7 @@ def _read_locked(root: Path) -> tuple[str, LaterList]:
     The time is kept within a week of now, so a hostile or damaged file cannot park the list for ever.
     Called by: later_load(), later_add(), later_remove(), later_clear().
     """
-    from .background import _task_from_dict          # the one place that checks a track; imported here
-    status, raw = _load_json_status(_later_path(root))   # because background.py imports this module
+    status, raw = _load_json_status(_later_path(root))
     if status == "ok" and not isinstance(raw, dict):
         status = "damaged"
     if status != "ok" or not isinstance(raw, dict):

@@ -12,6 +12,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any, NamedTuple, Optional
 
 from .constants import (
@@ -400,7 +401,7 @@ class YouTubeMusic:
             return None
         return self._library.lookup(vid)
 
-    def _call(self, func, endpoint_key: str, *args, **kwargs):
+    def _call(self, func: Callable[..., Any], endpoint_key: str, *args: Any, **kwargs: Any) -> Any:
         """Make one ytmusicapi call with budget check, pause and retries.
 
             func           the ytmusicapi method to call

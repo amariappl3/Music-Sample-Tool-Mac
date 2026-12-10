@@ -28,7 +28,7 @@ from ytmusic_cli.models import SearchResult  # noqa: E402
 from ytmusic_cli.ui import TerminalUI, set_ui  # noqa: E402
 from ytmusic_cli.constants import YTMusicWrapperError  # noqa: E402
 from ytmusic_cli.download_types import TrackTask, _TrackNames  # noqa: E402
-from ytmusic_cli.background import _task_from_dict  # noqa: E402
+from ytmusic_cli.download_requests import _task_from_dict  # noqa: E402
 
 fails: list[str] = []
 

@@ -162,6 +162,10 @@ def main() -> int:
           and tool.is_version_named("stress_1_2_3.py", "1.2.3") and tool.is_version_named("test_1_2_3.py", "1.2.3")
           and not tool.is_version_named("test_14_gui.py", "1.2.3") and not tool.is_version_named("1.2.30_Linux.py", "1.2.3")
           and not tool.is_version_named("README.md", "1.2.3"))
+    check("1d2 a suffixed test file (test_1_2_3_sync.py) is renamed too, as its mentions are rewritten",
+          tool.is_version_named("test_1_2_3_sync.py", "1.2.3") and tool.is_version_named("test_1_2_3_later.py", "1.2.3")
+          and not tool.is_version_named("test_1_2_30_sync.py", "1.2.3") and not tool.is_version_named("test_1_2_3_X.py", "1.2.3")
+          and not tool.is_version_named("test_1_2_3_.py", "1.2.3"))
     check("1e versions compare as numbers", tool.version_key("1.2.10") > tool.version_key("1.2.9")
           and tool.version_key("2.0.0") > tool.version_key("1.99.99"))
     check("1f updates/ and CHANGELOG.md are history; other files are not",

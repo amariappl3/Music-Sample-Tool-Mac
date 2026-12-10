@@ -54,7 +54,7 @@ def _postprocessor_classes() -> tuple[Any, Any]:
             "\uFF02": '"', "\uFF5C": "|",
         }
 
-        def run(self, information):
+        def run(self, information: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
             """Replace look-alike and unsafe characters in the title.
 
             Called by: yt-dlp, as a pre_process step (registered by _download_once with add_post_processor).
@@ -69,7 +69,7 @@ def _postprocessor_classes() -> tuple[Any, Any]:
 
     class _LiteralMetadataPP(yt_dlp.postprocessor.PostProcessor):  # type: ignore[name-defined]  # yt-dlp is loaded at run time
         """yt-dlp plugin step: force our own artist/album/title/track tags."""
-        def __init__(self, downloader, values):
+        def __init__(self, downloader: Any, values: dict[str, str]) -> None:
             """Remember the tag values to write (`values`: tag name -> text).
 
             Called by: _download_once, which builds it with the tag values and registers it with add_post_processor.
@@ -77,7 +77,7 @@ def _postprocessor_classes() -> tuple[Any, Any]:
             super().__init__(downloader)
             self._values = {f"meta_{k}": _safe_metadata_value(v) for k, v in values.items()}
 
-        def run(self, information):
+        def run(self, information: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
             """Copy the remembered tags into yt-dlp's info for the tagging step.
 
             Called by: yt-dlp, as a pre_process step (registered by _download_once with add_post_processor).
