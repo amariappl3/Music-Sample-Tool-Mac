@@ -51,6 +51,7 @@ client_mod = importlib.import_module("ytmusic_cli.gdrive_client")
 queue_mod = importlib.import_module("ytmusic_cli.gdrive_queue")
 files_mod = importlib.import_module("ytmusic_cli.gdrive_files")
 trash_mod = importlib.import_module("ytmusic_cli.local_trash")
+trash_mod._on_mac = lambda: False   # these checks are the freedesktop layout; 1r-1u check the Mac branch
 background = importlib.import_module("ytmusic_cli.background")
 commands_gdrive = importlib.import_module("ytmusic_cli.commands_gdrive")
 convert = importlib.import_module("ytmusic_cli.convert")
@@ -142,6 +143,7 @@ usb_file4 = plain(drive_top / "Music", "z.mp3")
 check("1n a .Trash that is a link is NOT used", trash_mod.trash_file(usb_file4).parent.parent.name == f".Trash-{uid}")
 
 importlib.reload(trash_mod)
+trash_mod._on_mac = lambda: False   # these checks are the freedesktop layout; 1r-1u check the Mac branch
 queue_mod.trash_file = trash_mod.trash_file
 evil = _TMP / "evilhome"
 evil.mkdir()
@@ -190,6 +192,7 @@ err = raises(trash_mod.trash_file, src10, None, home_trash=mac_trash)
 check("1u on a Mac a file on another drive is KEPT, and the message says so",
       err is not None and src10.exists() and "it was kept" in str(err), str(err))
 importlib.reload(trash_mod)
+trash_mod._on_mac = lambda: False   # these checks are the freedesktop layout; 1r-1u check the Mac branch
 queue_mod.trash_file = trash_mod.trash_file
 
 

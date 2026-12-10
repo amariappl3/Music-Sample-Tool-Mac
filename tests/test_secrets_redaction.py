@@ -211,6 +211,7 @@ real_locked = keyring_logins._keyring_locked
 keyring_logins._require_keyring_tools = lambda: None          # section 10 tests the real check
 keyring_logins._secret_tool = fake
 keyring_logins._keyring_locked = lambda: fake.locked
+keyring_logins.IS_MAC = False   # the stand-in is secret-tool; on a Mac the Keychain branch is checked by tests/test_keychain_secrets.py
 token = json.dumps({"access_token": "CANARYtok-" + "a" * 30, "refresh_token": "CANARYref-" + "b" * 30}).encode()
 keyring_logins.save_secret("gdrive-token", token)
 check("7a stored text is base64, not the raw token", b"CANARYtok" not in next(iter(fake.items.values())))

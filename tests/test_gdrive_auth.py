@@ -147,6 +147,7 @@ google = FakeGoogle()
 keyring_logins._require_keyring_tools = lambda: None
 keyring_logins._secret_tool = keyring
 keyring_logins._keyring_locked = lambda: keyring.locked
+keyring_logins.IS_MAC = False   # the stand-in is secret-tool; on a Mac the Keychain branch is checked by tests/test_keychain_secrets.py
 gdrive_auth._require_keyring_tools = lambda: None
 gdrive_auth._session = lambda: google
 clock = [1_000_000.0]

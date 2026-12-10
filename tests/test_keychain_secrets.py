@@ -126,5 +126,35 @@ macos.keychain_backend_ok = lambda: (True, "")
 check("4d _require_keyring_tools passes once the backend is the Keychain (no secret-tool needed)",
       raises(kl._require_keyring_tools) is None)
 
+# ---------------------------------------------------------------- the lock, as on a Mac (no XDG_RUNTIME_DIR)
+# Every token refresh holds secret_lock(); a Mac has no XDG_RUNTIME_DIR, so its lock lives in the private
+# per-user temp folder (macos.user_temp_dir, $TMPDIR under /var/folders), else ~/.cache/ytmusic-cli.
+os.environ.pop("XDG_RUNTIME_DIR", None)
+mac_tmp = ROOT / "var-folders-T"
+mac_tmp.mkdir(mode=0o700)
+real_user_temp = hardening.user_temp_dir
+hardening.user_temp_dir = lambda: mac_tmp
+hardening._private_state_dir.cache_clear()   # found once per process
+try:
+    with kl.secret_lock("gdrive"):
+        held = sorted(p.name for p in mac_tmp.rglob(".secret-*.lock"))
+    err = None
+except YTMusicWrapperError as exc:
+    held, err = [], exc
+check("5a without XDG_RUNTIME_DIR the lock works, in the Mac's private temp folder",
+      err is None and held == [".secret-gdrive.lock"], f"{err} {held}")
+hardening.user_temp_dir = lambda: None
+hardening._private_state_dir.cache_clear()
+try:
+    with kl.secret_lock("gdrive"):
+        pass
+    err = None
+except YTMusicWrapperError as exc:
+    err = exc
+check("5b ... and with no usable temp folder either, it falls back to ~/.cache (still a lock, never a failure)",
+      err is None and (ROOT / "home" / ".cache" / "ytmusic-cli" / ".secret-gdrive.lock").is_file(), str(err))
+hardening.user_temp_dir = real_user_temp
+hardening._private_state_dir.cache_clear()
+
 print(f"{len(fails)} FAILED: " + "; ".join(fails) if fails else "all passed")
 sys.exit(1 if fails else 0)
