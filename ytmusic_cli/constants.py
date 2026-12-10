@@ -664,6 +664,13 @@ _PLAYBACK_VERIFY_SECONDS = 25.0
 _PLAYBACK_RETRY_DELAY = 5.0
 _PLAYBACK_RETRY_MAX = 3
 _MPV_REPLY_TIMEOUT = 5.0
+# skip() waits until the current track has played this long (at most _SKIP_SETTLE_MAX seconds) before sending
+# playlist-next. A playlist-next within about 50 ms of a track starting, while a client keeps asking mpv for its
+# state, can leave the next file half-opened until the asking stops (mpv 0.42.0, found 2026-12-10 by
+# tests/test_14_speed.py; ~13 % of such skips). From 50 ms on, 0 in 160 runs. A skip of a track that is playing
+# does not wait; a skip during the first 0.1 s of a track, or while a stream is still loading, waits up to 0.25 s.
+_SKIP_SETTLE_POS = 0.1
+_SKIP_SETTLE_MAX = 0.25
 # How long open_persistent waits for a new mpv's socket to appear. Named here because the cleanup's age floor is
 # worked out from it (next line): the two must never drift apart.
 _MPV_SOCKET_WAIT = 20.0
@@ -714,6 +721,51 @@ _ALBUMFILL_TEXT = (
     "you how to fill them. Run it again with --album-fill playlist, loose, "
     "versions or search (see: help download)."
 )
+
+
+# ---------------------------------------------------------------------------
+# Google Drive sign-in (ytmusic_cli/gdrive_auth.py). Every number is here so a test can shrink it.
+# ---------------------------------------------------------------------------
+# The one permission asked for: files THIS tool creates (non-sensitive; no review by Google needed).
+GDRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+# Hosts this tool may CONNECT to (exact match). accounts.google.com is only opened in your browser.
+GDRIVE_HOSTS = frozenset({"oauth2.googleapis.com", "www.googleapis.com"})
+GDRIVE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GDRIVE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GDRIVE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+GDRIVE_ABOUT_URL = "https://www.googleapis.com/drive/v3/about"
+GDRIVE_CONNECT_TIMEOUT = 10.0           # seconds to connect
+GDRIVE_READ_TIMEOUT = 60.0              # seconds to wait for an answer
+GDRIVE_MAX_RESPONSE = 1024 * 1024       # a JSON answer larger than this is refused
+GDRIVE_LOGIN_WAIT = 180.0               # seconds to wait for you to finish in the browser
+GDRIVE_TOKEN_MARGIN = 120.0             # refresh an access token this many seconds before it ends
+GDRIVE_SECRET_NAME = "gdrive-token"     # the keyring entry (keyring_logins.save_secret)
+GDRIVE_SETTINGS_NAME = "gdrive.json"    # in the config folder: client_file (and later the remote folder)
+GDRIVE_CLIENT_NAME = "gdrive-client.json"
+GDRIVE_SMALL_FILE_MAX = 16 * 1024       # the settings and client-ID files are tiny; a larger one is refused
+GDRIVE_CLIENT_ID_RE = re.compile(r"^[0-9A-Za-z._-]{10,200}\.apps\.googleusercontent\.com\Z")
+GDRIVE_CLIENT_SECRET_RE = re.compile(r"^[0-9A-Za-z_-]{8,200}\Z")
+
+# ---- Drive uploads (gdrive_files.py, gdrive_client.py, gdrive_queue.py) ----
+GDRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+GDRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+GDRIVE_UPLOAD_EXTS = (".m4a", ".mp3", ".opus", ".flac", ".wav")      # what may leave the machine (audio only)
+GDRIVE_MAX_FILE_BYTES = 2 * 1024 ** 3        # one file
+GDRIVE_MAX_FILES = 1000                      # one job (same as _DL_MAX_TRACKS)
+GDRIVE_MAX_JOB_BYTES = 20 * 1024 ** 3        # one job
+GDRIVE_MAX_WALK = 20000                      # directory entries looked at in one job before giving up
+GDRIVE_MAX_DEPTH = 16                        # folders deep in a --recursive walk
+GDRIVE_CHUNK = 8 * 1024 * 1024               # a multiple of 256 KiB (Drive's rule)
+GDRIVE_RETRIES = 5                           # tries after the first, for 429 / rate-limit 403 / 5xx
+GDRIVE_BACKOFF = 2.0                         # seconds; doubles each try, plus jitter, at most GDRIVE_BACKOFF_MAX
+GDRIVE_BACKOFF_MAX = 64.0
+GDRIVE_RETRY_AFTER_MAX = 300.0               # a Retry-After longer than this is not honoured beyond it
+GDRIVE_DEFAULT_FOLDER = "ytmusic-cli"        # the Drive folder used when --remote-folder is not given
+GDRIVE_NAME_MAX_BYTES = 255                  # a Drive file name, in UTF-8 bytes
+GDRIVE_FOLDER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{25,100}\Z")      # real folder IDs are 28-44 characters
+GDRIVE_SAME_NAME_TRIES = 50                  # "name (2).ext" ... "(51)" before giving up
+GDRIVE_MIME = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".opus": "audio/ogg", ".flac": "audio/flac",
+               ".wav": "audio/wav"}
 
 
 class YTMusicWrapperError(Exception):

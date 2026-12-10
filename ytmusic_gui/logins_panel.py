@@ -78,7 +78,8 @@ class LoginsPanel(QWidget):
         self.drive_label.setWordWrap(True)
         self.drive_signin_button = QPushButton("Sign in to Drive ...")
         self.drive_signin_button.setToolTip("Opens your browser to Google. Permission asked: drive.file (only "
-                                            "files this tool creates). Needs the desktop keyring.")
+                                            "files this tool creates). Needs the system keyring (the "
+                                            "desktop keyring on Linux, the Keychain on a Mac).")
         self.drive_cancel_button = QPushButton("Cancel sign-in")
         self.drive_cancel_button.setEnabled(False)
         self.drive_signout_button = QPushButton("Sign out of Drive ...")

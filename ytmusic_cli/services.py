@@ -715,8 +715,8 @@ def login_remove_profile(name: str) -> None:
 def gdrive_status() -> tuple[list[str], bool]:
     """The `gdrive status` lines, and whether Drive can be used on this machine at all.
 
-    No keyring (no secret-tool, no desktop session) is not an error here: the lines say so and the
-    window greys the buttons. Reads the keyring only; no network.
+    No keyring (Linux: no secret-tool or no desktop session; Mac: the Keychain cannot be reached) is not an
+    error here: the lines say so and the window greys the buttons. Reads the keyring only; no network.
     Called by: the window's Logins tab.
     """
     problem = gdrive_auth.keyring_problem()

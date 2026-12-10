@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from .constants import _DEFAULT_ACOUSTID_KEY_FILE, _MAX_INPUT, _SAFE_KEY_RE, YTMusicWrapperError
-from .hardening import _expand_user, _read_small_file, _strip_control, _trace
+from .hardening import _expand_user, _read_small_file, _strip_control, _trace, register_secret
 from .macos import user_temp_dir
 from .ui import get_ui
 
@@ -44,6 +44,7 @@ def _resolve_acoustid_key() -> str:
     env_value = os.environ.get("ACOUSTID_API_KEY", "").strip()
     if env_value and _SAFE_KEY_RE.match(env_value):
         _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM = env_value, ""
+        register_secret(env_value)        # hidden in every trace line, note and report from now on
         return env_value
     if env_value:
         problems.append("ACOUSTID_API_KEY is set but is not an AcoustID key (8 to 64 letters and digits)")
@@ -66,6 +67,7 @@ def _resolve_acoustid_key() -> str:
         contents = data.decode("utf-8", "replace").strip().strip("\"' \t\r\n")
         if _SAFE_KEY_RE.match(contents):
             _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM = contents, ""
+            register_secret(contents)
             return contents
         problems.append(f"the AcoustID key file {key_file} does not hold an AcoustID key "
                         "(8 to 64 letters and digits)")

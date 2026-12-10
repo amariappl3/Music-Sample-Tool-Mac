@@ -13,6 +13,7 @@ import stat
 import threading
 import time
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any, Callable, Optional
 
 from .constants import (
@@ -763,7 +764,7 @@ def _cookie_file_bytes(src: str) -> bytes:
 
 
 @contextlib.contextmanager
-def _cookie_copy(text: Optional[str]):
+def _cookie_copy(text: Optional[str]) -> Iterator[Optional[tuple[str, str]]]:
     """Give yt-dlp the login you chose for ONE run.
 
     Yields None (no login), ("browser", name), or ("file", path of a private

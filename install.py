@@ -120,6 +120,13 @@ REQUIRED = {"mpv"}
 # The oldest mpv the tool accepts (0.42.0 refuses control characters in ytdl_hook playlist entries). The same value
 # as constants.py _MIN_MPV_VERSION; tests/test_14_install.py checks that they agree.
 MIN_MPV = (0, 42, 0)
+# The user's own setup (ytmusic_cli/overrides.py describes it; this script cannot import that module, because it
+# runs before the environment exists, so it holds a small reader of its own that tests/test_14_install.py compares).
+MPV_FLOOR = (0, 34, 0)     # the lowest mpv minimum overrides.toml may ask for
+PYTHON_FLOOR = (3, 13)            # lowest allowed Python (3.13 run against the full offline suite; older untested)
+LOCAL_LOCK_NAME = "requirements.local.lock"
+_wanted_python = LOCK_PYTHON          # set by main() when a local lock and overrides.toml ask for another Python
+_wanted_mpv = MIN_MPV                 # set by main() from overrides.toml
 # Shared libraries the window (PySide6) loads. Qt 6.5 and later need libxcb-cursor.
 WINDOW_LIBRARIES = ("libxcb-cursor.so.0", "libEGL.so.1", "libGL.so.1",
                     "libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libdbus-1.so.3")
@@ -234,8 +241,8 @@ def check_mpv(path: str) -> str:
         return "its version could not be read"
     version = (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
     shown = ".".join(str(part) for part in version)
-    if version < MIN_MPV:
-        return (f"version {shown} is older than {'.'.join(str(p) for p in MIN_MPV)}; "
+    if version < _wanted_mpv:
+        return (f"version {shown} is older than {'.'.join(str(p) for p in _wanted_mpv)}; "
                 "install a newer mpv (see QUICK START.md, step 1)")
     try:
         options_run = subprocess.run([path, "--list-options"], capture_output=True, text=True,
@@ -296,6 +303,91 @@ def print_prerequisites(checks: List[Check]) -> bool:
     return ok
 
 
+def _overrides_file() -> Path:
+    """Where overrides.toml is (not created)."""
+    xdg = os.environ.get("XDG_CONFIG_HOME", "")
+    base = Path(xdg) if xdg.startswith("/") else Path.home() / ".config"
+    return base / "ytmusic-cli" / "overrides.toml"
+
+
+def read_overrides(path: Optional[Path] = None) -> Tuple[Optional[Tuple[int, ...]], Optional[Tuple[int, ...]], List[str]]:
+    """(mpv minimum or None, Python or None, one sentence per thing ignored) from overrides.toml.
+
+    The same rules as ytmusic_cli/overrides.py: a regular file you own, 0600, at most 4 KiB, no link; only the keys
+    mpv_min_version and python_version; a value below its lowest allowed value is ignored with a sentence. Never raises.
+    """
+    target = path or _overrides_file()
+    try:
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except FileNotFoundError:
+        return None, None, []
+    except OSError as exc:
+        return None, None, [f"overrides.toml could not be opened ({exc.strerror}; a link is refused); ignored."]
+    try:
+        info = os.fstat(fd)
+        why = ("is not an ordinary file" if not stat.S_ISREG(info.st_mode)
+               else "belongs to someone else" if info.st_uid != os.getuid()
+               else "must be private (chmod 600), because it changes safety limits" if info.st_mode & 0o077
+               else "is bigger than 4096 bytes" if info.st_size > 4096 else "")
+        if why:
+            return None, None, [f"overrides.toml {why}; ignored."]
+        raw = os.read(fd, 4097)
+    finally:
+        os.close(fd)
+    try:
+        import tomllib
+        data = tomllib.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001 - a bad file is ignored with a sentence, whatever its way of being bad
+        return None, None, ["overrides.toml is not valid TOML; ignored."]
+    notes: List[str] = []
+    mpv: Optional[Tuple[int, ...]] = None
+    python: Optional[Tuple[int, ...]] = None
+    for key, value in data.items():
+        match = re.match(r"^(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?\Z", value) if isinstance(value, str) else None
+        if key == "mpv_min_version":
+            got = tuple(int(g or 0) for g in match.groups()) if match else None
+            if got is None:
+                notes.append(f"mpv_min_version {value!r} is not a version like \"0.38.0\"; ignored.")
+            elif got < MPV_FLOOR:
+                notes.append(f"mpv_min_version {value} is below the lowest allowed {'.'.join(map(str, MPV_FLOOR))}; ignored.")
+            else:
+                mpv = got
+        elif key == "python_version":
+            got2 = tuple(int(g or 0) for g in match.groups()) if match else None
+            if got2 is None or got2[2] != 0:
+                notes.append(f"python_version {value!r} is not a version like \"3.14\"; ignored.")
+            elif got2[:2] < PYTHON_FLOOR:
+                notes.append(f"python_version {value} is below the lowest allowed {'.'.join(map(str, PYTHON_FLOOR))}; ignored.")
+            else:
+                python = got2[:2]
+        elif str(key).lower() in ("hash_pinning", "require_hashes", "allow_root", "allow_symlinks", "permissions",
+                                  "allowed_hosts", "hosts", "secrets", "keyring"):
+            notes.append(f"'{key}' cannot be overridden (hash pinning, root, links and permissions, allowed hosts and "
+                         "secrets are never configurable); ignored.")
+        else:
+            notes.append(f"unknown key '{str(key)[:40]}'; only mpv_min_version and python_version are allowed; ignored.")
+    return mpv, python, notes
+
+
+def local_lock_problem(lock: Path) -> str:
+    """"" when the user's own lock may be trusted, else why not.
+
+    It replaces the committed pins, so whoever can write it chooses what gets installed: it must be a regular
+    file (no link), yours, and not writable by group or others.
+    """
+    try:
+        info = os.lstat(lock)
+    except OSError as exc:
+        return f"cannot be read ({exc.strerror})"
+    if not stat.S_ISREG(info.st_mode):
+        return "is not an ordinary file (a link is refused)"
+    if info.st_uid != os.getuid():
+        return "belongs to someone else"
+    if info.st_mode & 0o022:
+        return "can be changed by other users (chmod go-w it)"
+    return ""
+
+
 def find_python() -> Optional[str]:
     """Return a Python 3.14 to build the environment with, or None.
 
@@ -304,9 +396,9 @@ def find_python() -> Optional[str]:
     Python is not taken: the lock file's wheels are built for 3.14, so pip
     would fail partway through, after .venv was created.
     """
-    if sys.version_info[:2] == LOCK_PYTHON:
+    if sys.version_info[:2] == _wanted_python:
         return sys.executable
-    found = shutil.which(f"python{LOCK_PYTHON[0]}.{LOCK_PYTHON[1]}")
+    found = shutil.which(f"python{_wanted_python[0]}.{_wanted_python[1]}")
     return found if found else None
 
 
@@ -390,9 +482,9 @@ def build_environment(python: str, system: str, lock: Path, force: bool) -> int:
         remove_venv(VENV)
     if VENV.exists():
         version = venv_version(venv_python)
-        if version != LOCK_PYTHON:
+        if version != _wanted_python:
             built = f"{version[0]}.{version[1]}" if version else "a version that could not be read"
-            return fail(f".venv was built with Python {built}, not {LOCK_PYTHON[0]}.{LOCK_PYTHON[1]}. "
+            return fail(f".venv was built with Python {built}, not {_wanted_python[0]}.{_wanted_python[1]}. "
                         "Run again with --force to rebuild it.")
         say("Reusing .venv (built with the right Python).")
     else:
@@ -832,12 +924,34 @@ def main(argv: List[str]) -> int:
     lock = HERE / SYSTEMS[system]["lock"]
     if not lock.is_file():
         return fail(f"{lock.name} is missing; the package is incomplete")
+    global _wanted_python, _wanted_mpv
+    mpv_override, python_override, override_notes = read_overrides()
+    for line in override_notes:
+        say(f"  [ignored] {line}")
+    local = HERE / LOCAL_LOCK_NAME
+    if os.path.lexists(local):
+        bad = local_lock_problem(local)
+        if bad:
+            return fail(f"{local.name} {bad}, so it was NOT used. Fix it or delete it, then run this again.")
+        lock = local
+        say(f"  [YOURS]   installing from YOUR lock {local.name}, not the project's {SYSTEMS[system]['lock']} "
+            "(hashes are still required; updates never change it)")
+    if python_override is not None:
+        if lock is not local:
+            return fail("overrides.toml asks for another Python, which needs a local lock of your own "
+                        "(python tools/lock_dependencies.py --local). Nothing was changed.")
+        _wanted_python = (python_override[0], python_override[1])
+        say(f"  [YOURS]   Python {_wanted_python[0]}.{_wanted_python[1]} (overrides.toml)")
+    if mpv_override is not None:
+        _wanted_mpv = (mpv_override[0], mpv_override[1], mpv_override[2])
+        say(f"  [YOURS]   mpv minimum {'.'.join(map(str, _wanted_mpv))} (overrides.toml)"
+            + ("; mpv older than 0.42.0 still warns at every start" if _wanted_mpv < MIN_MPV else ""))
 
     say(f"YouTube Music CLI setup on {SYSTEMS[system]['label']} ({HERE})")
     programs_ok = print_prerequisites(check_prerequisites(system))
     python = find_python()
     if python is None:
-        say(f"  [MISSING] Python {LOCK_PYTHON[0]}.{LOCK_PYTHON[1]} (another version does not work with the lock file). Install it "
+        say(f"  [MISSING] Python {_wanted_python[0]}.{_wanted_python[1]} (another version does not work with the lock file). Install it "
             "(python.org, Homebrew, or: uv python install 3.14), then run this again.")
     else:
         say(f"  [ok]      Python for the environment: {python}")
@@ -854,7 +968,7 @@ def main(argv: List[str]) -> int:
     if not programs_ok:
         return fail("install the required program(s) above, then run this again")
     if python is None:
-        return fail(f"Python {LOCK_PYTHON[0]}.{LOCK_PYTHON[1]} is needed")
+        return fail(f"Python {_wanted_python[0]}.{_wanted_python[1]} is needed")
     if cpu is not None:
         return fail(cpu)
     if python != sys.executable:

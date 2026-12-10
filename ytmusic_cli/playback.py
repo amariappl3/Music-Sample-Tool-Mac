@@ -22,7 +22,8 @@ from typing import Any, Optional
 from .constants import (
     _DEFAULT_YTDL_OPTIONS, _entry_script, _MAX_STDERR_BYTES, _MPV_REPLY_TIMEOUT, _MPV_SOCKET_WAIT,
     _MPV_TAG_ENV, _MPV_TAG_FG_PREFIX, _PLAYBACK_RETRY_DELAY, _PLAYBACK_RETRY_MAX, _PLAYBACK_VERIFY_SECONDS,
-    _PREFETCH_AHEAD, _PREFETCH_POLL, _TRUSTED_MPV, _yt_dlp, PROG, YTMusicWrapperError,
+    _PREFETCH_AHEAD, _PREFETCH_POLL, _SKIP_SETTLE_MAX, _SKIP_SETTLE_POS, _TRUSTED_MPV, _yt_dlp, PROG,
+    YTMusicWrapperError,
 )
 from .hardening import (
     _clamp_text, _env_flag, _mpv_parent_dir, _peer_credentials_ok, _reap_child, _resolve_tool, _resolve_ytdlp,
@@ -599,8 +600,30 @@ class MpvSession:
         count = self._get("playlist-count")
         if isinstance(pos, int) and isinstance(count, int) and pos >= count - 1:
             return False
+        self._settle_current(pos)
         self._send(["playlist-next"])
         return True
+
+    def _settle_current(self, pos: object) -> None:
+        """Wait (at most _SKIP_SETTLE_MAX s) until entry `pos` is the one playing and has played _SKIP_SETTLE_POS s.
+
+        A playlist-next sent within ~50 ms of a track starting can leave mpv's next file half-opened for as long
+        as a client keeps polling (see _SKIP_SETTLE_POS in constants.py). Right after a skip, mpv's playlist-pos
+        is already the new entry while time-pos may still be the OLD track's for a moment (seen once in 40 double
+        skips), so time-pos counts only once playlist-playing-pos is `pos` too. A track already playing passes at
+        the first read; one still loading (a stream being resolved) is waited for at most _SKIP_SETTLE_MAX, then
+        skipped anyway. `pos` is the caller's read of playlist-pos; when it is not a number only time-pos is used.
+        Called by: MpvSession.skip(), MpvSession.back().
+        """
+        deadline = time.monotonic() + _SKIP_SETTLE_MAX
+        while True:
+            playing = self._get("playlist-playing-pos") if isinstance(pos, int) else pos
+            played = self._get("time-pos")
+            if playing == pos and isinstance(played, (int, float)) and played >= _SKIP_SETTLE_POS:
+                return
+            if time.monotonic() >= deadline:
+                return
+            time.sleep(0.02)
 
     def clear_playlist(self) -> None:
         """Remove every playlist entry except the one being played.
@@ -721,6 +744,7 @@ class MpvSession:
         pos = self._get("playlist-pos")
         if not isinstance(pos, int) or pos <= 0:
             return False
+        self._settle_current(pos)
         self._send(["playlist-prev"])
         return True
 

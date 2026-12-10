@@ -851,7 +851,7 @@ cookie_files.store_download_format("m4a")
 
 print("18. download quality: per format, checked everywhere (14.3.2; 15.0.0: sample rate and channels moved to convert)")
 from dataclasses import asdict  # noqa: E402
-from ytmusic_cli import background  # noqa: E402
+from ytmusic_cli import download_requests  # noqa: E402
 from ytmusic_cli import ytdlp_run  # noqa: E402
 from ytmusic_cli import download_types  # noqa: E402
 from ytmusic_cli.constants import (  # noqa: E402
@@ -928,19 +928,19 @@ for args in (("m4a", "24bit"), ("opus", "16bit"), ("mp3", "999k")):
         check(f"a bad pairing is refused again just before yt-dlp runs {args}", True)
 task = download_types.TrackTask(video_id="AAAAAAAAAAA", url="https://music.youtube.com/watch?v=AAAAAAAAAAA",
                           title="t", audio_format="flac", audio_quality="24bit")
-got = background._task_from_dict(asdict(task))
+got = download_requests._task_from_dict(asdict(task))
 check("the background downloader takes a quality that fits the format", got.audio_quality == "24bit")
 for field, bad in (("audio_quality", "320k"), ("audio_quality", 24), ("audio_quality", ["24bit"]),
                    ("audio_quality", "x" * 500), ("audio_quality", None)):
     try:
-        background._task_from_dict(dict(asdict(task), **{field: bad}))
+        download_requests._task_from_dict(dict(asdict(task), **{field: bad}))
         check(f"... refused: {field}={str(bad)[:12]!r}", False)
     except services.YTMusicWrapperError:
         check(f"... refused: {field}={str(bad)[:12]!r}", True)
 missing = asdict(task)
 missing.pop("audio_quality")
 try:
-    background._task_from_dict(missing)
+    download_requests._task_from_dict(missing)
     check("a track without a quality is refused (the field is required)", False)
 except services.YTMusicWrapperError:
     check("a track without a quality is refused (the field is required)", True)
@@ -1059,6 +1059,25 @@ check("a save based on the version shown works", store.set("song:AAAAAAAAAAA", "
       is not None and store.get("song:AAAAAAAAAAA").text == "new")
 check("expected=0.0 means 'there was none': refused when one exists",
       isinstance(_raises(lambda: store.set("song:AAAAAAAAAAA", "z", expected=0.0)), notes.NoteChanged))
+# 15.4.1: the `updated` stamp is the note's version, so a save in the same millisecond must still change it.
+_elsewhere = notes.NotesStore(store.path.parent)
+_missed = 0
+for _n in range(50):
+    _shown = store.set("song:AAAAAAAAAAA", f"shown {_n}")
+    _elsewhere.set("song:AAAAAAAAAAA", f"changed elsewhere {_n}")       # right after, often in the same ms
+    _missed += not isinstance(_raises(lambda: store.set("song:AAAAAAAAAAA", "stale", expected=_shown.updated)),
+                              notes.NoteChanged)
+check("a change made elsewhere right after a save (same millisecond) is still noticed: 50 of 50",
+      _missed == 0, f"{_missed} missed")
+import types as _types  # noqa: E402
+_real_time_module = notes.time
+notes.time = _types.SimpleNamespace(time=lambda: 1_000.0)             # notes.py's clock only: set back
+try:
+    _back = store.set("song:AAAAAAAAAAA", "after the clock went back")
+finally:
+    notes.time = _real_time_module
+check("... and a clock set back still gives a later stamp than the last save",
+      _back is not None and _back.updated > _shown.updated, f"{_back} {_shown.updated}")
 check("empty text deletes", store.set("song:AAAAAAAAAAA", "  ") is None and store.get("song:AAAAAAAAAAA") is None)
 import json as _json  # noqa: E402
 store.path.write_text(_json.dumps({"format": 1, "notes": {

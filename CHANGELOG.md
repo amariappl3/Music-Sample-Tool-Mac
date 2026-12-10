@@ -195,9 +195,57 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
-## CHANGES IN 15.4.1 (over 15.1.3) — TODO: one line saying what this release is
+## CHANGES IN 15.4.1 (over 15.1.3) — Google Drive upload on the Mac (Keychain), user overrides, secret redaction, a skip that could leave mpv silent, notes fix, faster commands
 
-- TODO  List the changes here (NEW / CHG / SEC / FIX / HELP, as in the sections below), then delete this line.
+    The Mac copy catches up with the Linux copy's 15.4.0 and 15.4.1 (there was no Mac 15.4.0).
+
+    - NEW  Google Drive upload. `gdrive login` / `status` / `logout` sign in with your own OAuth client
+           (~/.config/ytmusic-cli/gdrive-client.json, private) and the drive.file permission only: the tool
+           sees only files it uploaded. `gdrive upload PATH...` (--recursive, --remote-folder, --convert-to,
+           --keep/--replace, --replace-remote, --allow-outside-library, --yes, --wait) and `gdrive folder`.
+           Uploads run on downloader thread 4, one file at a time, resumable and checked by size and MD5.
+    - NEW  The sign-in token is kept ONLY in the macOS Keychain (login keychain), as "secret:gdrive"
+           under the same service as saved logins and through the same time-limited Keychain calls. No
+           Keychain (a keyring library that would not use it, or a locked Keychain over SSH) means no
+           Drive, never a file; the check runs before the browser opens.
+    - NEW  `transfer` (--status / --log JOB / --stop): the same as `download --status/--log/--stop`, named
+           for both directions; uploads show beside downloads there and on the window's Downloads page.
+    - NEW  The window: a Google Drive row on the Logins page, a default Drive folder field in Settings,
+           and Upload to Drive ... on the Downloads page (the same checks, list and question as the
+           command; --yes and --wait stay terminal-only).
+    - NEW  Failed uploads ask "retry or skip?" when the reason may pass (network, Drive, sign-in, a full
+           Drive): one question per job, answered like a download question. Refused and stopped files are
+           never asked about; the question is dropped after 6 hours or at a stop.
+    - NEW  PRIVACY.md and TERMS.md: the privacy policy (with the upload feature's required disclosure)
+           and the terms of use.
+    - NEW  ~/.config/ytmusic-cli/overrides.toml and a local lock (requirements.local.in/.lock) for your
+           own setup; every override in effect is reported by `download --status` and the self-check.
+    - SEC  Upload guards (gdrive_files.py): links refused, only audio confirmed by ffprobe, file count and
+           size capped, library-only unless allowed, and private folders refused even with
+           --allow-outside-library. On a Mac that list adds ~/Library (Keychains, browser profiles,
+           cookies, Mail), ~/.Trash, /System, /private/etc and /Library/Keychains.
+    - SEC  `--replace` moves originals to the Trash (~/.Trash), never deletes them. A file on another drive
+           than your home folder is kept (and the report says so); macOS's Put Back does not apply to
+           files the tool moved.
+    - SEC  .gitignore keeps gdrive-client.json and client_secret*.json out of the repository.
+    - SEC  Trace output, job logs and reports redact secrets; tests/test_secrets_redaction.py plants fake
+           secrets and scans every output for them. Tokens never travel over the downloader's socket.
+    - FIX  Skipping a track in its first ~50 ms could leave mpv on the next track without playing it.
+           skip() and back() now let the current track play 0.1 s first, waiting at most 0.25 s.
+    - FIX  Notes: a change made elsewhere in the same millisecond as your last save went unnoticed, so a
+           save could replace it. Each save's stamp is now at least 1 ms after the note's last one.
+    - FIX  tools/bump_version.py renames suffixed test files (test_X_Y_Z_sync.py) with their mentions.
+    - FIX  tools/check_copies.py compares only the files git counts.
+    - CHG  Faster commands: the ./ytmusic launcher checks its paths together (fewer helper programs), the
+           queue's library folder is resolved once per read, and later.py is loaded only for --hours.
+    - CHG  ytmusic_cli/download_requests.py: the checks of a socket request moved out of background.py.
+    - CHG  The saved-login help now says the Keychain (it said "desktop keyring").
+    - CHG  Every function has type annotations; ruff and mypy are clean.
+    - TEST Offline Drive suites against an in-memory FakeDrive (test_gdrive_auth/files/upload/replace/
+           window/retry), test_overrides and test_secrets_redaction, all run by the self-check; the same
+           files as the Linux copy. tests/test_keychain_secrets.py (Mac only) checks the Keychain branch
+           of the named-secret API with a stand-in Keychain; test_gdrive_replace checks the Mac Trash.
+           A real Drive sign-in and upload on a Mac have not been run by these tests.
 
 ## CHANGES IN 15.1.3 (over 15.1.2) — TODO: one line saying what this release is
 

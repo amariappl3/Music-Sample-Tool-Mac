@@ -49,9 +49,9 @@ What each one does:
 | gnupg (gpg) | protecting saved cookie profiles and logins (see `./ytmusic help cookies`) | optional, recommended |
 
 The window (PySide6) and the libraries it needs come with the locked libraries
-in step 3, so nothing else is needed for it. Saved logins on a Mac use the
-Keychain (macOS's built-in password store), so there is nothing to install for
-them.
+in step 3, so nothing else is needed for it. Saved logins and the Google Drive
+sign-in on a Mac use the Keychain (macOS's built-in password store), so there is
+nothing to install for them.
 
 Two things to check:
 
@@ -225,6 +225,52 @@ The window uses the same tool and library folder as the commands. Start it from 
 - Options: `--outdir FOLDER` (the library folder), `--auth FILE` (a YouTube Music auth file), `--no-tracker` (turns off the play tracker). `./ytmusic help overview` lists them all.
 - If it will not open, the message names the missing part. A missing PySide6 means step 3 is not finished: run `python3 install.py` again.
 
+## Uploading to Google Drive (optional)
+
+The tool can copy audio files from your computer to your own Google Drive. It asks
+Google for one permission, "drive.file": it can see and change **only the files it
+uploads**, nothing else in your Drive. Your sign-in is kept only in the macOS
+Keychain, never in a file. Full details: `./ytmusic help gdrive` and
+[PRIVACY.md](PRIVACY.md).
+
+1. **One-time setup: a Google client file.** Whoever runs the project's Google
+   Cloud app creates an OAuth client of type **Desktop app** and downloads its
+   JSON file. Save it, and make it private:
+
+       mv ~/Downloads/client_secret_*.json ~/.config/ytmusic-cli/gdrive-client.json
+       chmod 600 ~/.config/ytmusic-cli/gdrive-client.json
+
+   Never put this file in the package folder or share it (git ignores it if you do).
+2. **Sign in** (your browser opens; choose the account and allow the one permission):
+
+       ./ytmusic gdrive login
+       ./ytmusic gdrive status
+
+   Or use **Sign in to Drive** on the window's **Logins** page.
+3. **Upload.** The tool lists what it will send and asks first:
+
+       ./ytmusic gdrive upload ~/Music/YTMusic/Artist/Album --recursive
+
+   In the window: **Downloads** page, **Upload to Drive ...**. Uploads show in
+   `./ytmusic transfer --status` and on the Downloads page.
+4. **Sign out** when you like: `./ytmusic gdrive logout` (or **Sign out of Drive**).
+   It revokes the tool's access at Google and deletes the sign-in here.
+
+- **Only audio** (.m4a .mp3 .opus .flac .wav, checked by its contents), from your
+  library unless you add `--allow-outside-library`. Links, hidden files, your
+  settings and keys are always refused.
+- **Nothing is deleted for good.** `--replace-remote` moves an earlier upload of
+  the same name to Drive's trash; `--convert-to FORMAT --replace` moves the local
+  original to the Trash (~/.Trash). Finder's Put Back does not work for files the
+  tool moved: drag them back out of the Trash yourself. A file on another drive
+  than your home folder is kept where it is, and the report says so.
+- **"needs the Keychain"**: Drive upload keeps its sign-in in your login
+  keychain. Run it in your own logged-in Mac session (not over SSH), with the
+  keychain unlocked; if macOS asks whether the tool may use the keychain item,
+  choose Always Allow.
+- While the Google app is in **Testing** mode, Google ends each sign-in after 7
+  days: `gdrive status` shows the date; run `gdrive login` again.
+
 ## Developer tools (optional)
 
 The developer tools (ruff, mypy, pip-audit) have their own lock, so a normal
@@ -257,6 +303,9 @@ back if its own checks fail. Do the same in the Linux and the Mac copy.
 - Caches of recent answers (`resolved-*.json`) and refusal logs are kept in the
   tool's own folder, next to the code.
 - Saved cookie profiles are encrypted. Treat them like a password.
+- The Google Drive sign-in is kept only in the Keychain. The client file
+  (`~/.config/ytmusic-cli/gdrive-client.json`) and the default Drive folder
+  (`~/.config/ytmusic-cli/gdrive.json`) are private files in your settings folder.
 
 ## An app icon in Applications (optional, no developer account)
 

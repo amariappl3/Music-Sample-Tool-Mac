@@ -15,6 +15,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from collections.abc import Iterator
 from typing import Any, Optional
 
 from .constants import (
@@ -64,7 +65,7 @@ def _is_transient(exc: BaseException) -> bool:
 
 
 @contextlib.contextmanager
-def _file_lock(lock_path: Path):
+def _file_lock(lock_path: Path) -> Iterator[None]:
     """Hold an exclusive lock on `lock_path` for the length of a `with` block.
 
     Called by: _dl_start_session(), _save_report(), _notice_set(), NotesStore.set(), LastSearchCache.load(),
@@ -104,7 +105,7 @@ _start_lock_guard = threading.RLock()
 
 
 @contextlib.contextmanager
-def _mpv_start_lock():
+def _mpv_start_lock() -> Iterator[None]:
     """Let only one copy of the tool at a time start the kept-alive mpv.
 
     The problem it solves: two commands run at the same moment, both see
@@ -844,19 +845,21 @@ class LastSearchCache:
 
 
 def _sanitize_queue_target(target: str, video_id: str,
-                           root: Optional[Path] = None) -> str:
+                           resolved_root: Optional[Path] = None) -> str:
     """Re-check a queue entry's target that was read from disk.
 
     Keeps a local audio file inside the library; anything else becomes the
-    plain YouTube link for the video ID.
+    plain YouTube link for the video ID. `resolved_root` is the library folder
+    with links already resolved (the caller resolves it once per file read, not
+    once per entry); None turns every target into a link.
 
     Called by: PersistentQueue._entries_from().
     """
-    if root is not None and target.startswith("/"):
+    if resolved_root is not None and target.startswith("/"):
         path = Path(target)
         if path.suffix.lower() in _AUDIO_EXTS:
             try:
-                path.resolve(strict=False).relative_to(root.resolve(strict=False))
+                path.resolve(strict=False).relative_to(resolved_root)
                 return target
             except (ValueError, OSError, RuntimeError):
                 pass
@@ -910,6 +913,10 @@ class PersistentQueue:
         """
         if not isinstance(items, list):
             return []
+        try:
+            resolved_root: Optional[Path] = self.root.resolve(strict=False)
+        except (OSError, RuntimeError):
+            resolved_root = None             # every local target then falls back to its link, as before
         entries = []
         for item in items:
             if not isinstance(item, dict):
@@ -923,7 +930,7 @@ class PersistentQueue:
                 artist=_clamp_text(item.get("artist") or ""),
                 album=_clamp_text(item.get("album") or ""),
                 target=_sanitize_queue_target(
-                    _clamp_text(item.get("target") or "", 2048), vid, self.root),
+                    _clamp_text(item.get("target") or "", 2048), vid, resolved_root),
                 source=_clamp_text(item.get("source") or "", 16),
             ))
         return entries

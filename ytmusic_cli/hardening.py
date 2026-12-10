@@ -611,10 +611,129 @@ def _trace(where: str, what: str) -> None:
     if not _env_flag("YTMUSIC_TRACE"):
         return
     with contextlib.suppress(Exception):
-        text = _clamp_text(str(what), 200)
+        # Redact BEFORE clamping: clamping first could cut a secret in half and leave a
+        # fragment that no longer matches the pattern that would have hidden it.
+        text = _clamp_text(redact_secrets(str(what)), 200)
         if "/" in text or "\\" in text or "http" in text.lower():
             text = "(detail withheld)"
-        print(f"[trace] {where}: {text}", file=_TRACE_FILE or sys.stderr, flush=True)
+        print(f"[trace] {_clamp_text(redact_secrets(str(where)), 80)}: {text}",
+              file=_TRACE_FILE or sys.stderr, flush=True)
+
+
+# ---- secret redaction --------------------------------------------------------
+# Every line the tool writes for a human or a log (trace lines, job notes, job
+# reports) passes through redact_secrets(). It removes secrets two ways:
+#   1. exact values the running process has registered with register_secret()
+#      (a token it loaded, an API key it read); this catches a secret in ANY form;
+#   2. patterns for secrets the process never saw as a value: Authorization and
+#      Cookie headers, bearer tokens, Google OAuth tokens and client secrets, and
+#      secret-bearing URL parameters (a resumable-upload link's upload_id, an OAuth
+#      code). Each pattern keeps its label ("access_token=") and hides only the value,
+#      so a reader can still see WHAT was hidden.
+# Redaction is a second guard: callers must still never pass a secret on purpose.
+
+_REDACTED = "[hidden]"
+_SECRET_MIN_LEN = 8                      # shorter values are too likely to match ordinary text
+_SECRET_MAX_REGISTERED = 64              # a process holds a handful of secrets; more means a bug
+_registered_secrets: set[str] = set()
+_registered_lock = threading.Lock()
+
+# Labels whose VALUE is a secret. _SECRET_KEYS is unambiguous and is matched in any
+# form ("k: v", "k=v", JSON "k": "v"). _SECRET_URL_KEYS adds short, common words
+# ("code", "key", "token") that are hidden ONLY as URL query parameters (?code=...),
+# so ordinary messages such as "exit code=1" stay readable for failure tracing.
+_SECRET_KEYS = (r"access_token|refresh_token|id_token|client_secret|upload_id|code_verifier|"
+                r"api_key|apikey|password|passwd")
+_SECRET_URL_KEYS = _SECRET_KEYS + r"|code|key|sig|signature|token|secret"
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # "Authorization: Bearer abc", "Proxy-Authorization: Basic abc" (the whole value).
+    (re.compile(r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*)(?:[A-Za-z]+\s+)?[^\s\"',;]+"), r"\1" + _REDACTED),
+    # "Cookie: a=b; c=d" (to the end of the line or a closing quote).
+    (re.compile(r"(?i)\b((?:set-)?cookie\s*:\s*)[^\r\n\"]+"), r"\1" + _REDACTED),
+    # A bare bearer token anywhere.
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/-]+=*"), r"\1" + _REDACTED),
+    # Google OAuth access tokens (ya29.), refresh tokens (1//), client secrets (GOCSPX-).
+    (re.compile(r"\bya29\.[A-Za-z0-9._-]+"), _REDACTED),
+    (re.compile(r"(?<![A-Za-z0-9])1//[A-Za-z0-9._-]{10,}"), _REDACTED),
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_-]+"), _REDACTED),
+    # YouTube's login cookies by name, wherever they appear ("SAPISID=abc").
+    (re.compile(r"\b((?:__Secure-[0-9A-Za-z-]+|SAPISID|APISID|HSID|SSID|SID|LOGIN_INFO)=)[^;\s\"']+"),
+     r"\1" + _REDACTED),
+    # Secret query parameters: "?upload_id=abc&x=1" keeps "?upload_id=" and "&x=1".
+    (re.compile(r"(?i)([?&](?:" + _SECRET_URL_KEYS + r")=)[^&\s#\"']+"), r"\1" + _REDACTED),
+    # "refresh_token: abc", "client_secret=abc", '"access_token": "abc"'.
+    (re.compile(r"(?i)\b(\"?(?:" + _SECRET_KEYS + r")\"?\s*[:=]\s*\"?)(?!\[hidden\])[^\s\"&,;}]+"),
+     r"\1" + _REDACTED),
+)
+
+
+def register_secret(value: Optional[str]) -> None:
+    """Remember an exact secret value so redact_secrets() hides it wherever it appears.
+
+    Values shorter than _SECRET_MIN_LEN are ignored (they would hide ordinary
+    words). The set is capped at _SECRET_MAX_REGISTERED: a process registering
+    more is leaking registrations, and the oldest are NOT dropped (dropping one
+    could reveal it), so further values are refused and a trace line says so.
+    Called by: secret_files._resolve_acoustid_key(), keyring_logins._register_secret_text().
+    """
+    if not isinstance(value, str) or len(value) < _SECRET_MIN_LEN:
+        return
+    with _registered_lock:
+        if value in _registered_secrets:
+            return
+        if len(_registered_secrets) >= _SECRET_MAX_REGISTERED:
+            full = True
+        else:
+            _registered_secrets.add(value)
+            full = False
+    if full:
+        _trace("register_secret", "refused: too many registered secrets")
+
+
+def forget_secret(value: Optional[str]) -> None:
+    """Stop hiding `value` (after the secret is deleted, e.g. on logout).
+
+    Called by: keyring_logins.delete_secret().
+    """
+    if isinstance(value, str):
+        with _registered_lock:
+            _registered_secrets.discard(value)
+
+
+def redact_secrets(text: str) -> str:
+    """Return `text` with every registered secret and every secret-shaped value replaced by [hidden].
+
+    Pure and cheap: patterns are compiled once, and registered values are
+    replaced longest first (so a secret that contains another is hidden whole).
+    Never raises on a str; anything else is converted with str() first.
+    Called by: _trace(), job_notes.note(), redact_tree().
+    """
+    result = str(text)
+    with _registered_lock:
+        known = sorted(_registered_secrets, key=len, reverse=True)
+    for value in known:
+        if value in result:
+            result = result.replace(value, _REDACTED)
+    for pattern, replacement in _SECRET_PATTERNS:
+        result = pattern.sub(replacement, result)
+    return result
+
+
+def redact_tree(value: Any) -> Any:
+    """redact_secrets() applied to every string inside nested lists, tuples and dicts (keys too).
+
+    Used on structured records (a job report) so a secret is hidden inside each
+    string, instead of running the patterns over serialized JSON, where a pattern
+    could run across a closing quote and damage the file.
+    Called by: downloader_client._save_report().
+    """
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, dict):
+        return {redact_tree(k) if isinstance(k, str) else k: redact_tree(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(redact_tree(item) for item in value)
+    return value
 
 
 def _new_staging_dir(library_root: Path) -> Path:
