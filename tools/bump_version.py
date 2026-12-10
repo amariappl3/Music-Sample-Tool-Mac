@@ -75,7 +75,10 @@ NAME_RULES: tuple[tuple[str, str], ...] = (
 )
 
 # Kind 2: a file with one of these names is renamed and rewritten entirely.
-VERSION_NAMED_FILES: tuple[str, ...] = (r"@V@_(?:Linux|Mac)\.py", r"(?:stress|test)_@U@\.py")
+# The test pattern also takes a lowercase suffix (test_1_2_3_sync.py): kind 1 rewrites every
+# mention of `test_1_2_3_sync`, so a file that kept its old name would no longer be found by the
+# stress runner. Before 15.4.0 the suffix was missing here and three suites silently stopped running.
+VERSION_NAMED_FILES: tuple[str, ...] = (r"@V@_(?:Linux|Mac)\.py", r"(?:stress|test)_@U@(?:_[a-z][a-z0-9_]*)?\.py")
 
 # Kind 3: file -> templates for a bare current version. Each must match at least once.
 SPOTS: dict[str, tuple[str, ...]] = {
