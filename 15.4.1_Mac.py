@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""15.1.3_Mac.py — starts the YouTube Music CLI.
+"""15.4.1_Mac.py — starts the YouTube Music CLI.
 
 Before anything is imported it (1) takes its own folder off the import path, so a file planted
 beside it cannot stand in for a standard module, (2) refuses to start if another account could
@@ -8,7 +8,7 @@ back at the END of the path and hands over to ytmusic_cli.cli.main(). The launch
 Python with -S, so the libraries' own start-up files (.pth, sitecustomize) are checked in step 2 and only
 then run (site.main()).
 
-Overview: Beginner Guide, chapter "15.1.3_Mac.py".
+Overview: Beginner Guide, chapter "15.4.1_Mac.py".
 """
 import os
 import sys
@@ -216,10 +216,10 @@ def _check_package() -> None:
         _refuse(_PROJECT, problem)
     if not _PACKAGE.is_dir():
         sys.exit(f"The program's code folder is missing: {_PACKAGE}\n"
-                 "Keep the ytmusic_cli folder next to 15.1.3_Mac.py.")
+                 "Keep the ytmusic_cli folder next to 15.4.1_Mac.py.")
     if _check_folder(_PACKAGE) == 0:
         sys.exit(f"The program's code folder is empty: {_PACKAGE}\n"
-                 "Copy the whole ytmusic_cli folder from the 15.1.3 download.")
+                 "Copy the whole ytmusic_cli folder from the 15.4.1 download.")
     if _GUI_PACKAGE.exists() or _GUI_PACKAGE.is_symlink():
         _check_folder(_GUI_PACKAGE)
 

@@ -879,9 +879,9 @@ def main(argv: List[str]) -> int:
     say("  ./ytmusic selfcheck     (runs the offline self-check)")
     say("Guide: QUICK START.md (troubleshooting, updates, removal). Overview: README.md")
     if flags["selfcheck"]:
-        self_test = HERE / "tests" / "stress_15_1_3.py"
+        self_test = HERE / "tests" / "stress_15_4_1.py"
         if not self_test.is_file():
-            return fail("tests/stress_15_1_3.py is missing; the package is incomplete")
+            return fail("tests/stress_15_4_1.py is missing; the package is incomplete")
         say("")
         say("Running the offline self-check ...")
         return run_streamed([str(VENV / "bin" / "python"), str(self_test), "--quick", "--offline"], HERE)

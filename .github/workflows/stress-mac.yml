@@ -1,4 +1,4 @@
-# stress-mac.yml: runs the whole self-check (tests/stress_15_1_3.py) on GitHub's own Macs.
+# stress-mac.yml: runs the whole self-check (tests/stress_15_4_1.py) on GitHub's own Macs.
 #
 # THE MAC COPY ONLY. The Linux package has no workflow (tools/check_copies.py lists this file as MAC_ONLY).
 #
@@ -104,7 +104,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/report"
           quick=""
           if [ "${{ github.event.inputs.quick }}" = "true" ]; then quick="--quick"; fi
-          .venv/bin/python tests/stress_15_1_3.py --offline --no-color $quick \
+          .venv/bin/python tests/stress_15_4_1.py --offline --no-color $quick \
             --log "$RUNNER_TEMP/report/stress-log.txt" 2>&1 | tee "$RUNNER_TEMP/report/console.txt"
 
       # The update command against the real repository. Main only; it runs even when the stress test failed,
