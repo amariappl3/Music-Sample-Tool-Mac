@@ -137,8 +137,12 @@ try:
           "settings, keys or system" in (reason(inner, root=PROJECT, outside=True) or ""))
 finally:
     inner.unlink(missing_ok=True)
-check("3d /etc and /proc style paths are refused", all("settings, keys or system" in (reason(p, root=Path("/"), outside=True) or "") or "does not exist" in (reason(p, root=Path("/"), outside=True) or "")
-                                                       for p in ("/etc/x.mp3", "/proc/x.mp3", "/dev/x.mp3")))
+# Each is refused for one of three reasons: a system folder (Linux), not there (a Mac has no /proc), or a link
+# (a Mac's /etc is a link to /private/etc, and links are never followed).
+SYSTEM_REFUSALS = ("settings, keys or system", "does not exist", "is a link")
+system_reasons = {p: reason(p, root=Path("/"), outside=True) or "" for p in ("/etc/x.mp3", "/proc/x.mp3", "/dev/x.mp3")}
+check("3d /etc and /proc style paths are refused",
+      all(any(words in why for words in SYSTEM_REFUSALS) for why in system_reasons.values()), str(system_reasons))
 folders = files.refused_folders()
 check("3e the list names the runtime and settings folders and ~/.ssh ~/.gnupg",
       os.path.realpath(_TMP / "run") in folders and os.path.realpath(_TMP / "cfg") in folders

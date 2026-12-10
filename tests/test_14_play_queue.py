@@ -425,6 +425,23 @@ def scripted_session(times, playing=None):
     return session, sent
 
 
+def on_fake_clock(action):
+    """Run `action` with playback's clock replaced: each sleep moves it on by exactly the time asked for.
+
+    The checks that COUNT reads use it, so a slow machine (a busy CI Mac, where a 20 ms sleep can take far longer)
+    cannot reach _SKIP_SETTLE_MAX early and change the count. The checks that measure the real wait do not.
+    """
+    import types
+    from ytmusic_cli import playback as _playback
+    now = [0.0]
+    real = _playback.time
+    _playback.time = types.SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    try:
+        return action()
+    finally:
+        _playback.time = real
+
+
 s_play, sent_play = scripted_session([42.0])
 start = _time.monotonic()
 check("15.4.1 skip on a track already playing: one time-pos read, then playlist-next at once",
@@ -432,7 +449,7 @@ check("15.4.1 skip on a track already playing: one time-pos read, then playlist-
       and sum(c[:2] == ["get_property", "time-pos"] for c in sent_play) == 1)
 s_new, sent_new = scripted_session([None, 0.01, 0.04, 0.12])
 check("15.4.1 skip on a track that just started waits until it has played 0.1 s, then skips",
-      s_new.skip() is True and sent_new[-1] == ["playlist-next"]
+      on_fake_clock(s_new.skip) is True and sent_new[-1] == ["playlist-next"]
       and sum(c[:2] == ["get_property", "time-pos"] for c in sent_new) == 4)
 s_stuck, sent_stuck = scripted_session([None])
 start = _time.monotonic()
@@ -449,7 +466,7 @@ check("15.4.1 a position left over from the track before (playlist-playing-pos n
 s_back, sent_back = scripted_session([None, 0.05, 0.15], playing=[1])
 s_back._send = (lambda real: (lambda c: {"data": 1} if c[:2] == ["get_property", "playlist-pos"] else real(c)))(s_back._send)
 check("15.4.1 back (playlist-prev) waits the same way for a track that just started",
-      s_back.back() is True and sent_back[-1] == ["playlist-prev"]
+      on_fake_clock(s_back.back) is True and sent_back[-1] == ["playlist-prev"]
       and sum(c[:2] == ["get_property", "time-pos"] for c in sent_back) == 3, str(sent_back[-4:]))
 s_last, sent_last = scripted_session([0.0])
 s_last._send = (lambda real: (lambda c: {"data": 2} if c[:2] == ["get_property", "playlist-pos"] else real(c)))(s_last._send)

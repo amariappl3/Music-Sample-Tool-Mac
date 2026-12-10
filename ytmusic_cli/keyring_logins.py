@@ -872,7 +872,7 @@ def _keyring_locked() -> bool:
     difference: its Locked flag, read over D-Bus with gdbus. That flag is
     asked after every such exit 1. Any answer other than a clear true or
     false is an error, never a guess.
-    Called by: _unlock_keyring_login(), _keyring_still_holds(), _keyring_unavailable().
+    Called by: _keyring_unavailable() (the Linux branch of the named secrets; a Mac uses the Keychain).
     """
     try:
         tool = _resolve_tool("gdbus", ("/usr/bin/gdbus",))
