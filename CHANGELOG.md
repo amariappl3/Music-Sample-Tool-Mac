@@ -195,6 +195,29 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.4.2 (over 15.4.1) — installing from your own lock file, a guide to your own settings, a test race
+
+    - FIX  Installing from your own lock (requirements.local.lock) failed when a library spells its version
+           with a leading zero. The lock held yt-dlp's own spelling, 2026.12.06; `pip list` says 2026.12.6;
+           install.py compared the two as text and stopped ("[MISMATCH] yt-dlp: locked 2026.12.06, installed
+           2026.12.6"). install.py now compares versions in PEP 440's normal form (standard library only), and
+           tools/lock_dependencies.py writes them as pip spells them and compares them as versions in --check.
+           The project's own lock would have failed the same way the next time it was made with such a yt-dlp.
+    - CHG  After `python tools/lock_dependencies.py --local` the tool names the next steps (chmod 600, then
+           python3 install.py) instead of a plain pip command that skips install.py's checks.
+    - HELP README.md and QUICK START.md: a new section, "Your own settings and lock file": what you can change
+           (the two settings in overrides.toml, your own lock, environment variables) and why
+           ytmusic_cli/constants.py is not the place; each step with the message it prints; how to make a lock
+           for another Python (a temporary environment with that Python, then install.py --force); how to
+           check the lock, when to make it again, and how to undo it.
+    - TEST test_14_install 3d-3g and test_overrides 4: one release spelled two ways matches, another release is
+           still reported, 21 spellings agree with pip's own library. Each check fails when its fix is removed.
+           test_gdrive_auth 4k waits for the fake browser's replies (a slow CI Mac stopped the suite after 4j
+           with no traceback), and a crash in its section 4 now shows its traceback.
+           test_gdrive_retry 6q answered its upload questions at random, so it could skip them all before
+           its 18 scripted failures were used and then fail after 20 s (2 runs in 5 here); it now
+           answers retry while failures are left, then skip, so both answers still race.
+
 ## CHANGES IN 15.4.1 (over 15.1.3) — Google Drive upload on the Mac (Keychain), user overrides, secret redaction, a skip that could leave mpv silent, notes fix, faster commands
 
     The Mac copy catches up with the Linux copy's 15.4.0 and 15.4.1 (there was no Mac 15.4.0).

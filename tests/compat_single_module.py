@@ -1,4 +1,4 @@
-"""Test adapter: makes the 15.4.1 package look like the old single-file program.
+"""Test adapter: makes the 15.4.2 package look like the old single-file program.
 
 Your older tests (tests/legacy/*.py) load one .py file as a module and
 read or replace names in it (m._cookies_import(...), m._run_ytdlp = fake).
@@ -7,7 +7,7 @@ YTM_PROGRAM=.../tests/compat_single_module.py where a test reads that):
   - reading a name finds it in whichever ytmusic_cli module defines it;
   - replacing a name replaces it in EVERY module that holds it, so code in
     other modules sees the replacement too (as in the single file);
-  - running this file as a program runs 15.4.1's main().
+  - running this file as a program runs 15.4.2's main().
 Test use only; the program never imports this. It finds ytmusic_cli/ next to
 this file or one folder up; or set YTM_PACKAGE_DIR to the folder that holds it.
 """

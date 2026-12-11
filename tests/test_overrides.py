@@ -270,7 +270,7 @@ check("4 --local without requirements.local.in is a clear error (nothing written
       and not locker.LOCAL_LOCK.exists())
 
 # A library's own metadata may spell its version otherwise than pip (yt-dlp: 2026.12.06, pip: 2026.12.6). The lock
-# must hold pip's spelling, since install.py compares with `pip list`; --check must accept either (15.4.1).
+# must hold pip's spelling, since install.py compares with `pip list`; --check must accept either (15.4.2).
 _real = (locker.metadata.distribution, locker.metadata.version, locker.installed_closure, locker.read_requirements_in)
 locker.metadata.distribution = lambda name: type("Dist", (), {"version": "2026.12.06", "requires": []})()
 pins, problems = locker.installed_closure([locker.Requirement("yt-dlp")])

@@ -2,7 +2,7 @@
 
 A command-line and window tool for searching, playing, queuing and downloading
 from YouTube Music, and converting audio files you already have to another
-format. Version 15.4.1. Runs on Linux and macOS.
+format. Version 15.4.2. Runs on Linux and macOS.
 
 ## Quick install
 

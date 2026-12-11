@@ -472,12 +472,18 @@ errors, stop_hammer = [], threading.Event()
 
 
 def hammer():
-    """Ask for status and answer upload questions as fast as possible."""
+    """Ask for status and answer upload questions as fast as possible.
+
+    The answer is "retry" while scripted failures are left, then "skip". Only a retry uses up a failure, so a
+    random answer could skip every question before all 18 failures were used: the check then waited 20 seconds
+    and failed (15.4.2: about 1 run in 3). This way all 18 are used, and the last questions are still skipped
+    while the other threads ask and answer, so both answers race.
+    """
     while not stop_hammer.is_set():
         try:
             for x in s2.status()["questions"]:
                 if x["kind"] == "upload":
-                    s2.answer_question(x["id"], random.choice(["retry", "skip"]))
+                    s2.answer_question(x["id"], "retry" if drive.script else "skip")
             s2._sync_attention()
             s2._idle_too_long()
         except Exception as exc:  # noqa: BLE001 - any error is a failure of the check below

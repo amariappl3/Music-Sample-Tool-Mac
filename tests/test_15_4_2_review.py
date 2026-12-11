@@ -1,4 +1,4 @@
-"""tests/test_15_4_1_review.py: regression checks for the REVIEW.md fixes, with made-up YouTube data. No network.
+"""tests/test_15_4_2_review.py: regression checks for the REVIEW.md fixes, with made-up YouTube data. No network.
 
 Covers:
   1. get_podcast keeps only `limit` episodes even when YouTube Music (ytmusicapi) sends the whole first page;
@@ -15,7 +15,7 @@ Covers:
  10. I9: the code no longer cites an unverifiable CVE number;
  11. the window's download, login and sign-in popups open within the screen (skipped without PySide6).
 
-Run: python tests/test_15_4_1_review.py   (prints PASS/FAIL lines; exit 1 on a failure)
+Run: python tests/test_15_4_2_review.py   (prints PASS/FAIL lines; exit 1 on a failure)
 """
 import os
 import sys

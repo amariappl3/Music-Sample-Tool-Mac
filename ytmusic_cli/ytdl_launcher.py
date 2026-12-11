@@ -54,7 +54,7 @@ FALLBACK_WAIT, MAX_WAIT, TTL = 5.0, 30.0, 7200.0
 LOGIN_TTL = 1800.0
 LOGIN_OPTIONS = ("--cookies", "--cookies-from-browser")
 # The only environment variables the real yt-dlp is given. The same list as constants._YTDLP_ENV_KEYS (this
-# file cannot import it); tests/test_15_4_1_review.py checks that they are equal.
+# file cannot import it); tests/test_15_4_2_review.py checks that they are equal.
 CHILD_ENV_KEYS = (
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP",
     "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DENO_DIR",

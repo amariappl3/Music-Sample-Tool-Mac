@@ -333,8 +333,8 @@ def _tracker() -> Any:
 # 1. CONSTANTS
 # ============================================================================
 
-__version__ = "15.4.1_Mac"
-# The program file's name is the version plus ".py" (15.4.1_Linux.py), so it is worked out here, never typed a
+__version__ = "15.4.2_Mac"
+# The program file's name is the version plus ".py" (15.4.2_Linux.py), so it is worked out here, never typed a
 # second time where it could drift from the version. _entry_script() uses it.
 _ENTRY_NAME = f"{__version__}.py"
 
@@ -617,7 +617,7 @@ _YTDLP_BOOTSTRAP = (
 # The only environment variables a yt-dlp we start is given (tool_commands._ytdlp_child_env): what it needs to
 # find its helper programs (PATH: ffmpeg, deno), its cache, your language, certificates and a proxy you set.
 # Everything else (LD_*, DYLD_*, NODE_OPTIONS, BASH_ENV, PYTHON* ...) is left out. ytdl_launcher.py, which
-# cannot import this file, has the same list as CHILD_ENV_KEYS; tests/test_15_4_1_review.py keeps them equal.
+# cannot import this file, has the same list as CHILD_ENV_KEYS; tests/test_15_4_2_review.py keeps them equal.
 _YTDLP_ENV_KEYS = (
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP",
     "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DENO_DIR",

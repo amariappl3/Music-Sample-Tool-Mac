@@ -177,7 +177,7 @@ try:
 
     print("3. the gates")
     copy = fresh_copy()
-    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.4.1_Linux"\n# edited\n')
+    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.4.2_Linux"\n# edited\n')
     s = status_of(copy)
     check("a changed tracked file blocks", s.blocked_reason is not None and "uncommitted" in s.blocked_reason,
           s.blocked_reason)
