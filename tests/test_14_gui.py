@@ -1239,7 +1239,14 @@ q.show_state(services.QueueState(list(many), 3))
 app.processEvents()
 first_item = q.entries.item(0)
 win.resize(1000, 700)                            # a Mac's offscreen window may start with no size
+# 15.4.2: the window's size alone left the list with no scroll range on a loaded Mac runner (the scroll
+# check compared 0 with 0). A list of fixed height, laid out at once, always holds 400 rows' worth.
+q.entries.setFixedHeight(300)
+q.entries.doItemsLayout()
 wait_until(lambda: q.entries.verticalScrollBar().maximum() > 0, 3.0)   # the list is laid out
+check("the queue list has a scroll range to test with", q.entries.verticalScrollBar().maximum() > 0,
+      f"maximum {q.entries.verticalScrollBar().maximum()}, list {q.entries.size().width()}x{q.entries.size().height()}, "
+      f"rows {q.entries.count()}, first row {q.entries.sizeHintForRow(0)} px high")
 q.entries.verticalScrollBar().setValue(q.entries.verticalScrollBar().maximum() // 2)
 middle = q.entries.verticalScrollBar().value()
 q.show_state(services.QueueState(list(many), 3))
@@ -1252,6 +1259,8 @@ wait_until(lambda: False, 0.2)
 check("a changed queue is redrawn, at the same scroll position",
       q.entries.item(0) is not first_item and q.entries.verticalScrollBar().value() == middle
       and q.entries.item(4).font().bold() and not q.entries.item(3).font().bold())
+q.entries.setMinimumHeight(0)
+q.entries.setMaximumHeight(16777215)             # the list is free to size itself again
 q.show_state(services.QueueState(many[:5], 0))
 check("a shorter queue still shows (scroll position clamped)", q.entries.count() == 5)
 q.show_state(services.QueueState(many[:5], 0, False, {many[2].video_id: "skipped: a test reason."}))
