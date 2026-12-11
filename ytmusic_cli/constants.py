@@ -47,17 +47,23 @@ def _library_problem(root: Path) -> tuple[Path, str] | None:
 
     Safe means: not a symlink, owned by you or root, not writable by any other
     account (_others_can_write). Uses os.scandir, about 2 microseconds per
-    file (yt-dlp, about 2,000 files, takes a few milliseconds).
-    Called by: _check_library().
+    file (yt-dlp, about 2,000 files, takes a few milliseconds). A file or folder
+    deleted while the walk runs (git's background maintenance removes its own
+    lock files, for example) is skipped: what is gone cannot be changed. Any
+    other error reading an entry still raises.
+    Called by: _check_library(), updates._repo_problem().
     """
     me = os.getuid()
 
-    def judge(path: Path) -> str:
-        """Why one path is unsafe, or "".
+    def judge(path: Path) -> Optional[str]:
+        """Why one path is unsafe, "" when it is safe, or None when it no longer exists.
 
         Called by: _library_problem(), for the library folder and then for every file and folder in it.
         """
-        st = os.lstat(path)
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return None
         if stat.S_ISLNK(st.st_mode):
             return "is a symlink"
         if st.st_uid not in (0, me):
@@ -68,13 +74,17 @@ def _library_problem(root: Path) -> tuple[Path, str] | None:
         return root, why
     folders = [root] if root.is_dir() else []
     while folders:
-        with os.scandir(folders.pop()) as entries:
+        try:
+            entries = os.scandir(folders.pop())
+        except FileNotFoundError:
+            continue                      # the folder was deleted after it was listed
+        with entries:
             for entry in entries:
                 path = Path(entry.path)
                 why = judge(path)
                 if why:
                     return path, why
-                if entry.is_dir(follow_symlinks=False):
+                if why is not None and entry.is_dir(follow_symlinks=False):
                     folders.append(path)
     return None
 

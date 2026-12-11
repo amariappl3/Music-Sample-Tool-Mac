@@ -347,6 +347,53 @@ try:
         check(f"a {label} program is stopped at its timeout", stopped and time.monotonic() - started < 8,
               f"{time.monotonic() - started:.1f} s")
 
+    print("6b. a file deleted while the repository is checked")
+    # Found on a Mac CI run: git's background maintenance removed .git/objects/maintenance.lock between the
+    # walk listing it and reading it, and the whole update check crashed. What is gone is skipped now.
+    import types
+    from ytmusic_cli import constants as ytm_constants
+    walk = SCRATCH / "walk"
+    (walk / "sub").mkdir(parents=True)
+    for name in ("gone.lock", "kept.txt"):
+        (walk / name).write_text("x")
+    (walk / "sub" / "inner.txt").write_text("x")
+    real_os = ytm_constants.os
+
+    def walk_with(gone_names, refuse_names=()):
+        """_library_problem(walk) while entries named in gone_names vanish after being listed."""
+        def lstat(path, *a, **k):
+            if Path(path).name in gone_names:
+                raise FileNotFoundError(2, "No such file or directory", str(path))
+            if Path(path).name in refuse_names:
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_os.lstat(path, *a, **k)
+
+        def scandir(path):
+            if Path(path).name in gone_names:
+                raise FileNotFoundError(2, "No such file or directory", str(path))
+            return real_os.scandir(path)
+        ytm_constants.os = types.SimpleNamespace(getuid=real_os.getuid, lstat=lstat, scandir=scandir)
+        try:
+            return ytm_constants._library_problem(walk), None
+        except OSError as exc:
+            return None, exc
+        finally:
+            ytm_constants.os = real_os
+    found, err = walk_with({"gone.lock"})
+    check("a file that vanishes during the walk is skipped, not a crash", found is None and err is None, err)
+    found, err = walk_with({"sub"})
+    check("a folder that vanishes during the walk is skipped, not a crash", found is None and err is None, err)
+    found, err = walk_with({"walk"})
+    check("a folder that is gone before the walk starts: nothing to judge, no crash", found is None and err is None, err)
+    (walk / "sub" / "inner.txt").chmod(0o666)   # in a subfolder: walked after every top-level entry
+    found, err = walk_with({"gone.lock"})
+    check("... and the walk still goes on: a file others can write after the vanished one is still found",
+          found is not None and found[0].name == "inner.txt" and "another account" in found[1], found or err)
+    (walk / "sub" / "inner.txt").chmod(0o600)
+    found, err = walk_with(set(), refuse_names={"kept.txt"})
+    check("any other error reading an entry is still raised (only 'it is gone' is skipped)",
+          isinstance(err, PermissionError), err)
+
     print("7. the `update` command")
     from ytmusic_cli import commands_update
     from ytmusic_cli.constants import YTMusicWrapperError
