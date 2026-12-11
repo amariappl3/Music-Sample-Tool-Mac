@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -350,6 +351,8 @@ write_client()
 # ---------------------------------------------------------------- 4. login
 os.environ["YTMUSIC_TRACE"] = "1"
 err_buf = io.StringIO()
+# Section 4 captures stderr to check trace lines; a crash's traceback must still reach the real stderr.
+sys.excepthook = lambda kind, value, tb: traceback.print_exception(kind, value, tb, file=sys.__stderr__)
 trace_cm = contextlib.redirect_stderr(err_buf)
 trace_cm.__enter__()
 reset()
@@ -391,15 +394,18 @@ def mixed_browser(url):
     results = []
 
     def send(target, host=None):
-        conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
-        conn.putrequest("GET", target, skip_host=host is not None)
-        if host is not None:
-            conn.putheader("Host", host)
-        conn.endheaders()
-        r = conn.getresponse()
-        r.read()
-        conn.close()
-        return r.status
+        try:
+            conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
+            conn.putrequest("GET", target, skip_host=host is not None)
+            if host is not None:
+                conn.putheader("Host", host)
+            conn.endheaders()
+            r = conn.getresponse()
+            r.read()
+            conn.close()
+            return r.status
+        except OSError:
+            return "refused"       # the listener closes once it has the real code (the 5th request)
 
     def run():
         results.append(send("/?code=FORGED&state=WRONGSTATE"))
@@ -408,13 +414,17 @@ def mixed_browser(url):
         results.append(send(f"/?code={CODE}&state={query['state'][0]}"))
         results.append(send(f"/?code=SECOND&state={query['state'][0]}"))
     mixed_browser.results = results
-    threading.Thread(target=run, daemon=True).start()
+    mixed_browser.thread = threading.Thread(target=run, daemon=True)
+    mixed_browser.thread.start()
     return True
 
 
 info, err, said = do_login(mixed_browser)
+# login() returns as soon as it has the real code, which can be before this "browser" has recorded the reply
+# to that request (a slow CI Mac lost this race and the suite stopped after 4j). Wait for all five.
+mixed_browser.thread.join(15)
 check("4k forged state, wrong Host and stray path are each refused (400); the real answer is taken",
-      err is None and mixed_browser.results[:3] == [400, 400, 400] and mixed_browser.results[3] == 200,
+      err is None and mixed_browser.results[:4] == [400, 400, 400, 200],
       f"{err} {mixed_browser.results}")
 check("4l only the real code was exchanged", token_route.last_exchange["code"] == CODE)
 
