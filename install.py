@@ -198,6 +198,46 @@ def normalise(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+# PEP 440's version pattern (the one pip's `packaging` uses), so a version can be compared the way pip
+# compares it without importing anything: install.py runs before the environment exists.
+_VERSION_RE = re.compile(r"""
+    v?
+    (?:(?P<epoch>[0-9]+)!)?
+    (?P<release>[0-9]+(?:\.[0-9]+)*)
+    (?P<pre>[-_.]?(?P<pre_l>alpha|beta|preview|pre|rc|a|b|c)[-_.]?(?P<pre_n>[0-9]+)?)?
+    (?P<post>(?:-(?P<post_n1>[0-9]+))|(?:[-_.]?(?P<post_l>post|rev|r)[-_.]?(?P<post_n2>[0-9]+)?))?
+    (?P<dev>[-_.]?dev[-_.]?(?P<dev_n>[0-9]+)?)?
+    (?:\+(?P<local>[a-z0-9]+(?:[-_.][a-z0-9]+)*))?
+""", re.VERBOSE)
+_PRE_LABELS = {"alpha": "a", "a": "a", "beta": "b", "b": "b", "c": "rc", "rc": "rc", "pre": "rc", "preview": "rc"}
+
+
+def normalise_version(version: str) -> str:
+    """A version in PEP 440's normal form, as `pip list` prints it: "2026.12.06" -> "2026.12.6".
+
+    A lock made from a library's own metadata can spell a version differently from pip ("2026.12.06" is
+    yt-dlp's own spelling); both mean the same release. A version that is not PEP 440 is returned as it is
+    (only stripped and lower-cased), so it can only ever match itself: a mismatch is then reported, never hidden.
+    Called by: lock_mismatches().
+    """
+    text = version.strip().lower()
+    found = _VERSION_RE.fullmatch(text)
+    if found is None:
+        return text
+    epoch = int(found["epoch"] or 0)
+    out = (f"{epoch}!" if epoch else "") + ".".join(str(int(part)) for part in found["release"].split("."))
+    if found["pre"]:
+        out += _PRE_LABELS[found["pre_l"]] + str(int(found["pre_n"] or 0))
+    if found["post"]:
+        out += ".post" + str(int(found["post_n1"] or found["post_n2"] or 0))
+    if found["dev"]:
+        out += ".dev" + str(int(found["dev_n"] or 0))
+    if found["local"]:
+        out += "+" + ".".join(str(int(part)) if part.isdigit() else part
+                              for part in re.split(r"[-_.]", found["local"]))
+    return out
+
+
 def find_program(system: str, name: str) -> Optional[str]:
     """Return the first trusted path that exists for `name`, else None."""
     for candidate in TRUSTED[system].get(name, ()):
@@ -443,13 +483,18 @@ def installed_versions(venv_python: Path) -> Optional[Dict[str, str]]:
 
 
 def lock_mismatches(locked: Dict[str, str], installed: Dict[str, str]) -> List[str]:
-    """Return a readable line for each locked library that is missing or has another version."""
+    """Return a readable line for each locked library that is missing or has another version.
+
+    Versions compare in PEP 440's normal form, as pip compares them: a lock saying 2026.12.06 matches an
+    installed 2026.12.6 (the same release, spelled two ways).
+    Called by: verify_environment().
+    """
     problems = []
     for name, version in sorted(locked.items()):
         have = installed.get(name)
         if have is None:
             problems.append(f"{name} {version} is not installed")
-        elif have != version:
+        elif normalise_version(have) != normalise_version(version):
             problems.append(f"{name}: locked {version}, installed {have}")
     return problems
 

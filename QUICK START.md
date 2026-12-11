@@ -210,6 +210,9 @@ An update is refused, with one sentence saying why, when it runs as root, the pa
   versions and their hashes. Then run step 3 again and the self-check.
   Do not upgrade a library by hand inside `.venv`: the self-check then reports the
   mismatch (H13), by design.
+- To choose library versions for yourself only, use your own lock instead of editing
+  `requirements.in` (section "Your own settings and lock file", below): a changed
+  tracked file stops `./ytmusic update`.
 
 ## Step 6: Open the window (GUI)
 
@@ -270,6 +273,72 @@ Keychain, never in a file. Full details: `./ytmusic help gdrive` and
   choose Always Allow.
 - While the Google app is in **Testing** mode, Google ends each sign-in after 7
   days: `gdrive status` shows the date; run `gdrive login` again.
+
+## Your own settings and lock file (optional)
+
+Only for when you need something the defaults do not allow, such as an older mpv,
+another Python or other library versions. README.md, "Your own settings and lock
+file", explains each step and each message.
+
+- **Do not edit `ytmusic_cli/constants.py`** or any other file git tracks. `./ytmusic update`
+  refuses to run while one has changes, so you would have to undo your edit before every update.
+- **What you can change** (all of it survives updates):
+  - `~/.config/ytmusic-cli/overrides.toml`: `mpv_min_version` (default 0.42.0,
+    lowest 0.34.0) and `python_version` (default 3.14, lowest 3.13). Nothing else.
+  - your own lock: `requirements.local.in` and `requirements.local.lock` in the package folder.
+  - environment variables: the list is in `./ytmusic help`, part "CONFIGURATION".
+- **See what is changed:** `./ytmusic transfer --status` shows a `Customised:` line
+  for each change, and for each setting it ignored, with the reason.
+
+**Settings file.** Example: let the installer accept mpv 0.38.0.
+
+    mkdir -p -m 700 ~/.config/ytmusic-cli
+    printf 'mpv_min_version = "0.38.0"\n' > ~/.config/ytmusic-cli/overrides.toml
+    chmod 600 ~/.config/ytmusic-cli/overrides.toml
+    ./ytmusic transfer --status
+    python3 install.py
+
+The file must be private (`chmod 600`), or it is ignored. The tool still warns at
+every start with an mpv older than 0.42.0. To undo: delete the file and run
+`python3 install.py` again.
+
+**Own lock, same Python (3.14).** Keep every library in the list; change only versions:
+
+    cp requirements.in requirements.local.in
+    .venv/bin/python -m pip install -r requirements.local.in
+    .venv/bin/python tools/lock_dependencies.py --local
+    chmod 600 requirements.local.lock
+    python3 install.py
+
+The installer says `[YOURS]   installing from YOUR lock requirements.local.lock`.
+It refuses the lock until you run `chmod 600` on it.
+
+**Own lock, another Python.** The lock must be made with that Python. Replace
+`python3.13` with yours:
+
+    cp requirements.in requirements.local.in
+    OTHER_PYTHON=python3.13
+    "$OTHER_PYTHON" -m venv ~/ytmusic-lock-env
+    ~/ytmusic-lock-env/bin/python -m pip install -r requirements.local.in
+    ~/ytmusic-lock-env/bin/python tools/lock_dependencies.py --local
+    chmod 600 requirements.local.lock
+    mkdir -p -m 700 ~/.config/ytmusic-cli
+    printf 'python_version = "3.13"\n' >> ~/.config/ytmusic-cli/overrides.toml
+    chmod 600 ~/.config/ytmusic-cli/overrides.toml
+    python3 install.py --force
+    rm -rf ~/ytmusic-lock-env
+
+`--force` rebuilds `.venv`, which was built with Python 3.14.
+
+**Later.** Check the libraries against your lock:
+
+    YTMUSIC_LOCK_FILE="$PWD/requirements.local.lock" .venv/bin/python tools/lock_dependencies.py --check
+
+When an update changes requirements.in, `./ytmusic transfer --status` and the
+self-check say your lock is out of date: make it again. To go back to the
+project's lock, delete `requirements.local.in` and `requirements.local.lock`,
+remove any `python_version` line from overrides.toml, and run
+`python3 install.py --force`.
 
 ## Developer tools (optional)
 

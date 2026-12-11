@@ -269,6 +269,26 @@ with contextlib.redirect_stdout(buf):
 check("4 --local without requirements.local.in is a clear error (nothing written)", code == 1 and "is missing" in buf.getvalue()
       and not locker.LOCAL_LOCK.exists())
 
+# A library's own metadata may spell its version otherwise than pip (yt-dlp: 2026.12.06, pip: 2026.12.6). The lock
+# must hold pip's spelling, since install.py compares with `pip list`; --check must accept either (15.4.1).
+_real = (locker.metadata.distribution, locker.metadata.version, locker.installed_closure, locker.read_requirements_in)
+locker.metadata.distribution = lambda name: type("Dist", (), {"version": "2026.12.06", "requires": []})()
+pins, problems = locker.installed_closure([locker.Requirement("yt-dlp")])
+check("4 the lock holds the version as pip spells it (2026.12.06 -> 2026.12.6)", pins == {"yt-dlp": "2026.12.6"},
+      str(pins))
+spelled_lock = _TMP / "spelled.lock"
+spelled_lock.write_text("yt-dlp==2026.12.6 \\\n    --hash=sha256:" + "ab" * 32 + "\n")
+locker.read_requirements_in = lambda path: []
+locker.installed_closure = lambda roots: ({"yt-dlp": "2026.12.6"}, [])
+for installed_as, want, label in (("2026.12.06", 0, "one release spelled two ways matches"),
+                                  ("2026.12.7", 1, "another release is still a mismatch")):
+    locker.metadata.version = lambda name, v=installed_as: v
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = locker.check(spelled_lock)
+    check(f"4 --check: {label} (installed {installed_as}, locked 2026.12.6)", code == want, buf.getvalue().strip())
+(locker.metadata.distribution, locker.metadata.version, locker.installed_closure, locker.read_requirements_in) = _real
+
 # ---------------------------------------------------------------- 5: reporting
 (proj / "requirements.local.lock").write_text("# mine\n")
 cfg_file = _TMP / "cfg" / "ytmusic-cli" / "overrides.toml"

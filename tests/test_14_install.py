@@ -159,6 +159,26 @@ def main() -> int:
     check("3a a missing library is reported", any("c 3.0 is not installed" in p for p in problems), str(problems))
     check("3b a wrong version is reported", any("b: locked 2.0, installed 2.1" in p for p in problems), str(problems))
     check("3c a matching library is not reported", not any(p.startswith("a") for p in problems), str(problems))
+    # A lock made from a library's own metadata may spell its version otherwise than `pip list` does:
+    # yt-dlp 2026.12.06 is listed by pip as 2026.12.6. Both are one release (15.4.1: a local lock failed here).
+    problems = install.lock_mismatches({"yt-dlp": "2026.12.06"}, {"yt-dlp": "2026.12.6"})
+    check("3d one release spelled two ways (2026.12.06 / 2026.12.6) is not a mismatch", problems == [], str(problems))
+    problems = install.lock_mismatches({"yt-dlp": "2026.12.06"}, {"yt-dlp": "2026.12.7"})
+    check("3e another release is still reported", problems == ["yt-dlp: locked 2026.12.06, installed 2026.12.7"],
+          str(problems))
+    problems = install.lock_mismatches({"x": "not a version"}, {"x": "not a version!"})
+    check("3f a version that is not PEP 440 only matches itself", len(problems) == 1, str(problems))
+    try:
+        from packaging.version import Version
+    except ImportError:
+        from pip._vendor.packaging.version import Version
+    spellings = ["2026.12.06", "1.0", "1.0.0", "v1.2", "1.0-RC.1", "1.0alpha2", "1.0.beta", "1.0c3", "1.0pre",
+                 "1.0-1", "1.0.post", "1.0rev3", "1.0.r", "1.0-dev", "1.0.dev02", "1!2.03", "0!1.0",
+                 "1.0+Ubuntu-01.2", "1.0a1.post2.dev3", "01.002", " 3.4 "]
+    differ = [(s, install.normalise_version(s), str(Version(s))) for s in spellings
+              if install.normalise_version(s) != str(Version(s))]
+    check(f"3g install.py writes {len(spellings)} spellings in the same normal form as pip's own library",
+          not differ, str(differ))
 
     # 4. the entry-file finder
     one = make_folder({f"15.4.1{entry_suffix()}": "", "README.md": ""})

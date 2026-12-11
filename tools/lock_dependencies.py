@@ -35,9 +35,11 @@ from pathlib import Path
 try:
     from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name
+    from packaging.version import InvalidVersion, Version
 except ImportError:                      # pip always carries its own copy
     from pip._vendor.packaging.requirements import Requirement  # type: ignore[no-redef,assignment]
     from pip._vendor.packaging.utils import canonicalize_name  # type: ignore[no-redef,assignment]
+    from pip._vendor.packaging.version import InvalidVersion, Version  # type: ignore[no-redef,assignment]
 
 PROJECT = Path(__file__).resolve().parent.parent
 REQUIREMENTS_IN = PROJECT / "requirements.in"
@@ -89,6 +91,20 @@ def read_requirements_in(path: Path) -> list[Requirement]:
     return out
 
 
+def pip_version(version: str) -> str:
+    """A version as pip spells it (PEP 440's normal form): "2026.12.06" -> "2026.12.6".
+
+    A library's own metadata may spell its version otherwise (yt-dlp writes 2026.12.06); install.py compares
+    with `pip list`, which prints the normal form, so the lock is written in that form. A version that is not
+    PEP 440 is kept as it is: pip then refuses to install it, which names the problem.
+    Called by: installed_closure(), check().
+    """
+    try:
+        return str(Version(version))
+    except InvalidVersion:
+        return version
+
+
 def installed_closure(roots: list[Requirement]) -> tuple[dict[str, str], list[str]]:
     """{canonical name: installed version} for the roots and everything they need here.
 
@@ -114,7 +130,7 @@ def installed_closure(roots: list[Requirement]) -> tuple[dict[str, str], list[st
             continue
         if req.specifier and dist.version not in req.specifier:
             problems.append(f"{req.name} {dist.version} does not satisfy {req.specifier}")
-        pins[name] = dist.version
+        pins[name] = pip_version(dist.version)
         for raw in dist.requires or []:
             sub = Requirement(raw)
             if sub.marker is not None:
@@ -195,7 +211,7 @@ def check(lock: Path) -> int:
         except metadata.PackageNotFoundError:
             problems.append(f"{name}: locked {version}, not installed")
             continue
-        if have != version:
+        if pip_version(have) != pip_version(version):          # 2026.12.06 and 2026.12.6 are one release
             problems.append(f"{name}: locked {version}, installed {have}")
     for name in sorted(set(pins) - set(locked)):
         problems.append(f"{name} {pins[name]} is needed but not in {lock.name}")
@@ -233,8 +249,14 @@ def main() -> int:
             hashes[name] = download_hash(name, version, Path(tmp))
             print(f"  {name}=={version}  {hashes[name][1][:16]}...  ({hashes[name][0]})")
     write_lock(pins, hashes, target, source)
-    print(f"Wrote {target}. " + ("It is yours: git ignores it and updates leave it alone."
-                                 if opt.local else "Commit it, ") + f"Install with:  pip install --require-hashes -r {target.name}")
+    if opt.local:
+        # install.py refuses a local lock that others could change, and the file was written with the usual
+        # permissions (often group-writable), so the next step names chmod first.
+        print(f"Wrote {target}. It is yours: git ignores it and updates leave it alone.\n"
+              f"Next:  chmod 600 {target.name}   then:  python3 install.py   "
+              "(with --force when overrides.toml asks for another Python)")
+    else:
+        print(f"Wrote {target}. Commit it, then install with:  pip install --require-hashes -r {target.name}")
     return 0
 
 
