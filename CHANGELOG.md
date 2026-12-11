@@ -270,9 +270,12 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            of the named-secret API with a stand-in Keychain; test_gdrive_replace checks the Mac Trash.
            A real Drive sign-in and upload on a Mac have not been run by these tests.
 
-## CHANGES IN 15.1.3 (over 15.1.2) — TODO: one line saying what this release is
+## CHANGES IN 15.1.3 (over 15.1.2) — a version bump only: no code change
 
-- TODO  List the changes here (NEW / CHG / SEC / FIX / HELP, as in the sections below), then delete this line.
+    - CHG  The version number went from 15.1.2 to 15.1.3 and nothing else changed: the launcher
+           (15.1.3_Mac.py), tests/stress_15_1_3.py and tests/test_15_1_3*.py were renamed, and the version
+           text in the docs, install.py, pyproject.toml, requirements.in and the check tools was updated.
+           The only edits in ytmusic_cli/ are the version strings and the test names quoted in comments.
 
 ## CHANGES IN 15.1.2 (over 15.1.1) — the Linux copy's review fixes: no-overwrite restores, --json never asks
 
