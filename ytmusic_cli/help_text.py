@@ -505,7 +505,8 @@ SAFETY
     An update is refused, with one sentence saying why, when:
       - it runs as root
       - the package folder, a folder above it, or anything inside it
-        (.git and its hooks included, .venv excepted) is a link, belongs
+        (.git and its hooks included; inside a top-level .venv or venv
+        folder only the folder itself is checked) is a link, belongs
         to another account, or can be changed by another account
       - update-signers is missing
       - you are not on main, or a tracked file has uncommitted changes

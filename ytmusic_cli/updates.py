@@ -418,13 +418,40 @@ def _commit(git: _Git, rev: str) -> Optional[str]:
 # Safety gates
 # ---------------------------------------------------------------------------
 
+# Python virtual environments at the top of the package folder. Their contents are not walked:
+# every Linux venv holds links by design (lib64 -> lib, bin/python -> the system Python).
+# install.py builds .venv; venv is the name `python3 -m venv venv` users often pick.
+VENV_FOLDERS = (".venv", "venv")
+
+
+def _venv_folder_problem(entry: Path) -> Optional[str]:
+    """Why a top-level venv folder is unsafe, or None; its contents are not walked.
+
+    The folder itself must be a real folder (not a link), owned by you or root and not
+    writable by another account. Anything else by that name (a file, say) is judged in full
+    by constants._library_problem(). Called by: _repo_problem().
+    """
+    try:
+        st = entry.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(st.st_mode):
+        found = _library_problem(entry)
+        return None if found is None else f"{found[0]} {found[1]}"
+    if st.st_uid not in (0, os.getuid()) or _others_can_write(st):
+        return f"{entry} can be changed by another account"
+    return None
+
+
 def _repo_problem(repo_dir: Path) -> Optional[str]:
     """Why another account could change what the update runs, or None.
 
     Checks the package folder and every folder above it (lstat: a symlinked folder is refused),
-    then every file and folder inside it except .venv (install.py rebuilds that, and it holds
-    links by design), .git with its hooks and config included, by constants._library_problem()'s
-    rule: owned by you or root, not a link, not writable by another account.
+    then every file and folder inside it, .git with its hooks and config included, by
+    constants._library_problem()'s rule: owned by you or root, not a link, not writable by
+    another account. The venv folders in VENV_FOLDERS, only at the top of the package folder,
+    are the exception: the folder itself is checked but what is inside it is not (it holds
+    links by design). A venv folder anywhere deeper is walked like everything else.
     Called by: _gates().
     """
     me = os.getuid()
@@ -442,7 +469,10 @@ def _repo_problem(repo_dir: Path) -> Optional[str]:
             break
         current = current.parent
     for entry in sorted(repo_dir.iterdir()):
-        if entry.name == ".venv":
+        if entry.name in VENV_FOLDERS:
+            why = _venv_folder_problem(entry)
+            if why is not None:
+                return why
             continue
         found = _library_problem(entry)
         if found is not None:
