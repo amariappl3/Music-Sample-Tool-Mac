@@ -1,4 +1,4 @@
-"""tests/test_15_4_3_review.py: regression checks for the REVIEW.md fixes, with made-up YouTube data. No network.
+"""tests/test_15_4_4_review.py: regression checks for the REVIEW.md fixes, with made-up YouTube data. No network.
 
 Covers:
   1. get_podcast keeps only `limit` episodes even when YouTube Music (ytmusicapi) sends the whole first page;
@@ -16,7 +16,7 @@ Covers:
  11. the window's download, login and sign-in popups open within the screen (skipped without PySide6);
  12. mpv's yt-dlp chooses its own YouTube clients, and the failure hint names a client that is still forced.
 
-Run: python tests/test_15_4_3_review.py   (prints PASS/FAIL lines; exit 1 on a failure)
+Run: python tests/test_15_4_4_review.py   (prints PASS/FAIL lines; exit 1 on a failure)
 """
 import os
 import sys

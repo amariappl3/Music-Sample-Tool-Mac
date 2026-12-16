@@ -195,7 +195,7 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
-## CHANGES SINCE 15.4.3 (not yet released) — playback: yt-dlp chooses the YouTube client again
+## CHANGES IN 15.4.4 (over 15.4.3) — playback works again (yt-dlp chooses the YouTube client); an update from a folder with a venv/ inside is no longer refused
 
 - FIX   Streaming failed with "Requested format is not available" (three "did not start playing"
         retries, then mpv's error). mpv's yt-dlp was always told to use the android client
@@ -206,7 +206,17 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 - CHG   The playback failure hint says when MPV_YTDL_OPTIONS forces a client and how to undo it,
         and that yt-dlp only uses deno as its JavaScript runtime on its own. `help playback` and the
         MPV_YTDL_OPTIONS line in `help` describe the new default.
-- TEST  tests/test_15_4_3_review.py section 12 checks the default, the raw options mpv gets and the hint.
+- TEST  tests/test_15_4_4_review.py section 12 checks the default, the raw options mpv gets and the hint.
+- FIX   The update check let a top-level `.venv/` through its symlink check but not `venv/`, the name
+        `python3 -m venv venv` gives, so a copy with one was refused ("venv/lib64 is a symlink";
+        every Linux venv links lib64 to lib). Now `venv/` and `.venv/` at the top of the package
+        folder are let through; what is inside them is not walked.
+- SEC   The venv folder itself is still checked: a `venv/` or `.venv/` that is a symlink, belongs to
+        another account or can be changed by one is refused (a `.venv` like that used to be skipped).
+        A venv folder deeper in the tree, and every other link, is still refused.
+- HELP  `help update` and the updates guide say which folders are excepted.
+- TEST  test_updates.py section 3: eight checks for the venv rule (top-level let through, deeper
+        refused, links elsewhere refused, a symlinked or writable venv refused).
 
 ## CHANGES IN 15.4.3 (over 15.4.2) — two test fixes for real Macs, no change to the program
 

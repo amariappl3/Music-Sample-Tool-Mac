@@ -13,7 +13,8 @@ Checks:
   1. the module never imports the window
   2. versions: parsing and order
   3. the gates: changed tracked file, untracked file, wrong branch, world-writable folder,
-     missing signers file
+     top-level venv/.venv links let through but deeper ones, the venv folder itself, and any
+     other symlink still refused, missing signers file
   4. check(): up to date; a newer signed version; unsigned, unknown key, OpenPGP key, older version, same
      version, diverged copy, a forged OpenPGP signature header; .git/config's origin and GIT_* variables
      are ignored
@@ -177,7 +178,7 @@ try:
 
     print("3. the gates")
     copy = fresh_copy()
-    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.4.3_Linux"\n# edited\n')
+    (copy / "ytmusic_cli" / "constants.py").write_text('__version__ = "15.4.4_Linux"\n# edited\n')
     s = status_of(copy)
     check("a changed tracked file blocks", s.blocked_reason is not None and "uncommitted" in s.blocked_reason,
           s.blocked_reason)
@@ -206,6 +207,55 @@ try:
     s = status_of(copy)
     check("a .git folder others can write blocks", s.blocked_reason is not None and ".git" in s.blocked_reason,
           s.blocked_reason)
+    # Python venvs hold links by design (lib64 -> lib); only top-level venv/.venv are let through.
+    def make_venv(where: Path) -> Path:
+        """A minimal venv-like folder at `where` with the standard lib64 -> lib link."""
+        (where / "lib").mkdir(parents=True)
+        (where / "lib64").symlink_to("lib")
+        return where
+    for name in ("venv", ".venv"):
+        copy = fresh_copy()
+        make_venv(copy / name)
+        s = status_of(copy)
+        check(f"a top-level {name}/ with its lib64 link does not block", s.blocked_reason is None, s.blocked_reason)
+    copy = fresh_copy()
+    make_venv(copy / "ytmusic_cli" / "venv")
+    s = status_of(copy)
+    check("a venv/ deeper in the tree is walked: its link blocks",
+          s.blocked_reason is not None and "symlink" in s.blocked_reason
+          and str(copy / "ytmusic_cli" / "venv" / "lib64") in s.blocked_reason, s.blocked_reason)
+    copy = fresh_copy()
+    make_venv(copy / "venv")
+    (copy / "ytmusic_cli" / "planted.py").symlink_to(copy / "install.py")
+    s = status_of(copy)
+    check("a symlink elsewhere still blocks next to a venv/, and is named",
+          s.blocked_reason is not None and "symlink" in s.blocked_reason
+          and "planted.py" in s.blocked_reason, s.blocked_reason)
+    copy = fresh_copy()
+    (copy / "launcher.py").symlink_to(copy / "install.py")
+    s = status_of(copy)
+    check("a symlinked file at the top of the folder still blocks",
+          s.blocked_reason is not None and "symlink" in s.blocked_reason and "launcher.py" in s.blocked_reason,
+          s.blocked_reason)
+    copy = fresh_copy()
+    make_venv(SCRATCH / "elsewhere-venv")
+    (copy / "venv").symlink_to(SCRATCH / "elsewhere-venv")
+    s = status_of(copy)
+    check("a venv that is itself a symlink blocks", s.blocked_reason is not None and "symlink" in s.blocked_reason
+          and str(copy / "venv") in s.blocked_reason, s.blocked_reason)
+    shutil.rmtree(SCRATCH / "elsewhere-venv")
+    copy = fresh_copy()
+    make_venv(copy / "venv").chmod(0o777)
+    s = status_of(copy)
+    check("a venv/ folder others can write blocks", s.blocked_reason is not None and "another account" in s.blocked_reason
+          and str(copy / "venv") in s.blocked_reason, s.blocked_reason)
+    (copy / "venv").chmod(0o755)
+    copy = fresh_copy()
+    (copy / "venv").write_text("not a folder\n")
+    (copy / "venv").chmod(0o666)
+    s = status_of(copy)
+    check("a file named venv is judged in full (others can write it: blocks)",
+          s.blocked_reason is not None and "another account" in s.blocked_reason, s.blocked_reason)
     copy = fresh_copy()
     (copy / "update-signers").unlink()
     s = status_of(copy)
