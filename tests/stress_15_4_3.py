@@ -516,9 +516,9 @@ def canary_answers(probe, classify) -> list[tuple[str, str, str]]:
         classify  login_errors._classify_error
     kind is "played" (no error), "could not run" (the check itself failed,
     e.g. no yt-dlp), or what classify() says: "login", "other", "unknown".
-    yt-dlp uses its own default clients (MPV_YTDL_OPTIONS=none), not the
-    android client the player uses by default: that client often gets past
-    the age check, so it would never show the sign-in error. Your
+    yt-dlp uses its own default clients (MPV_YTDL_OPTIONS=none), as the
+    player does by default; a forced client (android, say) can get past the
+    age check, so it would never show the sign-in error. Your
     MPV_YTDL_COOKIES and MPV_YTDL_OPTIONS are put back afterwards.
     Called by: section H (H15).
     """

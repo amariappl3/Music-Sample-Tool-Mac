@@ -1203,6 +1203,25 @@ def playback_reason(stderr_tail: str = "", probe: str = "") -> str:
     return (probe or stderr_tail or "no reason was reported by mpv or yt-dlp").strip()
 
 
+def _forced_clients() -> str:
+    """The YouTube clients MPV_YTDL_OPTIONS forces on mpv's yt-dlp ("android,ios"), or "" when yt-dlp chooses.
+
+    Only the form mpv is actually given counts (see _safe_mpv_ytdl_option); "default" is yt-dlp's choice.
+    Called by: _playback_failed_hint().
+    """
+    raw = os.environ.get("MPV_YTDL_OPTIONS", "").strip() or _DEFAULT_YTDL_OPTIONS
+    if raw.lower() in ("", "none", "off", "default"):
+        return ""
+    option = _safe_mpv_ytdl_option(raw)
+    if option is None:
+        return ""
+    match = re.search(r"(?:^|[:;])player_client=([A-Za-z0-9_,-]+)", option[1])
+    named = [c for c in (match.group(1).split(",") if match else []) if c]
+    if "default" in named:
+        return ""                      # yt-dlp's own clients are still asked for
+    return ",".join(c for c in named if not c.startswith("-"))
+
+
 def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                           probe: str = "") -> None:
     """Print the "mpv is not playing" explanation and what to try next.
@@ -1226,14 +1245,23 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
                        else _ytdlp_binary_version(_resolve_ytdlp()))
             except (YTMusicWrapperError, AttributeError):
                 ver = ""
+            forced = _forced_clients()
+            if forced:
+                print(
+                    f"\n  MPV_YTDL_OPTIONS forces the YouTube client(s) {forced}. Current yt-dlp\n"
+                    "  drops android and ios formats that have no PO token, and skips those\n"
+                    "  clients with a login, so a forced client can leave nothing to play.\n"
+                    f"  Let yt-dlp choose:  unset MPV_YTDL_OPTIONS; {prog} skip --quit\n",
+                    file=sys.stderr,
+                )
             print(
                 f"\n  yt-dlp {ver or '(unknown version)'} could not find a playable audio format.\n"
                 "  Most often YouTube is limiting this connection (look for 'HTTP Error 429' or\n"
                 "  'not a bot' above, or run:  .venv/bin/yt-dlp -F <link>). Then wait a few\n"
                 "  hours, try another connection, or sign in (./ytmusic cookies).\n"
                 "  If it is not that: update yt-dlp (pip install -U yt-dlp, inside your venv),\n"
-                "  and make sure a JavaScript runtime (deno or node) is installed; see the\n"
-                "  yt-dlp wiki page 'EJS' / `yt-dlp --help | grep js-runtimes`.\n",
+                "  and install deno, the JavaScript runtime yt-dlp uses on its own (node is\n"
+                "  only used when asked for); see the yt-dlp wiki page 'EJS'.\n",
                 file=sys.stderr,
             )
         if not residual and _SIGN_IN_ADVICE_WORDS.search(probe):
@@ -1270,11 +1298,11 @@ def _playback_failed_hint(prog: str, stderr_tail: str = "", state: str = "",
         f"  it is issued. Force a longer pause, after `{prog} skip --quit`:\n"
         f"    YTMUSIC_STREAM_WAIT=10 {prog} queue play\n"
         f"\n"
-        f"  Clients: the android client is used by default. To let yt-dlp\n"
-        f"  choose, or to force another (again after `skip --quit`):\n"
-        f"    MPV_YTDL_OPTIONS=none {prog} queue play\n"
-        f"    MPV_YTDL_OPTIONS=\"extractor-args=youtube:player_client=ios\" "
+        f"  Clients: yt-dlp chooses the YouTube client by default. To force\n"
+        f"  one, or to go back to yt-dlp's choice (again after `skip --quit`):\n"
+        f"    MPV_YTDL_OPTIONS=\"extractor-args=youtube:player_client=tv\" "
         f"{prog} queue play\n"
+        f"    MPV_YTDL_OPTIONS=none {prog} queue play\n"
         f"\n"
         f"  Or inspect mpv directly:\n"
         f"    killall mpv; mpv --no-video --msg-level=all=info \"<URL>\"\n"

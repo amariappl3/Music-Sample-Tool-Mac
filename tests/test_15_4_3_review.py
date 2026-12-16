@@ -13,7 +13,8 @@ Covers:
   8. L5: the launcher refuses a writable .venv/bin and a Python another account could swap;
   9. I1: a frozen update source (the newest signed release over 180 days old, or none signed) is warned about;
  10. I9: the code no longer cites an unverifiable CVE number;
- 11. the window's download, login and sign-in popups open within the screen (skipped without PySide6).
+ 11. the window's download, login and sign-in popups open within the screen (skipped without PySide6);
+ 12. mpv's yt-dlp chooses its own YouTube clients, and the failure hint names a client that is still forced.
 
 Run: python tests/test_15_4_3_review.py   (prints PASS/FAIL lines; exit 1 on a failure)
 """
@@ -440,6 +441,41 @@ else:
                   len(opened) == 5 and not too_big, str(too_big or opened))
     finally:
         QDialog.exec, common._screen_size = saved_exec, saved_screen   # type: ignore[method-assign]
+
+
+# 12. mpv's yt-dlp is not forced onto one YouTube client: a forced android left nothing to play with current
+#     yt-dlp ("Requested format is not available"), and the failure hint names a client that is still forced.
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+from ytmusic_cli import constants, playback, tool_commands  # noqa: E402
+
+saved_env = {name: os.environ.pop(name, None) for name in ("MPV_YTDL_OPTIONS", "MPV_YTDL_COOKIES")}
+try:
+    check("12a by default mpv's yt-dlp chooses its own clients",
+          constants._DEFAULT_YTDL_OPTIONS.lower() in ("", "none", "off", "default"), constants._DEFAULT_YTDL_OPTIONS)
+    private = Path(tempfile.mkdtemp(prefix="t15-rev-mpv-"))
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        raw_opts = tool_commands._ytdl_options_arg(private) or ""
+    check("12b ... so --ytdl-raw-options carries no extractor-args", "extractor-args" not in raw_opts, raw_opts)
+    check("12c no client is reported as forced by default", playback._forced_clients() == "")
+    os.environ["MPV_YTDL_OPTIONS"] = "extractor-args=youtube:player_client=android"
+    check("12d MPV_YTDL_OPTIONS=...player_client=android is reported as forced", playback._forced_clients() == "android")
+    os.environ["MPV_YTDL_OPTIONS"] = "extractor-args=youtube:player_client=default,-android"
+    check("12e 'default' in the list still lets yt-dlp choose", playback._forced_clients() == "")
+    os.environ["MPV_YTDL_OPTIONS"] = "extractor-args=youtube:player_client=android"
+    hint = io.StringIO()
+    with contextlib.redirect_stderr(hint), contextlib.redirect_stdout(io.StringIO()):
+        playback._playback_failed_hint("./ytmusic", probe="ERROR: [youtube] x: Requested format is not "
+                                       "available. Use --list-formats for a list of available formats")
+    check("12f the 'format not available' hint names the forced client and how to undo it",
+          "forces the YouTube client(s) android" in hint.getvalue() and "unset MPV_YTDL_OPTIONS" in hint.getvalue(),
+          hint.getvalue()[:300])
+finally:
+    for name, value in saved_env.items():
+        os.environ.pop(name, None)
+        if value is not None:
+            os.environ[name] = value
 
 print()
 if fails:
