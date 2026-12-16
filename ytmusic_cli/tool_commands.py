@@ -373,7 +373,7 @@ def _ytdl_options_arg(private_dir: Path,
                       extra_flags: tuple[str, ...] = ()) -> Optional[str]:
     """Build the value for mpv's --ytdl-raw-options, or None if empty.
 
-    Combines MPV_YTDL_OPTIONS (or the android default), the login from
+    Combines MPV_YTDL_OPTIONS (by default none: yt-dlp picks its clients), the login from
     MPV_YTDL_COOKIES (browser, saved profile or file; see _mpv_cookie_entry())
     and any `extra_flags` (value-less yt-dlp options). `private_dir` is the
     new mpv's own folder, where a cookie file copy is put.

@@ -550,7 +550,11 @@ _MPV_TAG_FG_PREFIX = "fg-"
 
 _LAST_SEARCH_TTL = 14 * 24 * 60 * 60
 
-_DEFAULT_YTDL_OPTIONS = "extractor-args=youtube:player_client=android"
+# mpv's yt-dlp picks its own YouTube clients unless MPV_YTDL_OPTIONS names some. Until 15.4.3 this forced
+# player_client=android, but current yt-dlp drops every android format that lacks a PO token and skips that
+# client entirely when a login is used, so a forced android left nothing to play ("Requested format is not
+# available"). yt-dlp's own choice follows YouTube's changes with each yt-dlp update.
+_DEFAULT_YTDL_OPTIONS = "none"
 _KNOWN_CLIENTS = frozenset({
     "web", "android", "ios", "tv", "tv_embedded",
     "mweb", "web_safari", "web_embedded", "android_vr",
