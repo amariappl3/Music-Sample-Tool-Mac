@@ -195,6 +195,25 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.4.6 (over 15.4.5) — faster first track, faster failure report, faster sign-in (from Linux 15.4.5)
+
+- CHG   A new mpv starts while the yt-dlp launcher is tested, instead of after; the test is now the whole
+        wait (on Linux: the first mpv of a run answered in 0.33 to 0.47 s instead of 0.71 to 0.85 s, and a
+        local track sounded 0.50 to 0.57 s into `play` instead of 0.78 to 0.96 s). If the test fails, that
+        mpv is stopped and one with the yt-dlp program started, as before.
+- CHG   The launcher is written with --ignore-config --no-plugin-dirs at once; the version its test
+        prints decides whether that yt-dlp knows --no-plugin-dirs (yt-dlp 2025.03.21 and later). Only an
+        older one makes the tool load yt-dlp's option parser (0.15 to 0.25 s), as every start did before.
+        yt-dlp answers --version before it checks the other options, so the test alone could not tell.
+- CHG   A track that fails is reported as soon as mpv has left it, not after 25 s per attempt (`play`,
+        `play --no-keep-alive`, `queue play`): about 21 s instead of 89 s for three attempts, offline.
+- CHG   The launcher hands a stream link to mpv at once when YouTube asks for no wait (yt-dlp's own
+        rule); a wait it asks for (an ad) is kept, plus half a second, as before.
+- CHG   Sign-in: yt-dlp's cookie reader is loaded while the browser window is open, so reading the
+        login after you close it takes milliseconds instead of about 0.2 s.
+- TEST  tests/test_speed_floor.py (run by the stress test in section J) checks each change and times each
+        step against its floor, measured on the spot (Python loading yt-dlp).
+
 ## CHANGES IN 15.4.5 (over 15.4.4) — faster sign-in on a Mac
 
 - CHG   Apple's signature checks (codesign, spctl) run once per sign-in, right before the chosen browser
