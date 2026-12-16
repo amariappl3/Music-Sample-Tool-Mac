@@ -33,6 +33,7 @@ Each check prints PASS, FAIL or SKIP; the exit code is the number of failures.
 import contextlib
 import io
 import os
+import pwd
 import shutil
 import socket
 import struct
@@ -47,6 +48,9 @@ PROJECT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT))
 REAL_MAC = sys.platform == "darwin"
 # A throw-away home, config and runtime folder (short paths: macOS limits socket paths).
+# The live Keychain checks (section 9) need your real home folder. HOME may already be a throw-away one here
+# (the self-check sets its own), so ask the user account. pwd does not exist on Windows.
+_REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir if sys.platform == "darwin" else ""
 _home = Path(tempfile.mkdtemp(prefix="tm-", dir="/tmp"))
 os.environ.update(HOME=str(_home), XDG_CONFIG_HOME=str(_home / "cfg"))
 os.environ.pop("XDG_RUNTIME_DIR", None)
@@ -471,6 +475,12 @@ else:
         sys.modules.pop("keyring", None)
         sys.modules.pop("keyring.errors", None)
     os.environ["TMPDIR"] = os.environ.get("YTM_REAL_TMPDIR", tempfile.gettempdir())
+    # macOS finds your login Keychain through your real home folder. With the throw-away HOME set above, a
+    # Keychain write fails at once (PasswordSetError -60008) and a read can hang, so the live Keychain checks
+    # run with the real HOME and the throw-away one is put back at the end of this section.
+    _throwaway_home = os.environ["HOME"]
+    if _REAL_HOME:
+        os.environ["HOME"] = _REAL_HOME
     real_temp = macos.user_temp_dir()
     check("macOS's private temp folder is found and safe", real_temp is not None, os.environ["TMPDIR"])
     macos.filevault_on.cache_clear()
@@ -555,6 +565,7 @@ else:
     finally:
         server.close()
         shutil.rmtree(sock_dir, ignore_errors=True)
+    os.environ["HOME"] = _throwaway_home
 
 # ---------------------------------------------------------------------------
 print("10. the lock tool keeps Mac-only libraries out of the Linux lock")

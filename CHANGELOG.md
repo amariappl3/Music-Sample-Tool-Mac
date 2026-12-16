@@ -195,6 +195,14 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.4.3 (over 15.4.2) — two test fixes for real Macs, no change to the program
+
+- TEST  The live Keychain checks (test_14_macos.py section 9) run with your real home folder. With the
+        test's throw-away HOME, macOS could not find the login Keychain: a write failed
+        (PasswordSetError -60008) or a call hung.
+- TEST  test_14_install.py 7n5 is a SKIP, not a failure, when this machine's own Python has folders
+        others can change (the python.org Mac installer): the launcher is right to refuse there.
+
 ## CHANGES IN 15.4.2 (over 15.4.1) — installing from your own lock file, a guide to your own settings, a test race
 
     - FIX  Installing from your own lock (requirements.local.lock) failed when a library spells its version
