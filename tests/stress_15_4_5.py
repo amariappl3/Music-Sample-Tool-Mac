@@ -66,7 +66,9 @@ SECTIONS (each result line starts with its letter and number)
        that a command loads only the modules it needs
        ... plus tests/test_14_speed.py: a local track starting to play, the
        skip, encoding a 3-minute track, re-tagging (with --network a real
-       search and download); slow is a WARN, not a FAIL
+       search and download); slow is a WARN, not a FAIL; and
+       tests/test_speed_floor.py: the playback and sign-in speed changes,
+       each step timed against its measured floor
     R  Readability: every module and function described, module sizes
     L  Your old suites (tests/legacy), run unchanged through the
        adapter; checks that only applied to an older version are shown as
@@ -1830,6 +1832,8 @@ try:
         # Playback start, skip, encoding and tags (and with --network a real search and
         # download), timed by tests/test_14_speed.py; a slow one is a WARN, not a FAIL.
         run_test_file("test_14_speed.py", 900, ("--network",) if OPT.network else ())
+        # The playback and sign-in speed changes (Mac 15.4.6): each still works, and each step against its floor.
+        run_test_file("test_speed_floor.py", 300)
 
     # ====================================================================== R
     if section("R", "Readability"):

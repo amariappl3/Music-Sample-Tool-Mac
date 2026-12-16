@@ -53,7 +53,6 @@ LINUX_ONLY: dict[str, str] = {
     "site/index.md": "the project site's home page (GitHub Pages is published from this repository only)",
     "site/_config.yml": "the project site's Jekyll settings (published from this repository only)",
     ".github/workflows/pages.yml": "publishes the project site (home page, PRIVACY.md, TERMS.md); this repository only",
-    "tests/test_speed_floor.py": "checks the 15.4.5_Linux playback and sign-in speed changes (not on the Mac copy yet)",
 }
 MAC_ONLY: dict[str, str] = {
     "ytmusic_cli/macos.py": "the Mac-only checks and Keychain helpers",
@@ -83,10 +82,6 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "ytmusic_cli/storage.py": "to be recorded",
     "ytmusic_cli/playback.py": "to be recorded",
     "ytmusic_cli/tagging.py": "to be recorded",
-    "ytmusic_cli/tool_commands.py": ("15.4.5_Linux: the yt-dlp launcher is tested while mpv starts, and written with "
-                                     "--no-plugin-dirs without loading yt-dlp's option parser (not on the Mac copy yet)"),
-    "ytmusic_cli/ytdl_launcher.py": ("15.4.5_Linux: no half-second wait when YouTube asks for none "
-                                     "(not on the Mac copy yet)"),
     "ytmusic_cli/help_text.py": "to be recorded",
     "ytmusic_cli/__init__.py": "the Mac copy lists macos.py in its module table",
     "ytmusic_cli/downloader_client.py": "the Mac desktop notice goes through macos.desktop_notice",
