@@ -195,8 +195,18 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
-## CHANGES IN 15.4.4 (over 15.4.3) — an update from a folder with a venv/ inside is no longer refused
+## CHANGES IN 15.4.4 (over 15.4.3) — playback works again (yt-dlp chooses the YouTube client); an update from a folder with a venv/ inside is no longer refused
 
+- FIX   Streaming failed with "Requested format is not available" (three "did not start playing"
+        retries, then mpv's error). mpv's yt-dlp was always told to use the android client
+        (MPV_YTDL_OPTIONS default `player_client=android`). Current yt-dlp drops every android
+        format that has no PO token, and skips that client altogether when a login is used, so
+        nothing was left to play. The default is now `none`: yt-dlp picks its own clients, as it
+        already did for downloads. MPV_YTDL_OPTIONS still forces a client when set.
+- CHG   The playback failure hint says when MPV_YTDL_OPTIONS forces a client and how to undo it,
+        and that yt-dlp only uses deno as its JavaScript runtime on its own. `help playback` and the
+        MPV_YTDL_OPTIONS line in `help` describe the new default.
+- TEST  tests/test_15_4_4_review.py section 12 checks the default, the raw options mpv gets and the hint.
 - FIX   The update check let a top-level `.venv/` through its symlink check but not `venv/`, the name
         `python3 -m venv venv` gives, so a copy with one was refused ("venv/lib64 is a symlink";
         every Linux venv links lib64 to lib). Now `venv/` and `.venv/` at the top of the package

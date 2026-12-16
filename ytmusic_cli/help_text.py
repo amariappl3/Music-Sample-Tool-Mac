@@ -221,8 +221,8 @@ QUERY SANITIZATION
     Apostrophes and hyphens inside words (don't, lo-fi) are kept.
 
 CONFIGURATION (environment variables)
-    MPV_YTDL_OPTIONS    YouTube client for mpv's yt-dlp (default android;
-                        "none" = yt-dlp's choice). See `help playback`.
+    MPV_YTDL_OPTIONS    YouTube client for mpv's yt-dlp (default: yt-dlp's
+                        own choice). See `help playback`.
     YTMUSIC_STREAM_WAIT Seconds to pause before mpv opens a resolved
                         stream (default: automatic). See `help playback`.
     YTMUSIC_NO_PREFETCH Set to 1 to stop resolving upcoming tracks early.
@@ -657,11 +657,16 @@ AGE-RESTRICTED / EXPLICIT TRACKS
        one plays, so this pause is normally only felt on the first track
        (YTMUSIC_NO_PREFETCH=1 turns that off).
 
-    2. Client. The tool asks for the android client. To force others, or
-       to let yt-dlp choose for itself:
+    2. Client. yt-dlp chooses the YouTube client itself (best kept that
+       way: its choice is updated with yt-dlp). To force others, or to go
+       back to yt-dlp's choice:
 
-        export MPV_YTDL_OPTIONS="extractor-args=youtube:player_client=ios,web"
+        export MPV_YTDL_OPTIONS="extractor-args=youtube:player_client=tv,web"
         export MPV_YTDL_OPTIONS=none
+
+       The android and ios clients now need a PO token, and yt-dlp skips
+       them with a login, so forcing one of them alone usually ends in
+       "Requested format is not available".
 
     Known values: android, android_vr, ios, mweb, tv, tv_embedded,
     web, web_embedded, web_safari.
