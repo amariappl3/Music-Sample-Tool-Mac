@@ -314,7 +314,7 @@ check("both checks pass: trusted", verdict == (True, ""), str(verdict))
 check("... codesign --verify --deep --strict, then spctl --assess --type execute, on the .app",
       len(lines) == 2 and "--deep" in lines[0] and "--strict" in lines[0] and "Fake Browser.app" in lines[0]
       and "--assess" in lines[1] and "execute" in lines[1], str(lines))
-check("... the sign-in menu calls it 'signed by its maker' (_program_trust -> 'root')",
+check("... and it is trusted like a root-owned program (_program_trust -> 'root')",
       signin._program_trust(str(program)) == ("root", ""), str(signin._program_trust(str(program))))
 macos._system_tool = lambda path: {macos._CODESIGN: str(bad_tool), macos._SPCTL: str(ok_tool)}.get(path)
 check("a broken or missing signature: only 'yours' (needs `cookies user-browsers on`), with the reason",

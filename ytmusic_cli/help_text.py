@@ -1412,12 +1412,12 @@ QUICK SETTINGS
     Allow yt-dlp config:  export YTMUSIC_YTDLP_USER_CONFIG=1
 """,
     "mac": """\
-ON A MAC (15.4.4_Mac; program version 15.4.4)
+ON A MAC (15.4.5_Mac; program version 15.4.5)
 
 This Mac package is built on Linux, and its tests have also been run on a
 real macOS machine (GitHub's hosted Apple Silicon Mac). Not covered there:
 the Keychain's "allow access" question (it needs a person to click) and
-Intel Macs. On your Mac, `python3 tests/stress_15_4_4.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
+Intel Macs. On your Mac, `python3 tests/stress_15_4_5.py --quick --offline` runs the stress suite, which includes tests/test_14_macos.py:
 it checks macOS itself (Keychain, signatures, the private folder).
 Report anything it says failed.
 
@@ -1441,11 +1441,11 @@ WHAT IS DIFFERENT ON A MAC
                      keyring library). The tool refuses any keyring backend
                      that is not the real macOS Keychain. macOS may ask once
                      to allow access.
-    Sign-in browser  apps in /Applications (or ~/Applications). One is
-                     offered as "signed by its maker" only when macOS
-                     confirms its signature (codesign) and Gatekeeper
-                     accepts it (spctl), checked again right before it
-                     starts; others need `{prog} cookies user-browsers on`.
+    Sign-in browser  apps in /Applications (or ~/Applications). The one
+                     you pick starts only when macOS confirms its signature
+                     (codesign) and Gatekeeper accepts it (spctl), checked
+                     right before it starts (this can take a minute);
+                     others need `{prog} cookies user-browsers on`.
                      QUIT the browser (Cmd+Q) when you are signed in:
                      closing its window does not end it on a Mac. Firefox is
                      recommended (Chromium browsers make macOS ask for
@@ -1619,7 +1619,7 @@ def _help_text(topic: Optional[str] = None) -> str:
     """The text of one help topic (default: overview), ready to show.
 
     "{version}" becomes the program version, "{prog}" in the text becomes the command name (constants.PROG): the
-    file name run with python, for example "python 15.4.4_Mac.py".
+    file name run with python, for example "python 15.4.5_Mac.py".
     and "{prog_file}" just the file name. The overview ends with the list
     of topics. Called by: _print_help(), services.help_text() (the window).
     """

@@ -213,6 +213,22 @@ def _program_trust(path: str, _depth: int = 0) -> tuple[str, str]:
     return _worse(verdict, _program_trust(interpreter, _depth + 1))
 
 
+def _mac_app_refusal(program: str) -> str:
+    """Why a Mac browser program is refused whatever its signature says, or "" (cheap: one stat).
+
+    Called by: _mac_app_trust(), _signin_browser_scan().
+    """
+    try:
+        st = os.stat(program)
+    except OSError as exc:
+        return f"{program}: {exc.strerror or exc}"
+    if not stat.S_ISREG(st.st_mode) or not os.access(program, os.X_OK):
+        return f"{program} is not a program"
+    if st.st_uid not in (0, os.getuid()):
+        return f"{program} is owned by another account (uid {st.st_uid})"
+    return ""
+
+
 def _mac_app_trust(program: str) -> tuple[str, str]:
     """A Mac browser app: ("root", "") when Apple's checks pass, else ("user", why). 14.1.3_Mac.
 
@@ -225,14 +241,9 @@ def _mac_app_trust(program: str) -> tuple[str, str]:
     The check runs again right before the browser starts (_check_browser_program).
     Called by: _program_trust().
     """
-    try:
-        st = os.stat(program)
-    except OSError as exc:
-        return ("no", f"{program}: {exc.strerror or exc}")
-    if not stat.S_ISREG(st.st_mode) or not os.access(program, os.X_OK):
-        return ("no", f"{program} is not a program")
-    if st.st_uid not in (0, os.getuid()):
-        return ("no", f"{program} is owned by another account (uid {st.st_uid})")
+    refused = _mac_app_refusal(program)
+    if refused:
+        return ("no", refused)
     ok, why = macos.app_signature_ok(program)
     if ok:
         return ("root", "")
@@ -286,22 +297,29 @@ def _signin_browser_scan() -> tuple[list[tuple[str, str, str, bool]], list[tuple
                 if real in seen or not os.path.exists(candidate):
                     continue
                 seen.add(real)
-                level, why = _program_trust(candidate)
+                # A Mac app: only the cheap checks here, so the menu opens at once. Apple's signature
+                # checks run on the one you pick, right before it starts (_check_browser_program).
+                unchecked = macos.IS_MAC and macos.app_bundle(os.path.abspath(candidate)) is not None
+                if unchecked:
+                    why = _mac_app_refusal(os.path.abspath(candidate))
+                    level = "no" if why else "root"
+                else:
+                    level, why = _program_trust(candidate)
                 if level == "no" or (level == "user" and not allow_user):
                     hint = (f" (allow programs owned by you with: {PROG} cookies user-browsers on)"
                             if level == "user" else "")
                     skipped.append((f"{base_label} at {candidate}", why + hint))
                     continue
                 kind = "snap" if _is_snap_program(candidate) else "package"
-                by_kind.setdefault(kind, (candidate, level))
+                by_kind.setdefault(kind, (candidate, "unchecked" if unchecked else level))
         recommended = "(recommended)" in label
         for kind in ("package", "snap"):
             if kind not in by_kind:
                 continue
             program, level = by_kind[kind]
             text = ("snap package" if kind == "snap" else
-                    "app, signed by its maker" if macos.app_bundle(program) is not None
-                    and level == "root" else "installed package")
+                    "app, signature checked before it opens" if level == "unchecked"
+                    else "installed package")
             if len(by_kind) == 1 and recommended:
                 text += ", recommended"
             if level == "user":
@@ -457,6 +475,8 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
                    "--no-default-browser-check", "--password-store=basic", _SIGNIN_URL]
     else:
         command = [program, "--no-remote", "--new-instance", "--profile", str(profile), _SIGNIN_URL]
+    if macos.IS_MAC and macos.app_bundle(program) is not None:
+        get_ui().say(f"\nChecking {label.split(' (')[0]}'s signature (a few seconds) ...")
     _check_browser_program(program, label)
     get_ui().say(f"\nOpening {label.split(' (')[0]} ...")
     get_ui().say("  1. Sign in with the account for this tool (a throwaway account is best).")

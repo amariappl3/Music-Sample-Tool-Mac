@@ -384,9 +384,10 @@ def app_signature_ok(program: str) -> tuple[bool, str]:
                                               maker signed it
       spctl --assess --type execute APP       Gatekeeper accepts it (signed
                                               by a known developer, notarized)
-    Otherwise (False, why). It is NOT remembered: it runs when the browsers
-    are listed and again right before the chosen one starts, so an app
-    changed in between is caught (a deep check takes a few seconds).
+    Otherwise (False, why). It is NOT remembered: it runs right before the
+    chosen browser starts, every time (a deep check takes seconds, and can
+    take a minute). The two run one after the other: side by side they were
+    measured to take as long as both, and to push spctl toward its timeout.
     Called by: signin._mac_app_trust().
     """
     if not IS_MAC:

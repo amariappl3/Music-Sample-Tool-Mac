@@ -195,6 +195,15 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.4.5 (over 15.4.4) — faster sign-in on a Mac
+
+- CHG   Apple's signature checks (codesign, spctl) run once per sign-in, right before the chosen browser
+        starts, instead of also when the menu is built. The menu opens at once and the wait is halved. A
+        line now says the check is running. The flags are unchanged and no verdict is remembered.
+- CHG   An app that fails the checks is therefore listed in the menu, and refused when picked (before,
+        with `cookies user-browsers off`, it was left out with the reason).
+- HELP  `help` for the Mac says when the checks run.
+
 ## CHANGES IN 15.4.4 (over 15.4.3) — playback works again (yt-dlp chooses the YouTube client); an update from a folder with a venv/ inside is no longer refused
 
 - FIX   Streaming failed with "Requested format is not available" (three "did not start playing"
