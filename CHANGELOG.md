@@ -195,6 +195,19 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.4.4 (over 15.4.3) — an update from a folder with a venv/ inside is no longer refused
+
+- FIX   The update check let a top-level `.venv/` through its symlink check but not `venv/`, the name
+        `python3 -m venv venv` gives, so a copy with one was refused ("venv/lib64 is a symlink";
+        every Linux venv links lib64 to lib). Now `venv/` and `.venv/` at the top of the package
+        folder are let through; what is inside them is not walked.
+- SEC   The venv folder itself is still checked: a `venv/` or `.venv/` that is a symlink, belongs to
+        another account or can be changed by one is refused (a `.venv` like that used to be skipped).
+        A venv folder deeper in the tree, and every other link, is still refused.
+- HELP  `help update` and the updates guide say which folders are excepted.
+- TEST  test_updates.py section 3: eight checks for the venv rule (top-level let through, deeper
+        refused, links elsewhere refused, a symlinked or writable venv refused).
+
 ## CHANGES IN 15.4.3 (over 15.4.2) — two test fixes for real Macs, no change to the program
 
 - TEST  The live Keychain checks (test_14_macos.py section 9) run with your real home folder. With the
