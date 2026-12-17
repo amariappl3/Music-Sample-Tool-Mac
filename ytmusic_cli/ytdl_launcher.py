@@ -54,7 +54,7 @@ FALLBACK_WAIT, MAX_WAIT, TTL = 5.0, 30.0, 7200.0
 LOGIN_TTL = 1800.0
 LOGIN_OPTIONS = ("--cookies", "--cookies-from-browser")
 # The only environment variables the real yt-dlp is given. The same list as constants._YTDLP_ENV_KEYS (this
-# file cannot import it); tests/test_15_4_5_review.py checks that they are equal.
+# file cannot import it); tests/test_15_4_6_review.py checks that they are equal.
 CHILD_ENV_KEYS = (
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP",
     "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DENO_DIR",
@@ -258,7 +258,11 @@ def resolve(opts: list[str], url: str) -> tuple[int, str, float]:
             found = [f.get("available_at") for f in formats if isinstance(f, dict)]
             times = [x for x in found if isinstance(x, (int, float)) and not isinstance(x, bool)]
             if times:
-                ready = min(max(times) + 0.5, now + MAX_WAIT)
+                latest = max(times)
+                # yt-dlp sets available_at to the whole second of its lookup when YouTube asks for no wait, and
+                # its own downloader then waits available_at - int(time.time()) seconds: none once that second
+                # has begun. The same rule here (Linux 15.4.5, Mac 15.4.6); before, half a second was added even then.
+                ready = now if latest <= int(now) else min(latest + 0.5, now + MAX_WAIT)
         except (ValueError, AttributeError, TypeError) as exc:
             trace("could not read when the stream is ready (%s); using the fixed wait" % type(exc).__name__)
     return proc.returncode, text, ready

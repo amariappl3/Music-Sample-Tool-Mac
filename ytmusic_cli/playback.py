@@ -338,9 +338,9 @@ class MpvSession:
             foreground   True for --no-keep-alive: always start a private mpv
                          and do not remember it
         Steps: reuse the kept-alive mpv if there is one; otherwise make a
-        private ytm-* folder, write the yt-dlp launcher into it, start mpv,
-        wait for its socket, connect, and (kept-alive only) remember the
-        socket and start the look-ahead helper.
+        private ytm-* folder, write the yt-dlp launcher into it, start mpv
+        (while the launcher is tested), wait for its socket, connect, and
+        (kept-alive only) remember the socket and start the look-ahead helper.
 
         Called by: MpvSession.open_persistent() only (in kept-alive mode
         it takes the start lock, _mpv_start_lock, first).
@@ -350,27 +350,23 @@ class MpvSession:
             if existing is not None:
                 return existing
         mpv_bin = _resolve_tool("mpv", _TRUSTED_MPV)
-        _check_mpv_version()
         sock_dir = Path(tempfile.mkdtemp(prefix="ytm-", dir=_mpv_parent_dir()))
         sock_path = sock_dir / "mpv.sock"
-        try:
-            ytdl_bin = _ytdlp_for_mpv(sock_dir)
-        except BaseException:
-            shutil.rmtree(sock_dir, ignore_errors=True)
-            raise
-        _trace("MpvSession.open_persistent",
-               f"starting a new {'foreground' if foreground else 'kept-alive'} mpv; it runs "
-               + ("our yt-dlp launcher" if ytdl_bin == str(sock_dir / "yt-dlp")
-                  else "the system yt-dlp program"))
-        cmd = [mpv_bin, "--msg-level=all=warn,ytdl_hook=info", "--idle=yes",
-               "--no-terminal", f"--input-ipc-server={sock_path}",
-               f"--log-file={sock_dir / 'mpv.log'}"]
-        cmd.extend(_mpv_common_args(ytdl_bin, audio_only, sock_dir,
-                                    ytdl_is_launcher=(ytdl_bin == str(sock_dir / "yt-dlp"))))
         env = dict(os.environ)
         env[_MPV_TAG_ENV] = (f"{_MPV_TAG_FG_PREFIX}{os.getpid()}" if foreground else "1")
-        proc: Optional[subprocess.Popen] = None
-        try:
+        started: list[tuple[subprocess.Popen, MpvSession]] = []
+
+        def start(ytdl_bin: str) -> None:
+            """Start mpv with `ytdl_bin` as its yt-dlp, wait for its socket and connect (into `started`)."""
+            is_launcher = ytdl_bin == str(sock_dir / "yt-dlp")
+            _check_mpv_version()                # asks mpv once per run; while the launcher is tested
+            _trace("MpvSession.open_persistent",
+                   f"starting a new {'foreground' if foreground else 'kept-alive'} mpv; it runs "
+                   + ("our yt-dlp launcher" if is_launcher else "the system yt-dlp program"))
+            cmd = [mpv_bin, "--msg-level=all=warn,ytdl_hook=info", "--idle=yes",
+                   "--no-terminal", f"--input-ipc-server={sock_path}",
+                   f"--log-file={sock_dir / 'mpv.log'}"]
+            cmd.extend(_mpv_common_args(ytdl_bin, audio_only, sock_dir, ytdl_is_launcher=is_launcher))
             try:
                 proc = subprocess.Popen(
                     cmd,
@@ -383,6 +379,7 @@ class MpvSession:
                 )
             except OSError as exc:
                 raise YTMusicWrapperError(f"Failed to launch mpv: {exc}") from exc
+            started.append((proc, cls()))       # a placeholder session, so a failure below still stops mpv
             # The first start of mpv on a Mac can take several seconds (it loads many libraries and builds
             # font caches); the loop below ends at once when the socket appears, so a long limit costs nothing.
             deadline = time.monotonic() + _MPV_SOCKET_WAIT
@@ -400,19 +397,41 @@ class MpvSession:
                     raise YTMusicWrapperError(
                         f"mpv exited during startup (code {proc.returncode}): {detail}"
                     )
-                time.sleep(0.05)
+                time.sleep(0.01)
             else:
                 raise YTMusicWrapperError("Timed out waiting for mpv IPC socket.")
             _reap_child(proc)
             session = cls._connect(sock_path, proc.stderr)
             session._pid = proc.pid
+            started[-1] = (proc, session)
+
+        def stop_started() -> None:
+            """Stop the mpv in `started` (one that failed to start, or runs a yt-dlp that is not used)."""
+            for proc, session in started:
+                session.close()
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=1.0)
+                    except (OSError, subprocess.TimeoutExpired) as exc:  # its folder is removed next; traced
+                        _trace("_open_persistent_now",
+                               f"stopping an mpv that failed to start failed: {type(exc).__name__}")
+            started.clear()
+            with contextlib.suppress(OSError):
+                sock_path.unlink()
+
+        try:
+            # Linux 15.4.5, Mac 15.4.6: mpv starts while the yt-dlp launcher is tested (it only runs yt-dlp once it is
+            # given a link, which happens after this returns). Should the test fail, that mpv is stopped and
+            # one with the system yt-dlp program started instead, as before.
+            ytdl_bin = _ytdlp_for_mpv(sock_dir, while_testing=start)
+            if started and ytdl_bin != str(sock_dir / "yt-dlp"):
+                stop_started()
+            if not started:
+                start(ytdl_bin)
+            session = started[0][1]
         except BaseException:
-            if proc is not None and proc.poll() is None:
-                try:
-                    proc.kill()
-                    proc.wait(timeout=1.0)
-                except (OSError, subprocess.TimeoutExpired) as exc:  # its folder is removed next; traced, not hidden
-                    _trace("_open_persistent_now", f"stopping an mpv that failed to start failed: {type(exc).__name__}")
+            stop_started()
             shutil.rmtree(sock_dir, ignore_errors=True)
             raise
         if not foreground:
@@ -799,6 +818,7 @@ class MpvSession:
         Called by: MpvSession.verify_or_retry_playing().
         """
         deadline = time.monotonic() + timeout
+        busy = False                     # mpv was seen working on the playlist (not idle)
         while time.monotonic() < deadline:
             self._drain_stderr()
             if self.is_playing():
@@ -806,9 +826,34 @@ class MpvSession:
                 self._drain_stderr()
                 if self.is_playing():
                     return True
+            elif self._attempt_over(busy):
+                _trace("MpvSession.wait_until_playing", "mpv went idle without playing: this attempt is over")
+                return False
+            busy = busy or self._get_or_none("idle-active") is False
             time.sleep(0.1)
         self._drain_stderr()
         return self.is_playing()
+
+    def _get_or_none(self, prop: str) -> Any:
+        """_get(prop), or None when mpv does not answer.
+
+        Called by: MpvSession.wait_until_playing(), MpvSession._attempt_over(), MpvSession._wait_for_entry().
+        """
+        try:
+            return self._get(prop)
+        except YTMusicWrapperError:
+            return None
+
+    def _attempt_over(self, busy: bool) -> bool:
+        """True when a start attempt can no longer succeed: mpv was busy (`busy`) and is idle again now.
+
+        An idle mpv (--idle=yes) has played past the end of its playlist: every entry it was given has
+        ended, a failed one included, and nothing starts again until the tool sends a command. Waiting
+        out the rest of _PLAYBACK_VERIFY_SECONDS could not change the answer (Linux 15.4.5, Mac 15.4.6; before, a
+        track that failed at once still took 25 s per attempt to be reported).
+        Called by: wait_until_playing().
+        """
+        return busy and self._get_or_none("idle-active") is True
 
     def verify_or_retry_playing(self, targets: list[str], *,
                                 start_index: int = 0,
@@ -880,6 +925,7 @@ class MpvSession:
         Called by: MpvSession.append_and_verify().
         """
         deadline = time.monotonic() + timeout
+        started = False                  # mpv was seen on this entry (loading or playing it)
         while time.monotonic() < deadline:
             self._drain_stderr()
             state = self._entry_state(index)
@@ -889,6 +935,14 @@ class MpvSession:
                 if self._entry_state(index) == state:
                     return state
                 continue
+            # Linux 15.4.5, Mac 15.4.6: once mpv has been on this entry and has left it without it playing, the entry has
+            # ended (a failed load moves mpv on, or to idle after the last entry) and nothing brings mpv back
+            # to it but the retry below; before, the rest of the 25 s was waited out first.
+            if self._get_or_none("playlist-pos") == index:
+                started = True
+            elif started:
+                _trace("MpvSession._wait_for_entry", f"mpv left entry {index} without playing it")
+                return "failed"
             time.sleep(0.1)
         self._drain_stderr()
         state = self._entry_state(index)

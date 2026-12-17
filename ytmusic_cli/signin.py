@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -489,6 +490,7 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
     try:
         proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, env=_browser_launch_env(),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _preload_cookie_reader()
         proc.wait(timeout=_SIGNIN_TIMEOUT)
         _trace("_run_signin_browser", "the sign-in window was closed")
         if not _profile_has_data(profile):
@@ -518,12 +520,30 @@ def _run_signin_browser(browser: tuple[str, str, str, bool]) -> bytes:
         shutil.rmtree(profile, ignore_errors=True)
 
 
+def _preload_cookie_reader() -> None:
+    """Load yt-dlp's cookie reader in the background while you sign in (Linux 15.4.5, Mac 15.4.6).
+
+    Loading it takes about a fifth of a second (most of yt-dlp comes with it), which was spent after you
+    closed the window; the window is open far longer. Only the import moves: _extract_signin_cookies()
+    imports it again (at once when it is loaded) and reports a failure as before. A failure here is traced.
+    Called by: _run_signin_browser(), right after the browser starts.
+    """
+    def load() -> None:
+        """Import yt-dlp's cookie reader; trace a failure (the real use reports it)."""
+        try:
+            import yt_dlp.cookies  # noqa: F401
+        except Exception as exc:  # noqa: BLE001 - reported again, properly, by _extract_signin_cookies()
+            _trace("_preload_cookie_reader", f"loading yt-dlp's cookie reader failed: {type(exc).__name__}")
+
+    threading.Thread(target=load, name="cookie-reader-preload", daemon=True).start()
+
+
 def _extract_signin_cookies(name: str, profile: Path, chromium: bool) -> bytes:
     """Read the YouTube/Google cookies of the sign-in profile; return them as cookies.txt bytes.
 
-    Uses yt-dlp's own cookie reader. Only cookies for _COOKIE_DOMAINS are
-    kept, in the Netscape cookies.txt format, then checked like any cookie
-    file. Raises YTMusicWrapperError when no YouTube login is in it (the
+    Uses yt-dlp's own cookie reader (loaded while the window was open:
+    _preload_cookie_reader). Only cookies for _COOKIE_DOMAINS are kept, in
+    the Netscape cookies.txt format, then checked like any cookie file. Raises YTMusicWrapperError when no YouTube login is in it (the
     window was closed before signing in). Never prints a cookie value.
     Called by: _run_signin_browser().
     """
