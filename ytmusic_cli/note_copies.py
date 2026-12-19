@@ -25,7 +25,8 @@ def copies_setting() -> tuple[bool, bool]:
     """(file, tags): which archival copies are kept. Both False unless you turned them on.
 
     A damaged setting counts as off (and is replaced at the next change).
-    Called by: update_copies(), the `note` command, the window's Settings.
+    Called by: update_copies(), copies_choice(), the `note` command (commands_notes._refresh_copies()),
+    the window's Settings, services.notes_update_copies().
     """
     try:
         raw = _load_cookie_config().get(_SETTING)

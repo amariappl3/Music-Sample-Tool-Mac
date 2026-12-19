@@ -138,8 +138,8 @@ def _ytdlp_isolated() -> bool:
     our environment, which yt-dlp itself obeys; every yt-dlp we start
     later inherits it. If you opted out but the config could be changed by
     another account, isolation is forced on and a warning is printed.
-    Called by: _prepare_run(), _download_once(), _ytdlp_flat_playlist(),
-    _ytdlp_for_mpv(), _mpv_common_args().
+    Called by: _prepare_run(), _download_once(), _ytdlp_flat_playlist(), _ytdlp_for_mpv(), _mpv_common_args(),
+    services.startup().
     """
     isolate, _no_config = _isolation_settings()
     if not isolate:
@@ -406,7 +406,7 @@ def _safe_mpv_ytdl_option(raw: str) -> Optional[tuple[str, str]]:
     _YTDL_EXTRACTOR_ARG_KEYS. Anything else (exec, proxy ...) returns None,
     so the environment variable cannot be used to run commands.
 
-    Called by: _probe_stream_error(), _ytdl_options_arg().
+    Called by: _probe_stream_error(), _ytdl_options_arg(), playback._forced_clients().
     """
     key, sep, value = raw.partition("=")
     if not sep or key.strip().lower() != "extractor-args":
@@ -459,7 +459,8 @@ def _sanitize_query(query: str) -> str:
     """Clean a search phrase before it is sent to YouTube Music.
 
     Punctuation becomes spaces, except apostrophes and hyphens inside
-    words (don't, lo-fi). Called by: YouTubeMusic.search() and friends.
+    words (don't, lo-fi). Called by: YouTubeMusic.search(), YouTubeMusic.search_or_reuse(),
+    YouTubeMusic.suggestions(), YouTubeMusic.partial_matches().
     """
     raw = _strip_invisible(_strip_control(str(query or ""))).strip()
     if not raw:
@@ -481,7 +482,8 @@ def _mpv_safe_url(url: str) -> str:
     Accepts only (a) an http(s) YouTube link, rewritten to
     https://www.youtube.com/..., or (b) an existing audio file given by
     absolute path. Anything else raises YTMusicWrapperError.
-    Called by: MpvSession.append(), MpvSession.replace_playlist(), play_with_mpv().
+    Called by: MpvSession.append(), MpvSession.replace_playlist(), play_with_mpv(), playback._probe_stream_error(),
+    MpvSession.append_and_verify().
     """
     if not isinstance(url, str) or not url:
         raise YTMusicWrapperError("Refusing an empty playback target.")

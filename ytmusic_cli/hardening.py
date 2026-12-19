@@ -101,7 +101,7 @@ def _strip_invisible(value: str) -> str:
 def _safe_int(value: Any, default: int = 0) -> int:
     """Turn `value` into an int; return `default` if that is not possible.
 
-    Called by: LastSearchCache.load(), LibraryIndex._load_locked().
+    Called by: LastSearchCache.load(), LibraryIndex._load_locked(), commands_download._status_lines().
     """
     try:
         return int(value)
@@ -143,8 +143,8 @@ def _safe_metadata_value(value: str) -> str:
     A value starting with "-" could be mistaken for a command-line option
     by ffmpeg, so the dash is replaced with "_".
 
-    Called by: _LiteralMetadataPP.__init__(), _check_tags_with_acoustid(), _tag_values(), QueueEntry.label(),
-        SearchResult.__str__(), _prompt_conflict_resolution_locked(), _retag_existing().
+        Called by: _check_tags_with_acoustid(), _tag_values(), QueueEntry.label(), SearchResult.__str__(),
+        _prompt_conflict_resolution_locked(), _retag_existing(), ytdlp_run._postprocessor_classes().
     """
     cleaned = _clamp_text(value)
     return "_" + cleaned[1:] if cleaned.startswith("-") else cleaned
@@ -153,11 +153,8 @@ def _safe_metadata_value(value: str) -> str:
 def _is_valid_id(value: Any) -> bool:
     """True if `value` looks like a YouTube ID (6-128 letters, digits, _ or -).
 
-    Called by: _task_from_dict(), playable_target(), queue_entry_for(), _ytdlp_flat_playlist(), _valid_key(),
-        LastSearchCache.load(), LibraryIndex._load_locked(), PersistentQueue._entries_from(),
-        YouTubeMusic._read_album_playlist(), YouTubeMusic.fill_from_other_versions(), YouTubeMusic.get_album(),
-        YouTubeMusic.get_playlist(), YouTubeMusic.get_related_tracks(), _album_candidate_facts(),
-        _album_other_versions(), _album_report_from_page().
+        Called by: 18 functions, e.g. _task_from_dict(), playable_target(), queue_entry_for(),
+        _ytdlp_flat_playlist(), _valid_key().
     """
     return isinstance(value, str) and bool(_RAW_ID_RE.match(value))
 
@@ -337,7 +334,8 @@ def _load_json_status(path: Path, limit: int = _MAX_JSON_BYTES) -> tuple[str, Op
       "ok"         data is whatever JSON holds.
     _safe_json_load() folds all three bad cases into None. A file that holds our own data must not: a
     caller that mistakes "unreadable" for "empty" saves over it and the data is gone.
-    Called by: LibraryIndex._load_locked(), PersistentQueue._load_locked().
+    Called by: LibraryIndex._load_locked(), PersistentQueue._load_locked(), later._read_locked(),
+    gdrive_auth.gdrive_settings().
     """
     try:
         os.lstat(path)
@@ -372,7 +370,8 @@ def _safe_json_load(path: Path) -> Optional[Any]:
 def _validate_mpv_ytdl_options() -> None:
     """Warn when MPV_YTDL_OPTIONS names a YouTube client we do not know.
 
-    Called by: _prepare_run(), once per run. It only prints; it changes nothing.
+    Called by: _prepare_run() once per run, services.startup() when the window opens. It only prints; it
+    changes nothing.
     """
     raw = os.environ.get("MPV_YTDL_OPTIONS", "").strip()
     if not raw:
@@ -496,10 +495,8 @@ def _resolve_tool(name: str, allowlist: tuple[str, ...],
     _safe_script_interpreter() passes. Raises YTMusicWrapperError when nothing passes. The answer is
     remembered in _RESOLVED_TOOLS.
 
-    Called by: _probe(), _run_ffmpeg(), _mpv_version_answered(), _reencode(), _ydl_base_options(),
-        _desktop_notice(), _resolve_ytdlp(), _agent_command(), _gpg_base(), _secret_tool(), _stop_tool_agent(),
-        _write_comment(), MpvSession._open_persistent_now(), _acoustid_ready(), _harden_acoustid(),
-        _retag_existing(), _mpv_common_args(), _Git.__init__().
+        Called by: 21 functions, e.g. _probe(), _run_ffmpeg(), _mpv_version_answered(), _reencode(),
+        _ydl_base_options().
     """
     if name in _RESOLVED_TOOLS:
         return _RESOLVED_TOOLS[name]
@@ -568,8 +565,8 @@ def _env_flag(name: str) -> bool:
 
     Empty, 0, false, no and off count as off; anything else is on.
 
-    Called by: _isolation_settings(), _trace(), _downloader_main(),
-    _download_one(), _download_to_staging().
+    Called by: _isolation_settings(), _trace(), _downloader_main(), _download_one(), _download_to_staging(),
+    MpvSession._drain_stderr().
     """
     return os.environ.get(name, "").strip().lower() not in ("", "0", "false", "no", "off")
 
@@ -674,7 +671,9 @@ def register_secret(value: Optional[str]) -> None:
     words). The set is capped at _SECRET_MAX_REGISTERED: a process registering
     more is leaking registrations, and the oldest are NOT dropped (dropping one
     could reveal it), so further values are refused and a trace line says so.
-    Called by: secret_files._resolve_acoustid_key(), keyring_logins._register_secret_text().
+    Called by: secret_files._resolve_acoustid_key(), keyring_logins._register_secret_text(),
+    gdrive_auth._load_client(), gdrive_auth._pkce_pair(), gdrive_auth._token_from_response(),
+    gdrive_auth.access_token(), _LoopbackHandler.do_GET(), gdrive_auth.login(), DriveClient.upload().
     """
     if not isinstance(value, str) or len(value) < _SECRET_MIN_LEN:
         return
@@ -693,7 +692,7 @@ def register_secret(value: Optional[str]) -> None:
 def forget_secret(value: Optional[str]) -> None:
     """Stop hiding `value` (after the secret is deleted, e.g. on logout).
 
-    Called by: keyring_logins.delete_secret().
+    Called by: keyring_logins.delete_secret(), gdrive_auth.logout().
     """
     if isinstance(value, str):
         with _registered_lock:
@@ -706,7 +705,7 @@ def redact_secrets(text: str) -> str:
     Pure and cheap: patterns are compiled once, and registered values are
     replaced longest first (so a secret that contains another is hidden whole).
     Never raises on a str; anything else is converted with str() first.
-    Called by: _trace(), job_notes.note(), redact_tree().
+    Called by: _trace(), job_notes.note(), redact_tree(), gdrive_auth._google_error().
     """
     result = str(text)
     with _registered_lock:
@@ -768,8 +767,9 @@ def _ensure_not_symlink(path: Path, description: str) -> None:
     Nothing there yet (or a missing folder on the way) is fine: there is no
     link to follow. Any other failure to look (no permission, an I/O error)
     is refused, because "could not check" must not count as "checked".
-    Called by: LastSearchCache.save(), LibraryIndex._save_locked(),
-    PersistentQueue._save_locked(), _retag_existing().
+    Called by: LastSearchCache.save(), LibraryIndex._save_locked(), PersistentQueue._save_locked(),
+    _retag_existing(), convert._place(), ytdlp_run._reencode(), note_copies._write_comment(),
+    note_copies._write_sidecar().
     """
     try:
         st = os.lstat(path)
@@ -842,7 +842,9 @@ def _ensure_private_dir(path: Path) -> Path:
 
     Refuses a symlink or a folder owned by someone else. Tightens the
     permissions to 0700. Any problem raises YTMusicWrapperError.
-    Called by: _config_dir(), _cookie_folder(), _private_cookie_copy().
+    Called by: _config_dir(), _cookie_folder(), _private_cookie_copy(), note_editors._edit_dir(),
+    cookies_command._keep_self_test(), _mpv_parent_dir(), signin._run_signin_browser(),
+    keyring_logins._tool_gnupg_home(), keyring_logins._unlocked_dir().
     """
     try:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -867,7 +869,7 @@ def _reap_child(proc: "subprocess.Popen[Any]") -> None:
     would pile up. The thread only sleeps in waitpid; it ends with the child, and
     never keeps the program from exiting (daemon).
     Called by: downloader_client._dl_start_session(), playback._spawn_prefetcher(),
-    MpvSession._open_persistent_now().
+    MpvSession._open_persistent_now(), gdrive_auth._open_in_browser().
     """
     threading.Thread(target=proc.wait, name="child-reaper", daemon=True).start()
 
@@ -898,7 +900,8 @@ def _private_ram_dir() -> Optional[Path]:
     refuses instead. On a Mac the per-user temp folder (macos.user_temp_dir) is
     private to the user and is where keyring_logins keeps opened logins too.
     NOTE: on a Mac this is on disk (not memory): see cookie_files._warn_disk_not_encrypted().
-    Called by: cookie_files._private_cookie_copy(), cookie_files._sweep_cookie_copies().
+    Called by: cookie_files._private_cookie_copy(), cookie_files._sweep_cookie_copies(),
+    cookie_files._in_private_ram_dir().
     """
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     if runtime.startswith("/"):
@@ -920,7 +923,8 @@ def _private_state_dir() -> Optional[Path]:
     ~/.cache/ytmusic-cli. The last is on disk in the home folder, so only data that is already plain text may go there (a plain cookies.txt
     copy); secrets and encrypted profiles never do: see _private_ram_dir().
 
-    Called by: _last_socket_file(), _private_cookie_copy().
+    Called by: 14 functions, e.g. _last_socket_file(), _private_cookie_copy(), downloader_state._dl_file(),
+    note_editors._edit_dir(), job_notes._log_path().
     """
     candidates: list[Path] = []
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
@@ -941,8 +945,7 @@ def _private_state_dir() -> Optional[Path]:
 def _version_tuple(text: str) -> tuple[int, int, int, int]:
     """Turn "2026.06.09" into (2026, 6, 9, 0) so versions can be compared.
 
-    Called by: _check_ytdlp_version(), _mpv_common_args(),
-    _warn_if_ytdlp_old().
+    Called by: _check_ytdlp_version(), _mpv_common_args(), _warn_if_ytdlp_old(), tool_commands._ytdlp_for_mpv().
     """
     parts = [int(p) for p in re.findall(r"\d+", str(text))[:4]]
     while len(parts) < 4:
@@ -958,11 +961,8 @@ def _version_tuple(text: str) -> tuple[int, int, int, int]:
 def song_url(video_id: str) -> str:
     """The YouTube Music link for a video ID.
 
-    Called by: _task_from_dict(), _collect_download(), playable_target(), _refresh_targets(), _sidecar_text(),
-        _write_comment(), copy_forms(), open_link(), _sanitize_queue_target(),
-        YouTubeMusic._rebuild_album_rows(), YouTubeMusic._to_result(), YouTubeMusic.get_album(),
-        YouTubeMusic.get_playlist(), YouTubeMusic.get_related_tracks(), YouTubeMusic.get_song(),
-        YouTubeMusic.resolve_playlist(), YouTubeMusic.resolve_song_entry().
+        Called by: 19 functions, e.g. _task_from_dict(), _collect_download(), playable_target(), _refresh_targets(),
+        _sidecar_text().
     """
     return f"{BASE_URL}/watch?v={video_id}"
 
@@ -970,7 +970,7 @@ def song_url(video_id: str) -> str:
 def playlist_url(playlist_id: str) -> str:
     """The YouTube Music link for a playlist ID (a leading "VL" is dropped).
 
-    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_playlist().
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_playlist(), services.copy_forms(), services.open_link().
     """
     return f"{BASE_URL}/playlist?list={re.sub(r'^VL', '', playlist_id)}"
 
@@ -980,7 +980,7 @@ def podcast_id(value: str) -> str:
 
     A podcast has one ID however it was written, as a playlist has (the "VL" prefix).
     Called by: YouTubeMusic._to_result(), YouTubeMusic.get_podcast(), notes.link_kind(), notes.make_key(),
-    services.copy_forms(), services._podcast_listing(), podcast_url().
+    services.copy_forms(), services._podcast_listing(), podcast_url(), YouTubeMusic.episode_show().
     """
     return value[len(_PODCAST_BROWSE_PREFIX):] if value.startswith(_PODCAST_BROWSE_PREFIX) else value
 
@@ -1023,7 +1023,7 @@ def podcast_url(playlist_id: str) -> str:
 def album_url(browse_id: str) -> str:
     """The YouTube Music link for an album browse ID.
 
-    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_album().
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_album(), services.copy_forms(), services.open_link().
     """
     return f"{BASE_URL}/browse/{browse_id}"
 
@@ -1031,7 +1031,8 @@ def album_url(browse_id: str) -> str:
 def artist_url(channel_id: str) -> str:
     """The YouTube Music link for an artist channel ID.
 
-    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_artist().
+    Called by: YouTubeMusic._to_result(), YouTubeMusic.get_artist(), services._artist_listing(),
+    services.copy_forms().
     """
     return f"{BASE_URL}/channel/{channel_id}"
 
@@ -1052,7 +1053,8 @@ def _validate_host(url: str) -> None:
     """Raise unless `url` is a plain http(s) link to YouTube or YouTube Music.
 
     Rejects other hosts, user names, ports, backslashes, spaces and "..".
-    Called by: _mpv_safe_url(), extract_id(), _safe_remote_url().
+    Called by: _mpv_safe_url(), extract_id(), _safe_remote_url(), _looks_like_id_or_url(),
+    playback._probe_stream_error().
     """
     if "\\" in url or any(ch.isspace() for ch in url):
         raise YTMusicWrapperError("URL contains a backslash or whitespace and is rejected.")
@@ -1170,7 +1172,7 @@ def _looks_like_id_or_url(value: str) -> bool:
     """True if the text should be treated as an ID or link, not searched for.
 
     Called by: commands_queue._resolve_queue_target(), cli._cmd_search(), cli._cmd_play(),
-    commands_download._collect_download(), services.is_link().
+    commands_download._collect_download(), services.is_link(), commands_player._podcast_target().
     """
     v = _strip_control(_strip_invisible(str(value or ""))).strip().strip("\"'<>")
     if not v:

@@ -459,7 +459,7 @@ class DownloadsPanel(QWidget, DeferredRefresh):
 
         Album gaps are filled the way you choose in a dialog; hidden album
         tracks may offer your auth file (services.start_download).
-        Called by: download_typed(), and MainWindow for the search panel's Download button.
+        Called by: download_typed(), and MainWindow._connect_signals() for the search panel's Download button.
         """
         client = self._client
         if client is None:

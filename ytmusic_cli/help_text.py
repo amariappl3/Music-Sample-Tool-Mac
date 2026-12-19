@@ -170,6 +170,9 @@ PLAYBACK-START VERIFICATION
     yt-dlp's error, and what to try next). A frozen mpv is also
     detected by the socket ping and replaced once before the retry
     loop runs, so a wedged player cannot silently block the command.
+    Each try waits up to 25 seconds for sound, but a track that mpv has
+    already given up on is reported at once: a failed `play` usually
+    reports in about 20 seconds, most of it the pauses between tries.
 
 ALBUMS AND PARTIAL TRACK LISTS
     ytmusicapi sometimes returns an album's track rows without a
@@ -408,6 +411,12 @@ COOKIES (saved logins; see `help cookies`. Prints text only, never JSON)
                                          delete the plain copies
     {prog} cookies login                     sign in with a browser
     {prog} cookies logout NAME | --all [--yes]
+    {prog} cookies keep [on | off | test]    let gpg-agent hold a password
+                                             you typed for 15 minutes
+    {prog} cookies user-browsers [on | off]  also offer browsers that are
+                                             not checked (off by default)
+    {prog} cookies auth [FILE | none]        the ytmusicapi auth file for
+                                             album lookups
 
 WHAT THE OPTIONS MEAN
     --kind            what to look for. search/play: songs, videos,
@@ -602,7 +611,9 @@ PLAYBACK-START VERIFICATION
     failure with a diagnostic block on stderr (mpv state, yt-dlp's
     error, and what to try next). A frozen mpv is also replaced once
     before the retry loop, so a wedged player cannot silently hang
-    the command.
+    the command. Each try waits up to 25 seconds for sound, but a track
+    that mpv has already given up on is reported at once, so a failed
+    `play` usually reports in about 20 seconds.
 
 CACHED SEARCHES
     Add --from-cache to `play`/`download`/`queue add` so --index
@@ -847,8 +858,8 @@ ALBUMS AND PARTIAL TRACK LISTS
 TAGGING
     Titles keep their original punctuation in the file's tags. The
     filename uses a sanitized form. Tags are written with ffmpeg.
-    `--retag` (in the "already downloaded" prompt) rewrites the file's
-    tags in place using the true metadata from ytmusicapi, not the
+    Answer 2 (re-tag) in the "already downloaded" menu to rewrite the
+    file's tags in place using the true metadata from ytmusicapi, not the
     filesystem-sanitized names, so a misclassified artist does not
     become literal "Unknown Artist" in the file.
 
@@ -1083,6 +1094,15 @@ SIGN IN WITH A BROWSER (easiest)
     there to turn that question off. Downloads offer your Firefox login
     then, as before. The window can also sign in from its Logins page.
 
+    Which browsers are offered: apps that macOS confirms are signed and
+    accepted by Gatekeeper (see ON A MAC below), and other programs that
+    root alone can change. Any other browser is listed as
+    UNTRUSTED-BROWSER, because a program running as you could replace it
+    and see the Google sign-in. To offer such browsers too, with a
+    warning each time:
+        {prog} cookies user-browsers on      (off turns it back off;
+        {prog} cookies user-browsers         no argument shows it)
+
 ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
     YouTube Music hides some albums' tracks from signed-out lookups (and
     some only from accounts without Premium). Album lookups stay signed
@@ -1103,6 +1123,7 @@ ALBUMS THAT HIDE TRACKS WHEN SIGNED OUT
     A SAVED LOGIN asks its password every time it is used, unless you turn on
     `cookies keep on` (off by default): then gpg-agent holds a password you
     have just typed for 15 minutes, and `cookies keep off` clears it at once.
+    `cookies keep test` checks that gpg-agent can hold it on this computer.
     The password is never stored in a file. Without it the saved login cannot be read: not by
     you, another program, or an administrator (root) account. (Someone
     with root access can still watch what you type, so only trusted

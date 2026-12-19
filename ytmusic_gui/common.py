@@ -48,7 +48,7 @@ def _screen_size(widget: Optional[QWidget]) -> QSize:
     """The usable size of the screen `widget` is on (the main screen when it has none yet).
 
     Falls back to 1024 x 768 when Qt knows no screen at all, so the sizes below stay sensible.
-    Called by: fit_dialog(), dialog_text().
+    Called by: fit_dialog(), dialog_text(), _dialog_width().
     """
     screen = widget.screen() if widget is not None else None
     screen = screen or QGuiApplication.primaryScreen()
@@ -118,7 +118,7 @@ def fit_dialog(dialog: QDialog) -> None:
 def format_time(seconds: Optional[float]) -> str:
     """Seconds as "m:ss" or "h:mm:ss"; "--:--" when unknown.
 
-    Called by: PlayerBar.show_status().
+    Called by: PlayerBar.show_status(), PlayerBar.__init__().
     """
     if seconds is None:
         return "--:--"
@@ -156,7 +156,7 @@ def ask_choice(parent: QWidget, title: str, text: str, options: list[str], *,
         check_text  if given, a checkbox under the list (off at first)
     Returns (0-based index chosen, checkbox ticked). Every text is plain
     text: a question may hold a title or a file name from elsewhere.
-    Called by: DownloadsPanel.answer_selected(), LoginsPanel.log_out().
+    Called by: DownloadsPanel.answer_selected(), LoginsPanel.log_out(), LoginsPanel.remove_profile().
     """
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)

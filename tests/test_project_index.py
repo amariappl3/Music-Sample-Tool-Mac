@@ -1,0 +1,170 @@
+"""tests/test_project_index.py: tools/project_index.py, the search tool and code map. No network.
+
+Covers:
+  1. the word splitter: snake_case and CamelCase are split, plurals folded, stopwords dropped;
+  2. the real package: every Python file is cut into pieces, a known function is found by
+     `def`, by `search` (first among the results) and by `show`, and `refs` finds its caller;
+  3. docs/CODEMAP.md is up to date (`map --check`), so the map a reader opens is the code's;
+  4. the 'Called by' audit on a small made-up package: a caller that is missing from the line
+     and a listed function that no longer calls are both found, a name that only appears in a
+     string is not a call, and --fix rewrites the line (and leaves a line with prose alone);
+  5. the Word reader returns [] for a file that is not a Word file.
+
+Run: python tests/test_project_index.py   (prints PASS/FAIL per check; exit 1 on a failure)
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from types import ModuleType
+
+PROJECT = Path(__file__).resolve().parent.parent
+TOOL = PROJECT / "tools" / "project_index.py"
+FAILURES: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    """Print PASS or FAIL for one check and remember failures for the exit code."""
+    if ok:
+        print(f"PASS {name}")
+    else:
+        FAILURES.append(name)
+        print(f"FAIL {name}" + (f"  [{detail[:600]}]" if detail else ""))
+
+
+def load_tool() -> ModuleType:
+    """Import tools/project_index.py as a module, without running main()."""
+    spec = importlib.util.spec_from_file_location("project_index", TOOL)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load tools/project_index.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["project_index"] = module      # dataclasses look the module up by name
+    spec.loader.exec_module(module)
+    return module
+
+
+def run(*args: str, root: Path = PROJECT) -> subprocess.CompletedProcess:
+    """Run the tool with this interpreter on root."""
+    return subprocess.run([sys.executable, "-I", str(TOOL), "--root", str(root), *args],
+                          capture_output=True, text=True, timeout=120, check=False)
+
+
+SMALL_PACKAGE = {
+    "ytmusic_cli/__init__.py": '"""A made-up package for the audit."""\n',
+    "ytmusic_cli/alpha.py": '''"""alpha: the function being called."""
+
+
+def target_function():
+    """Do the job.
+
+    Called by: old_caller(), first_caller().
+    """
+    return 1
+
+
+def prose_target():
+    """Another job.
+
+    Called by: first_caller(), when the window starts.
+    """
+    return 2
+''',
+    "ytmusic_cli/beta.py": '''"""beta: who calls it."""
+from .alpha import prose_target, target_function
+
+
+def first_caller():
+    """Calls both."""
+    return target_function() + prose_target()
+
+
+def second_caller():
+    """Calls target_function too, but its 'Called by' line does not say so."""
+    return target_function()
+
+
+def old_caller():
+    """Used to call target_function; now only names it in a trace label."""
+    return "target_function"
+
+
+def third_caller():
+    """Calls prose_target, which the prose line does not name."""
+    return prose_target()
+''',
+}
+
+
+def main() -> int:
+    """Run every check; return the exit code."""
+    tool = load_tool()
+
+    # 1. words
+    got = tool.words("apply_update MainWindow the playlists entries")
+    check("1a snake_case is split and kept whole", {"apply", "update", "apply_update"} <= set(got), str(got))
+    check("1b CamelCase is split", {"main", "window"} <= set(got), str(got))
+    check("1c plurals folded, stopwords dropped", "playlist" in got and "entry" in got and "the" not in got,
+          str(got))
+
+    # 2. the real package
+    index = tool.build_index(PROJECT)
+    py_files = {p.path for p in index.pieces if p.path.endswith(".py")}
+    check("2a every package module is indexed", {"ytmusic_cli/updates.py", "ytmusic_gui/main_window.py",
+                                                 "install.py", "tools/project_index.py"} <= py_files)
+    found = run("def", "_cmd_update")
+    check("2b def finds a function with its file and lines",
+          found.returncode == 0 and "ytmusic_cli/commands_update.py:" in found.stdout, found.stdout + found.stderr)
+    found = run("search", "install the commit check found", "-n", "3", "--in", "ytmusic_cli/*")
+    first = found.stdout.splitlines()[0] if found.stdout else ""
+    check("2c search ranks the right function first", "apply_update" in first, found.stdout)
+    found = run("refs", "apply_update")
+    check("2d refs finds a caller", "ytmusic_cli/commands_update.py" in found.stdout, found.stdout)
+    found = run("show", "ytmusic_cli/updates.py:apply_update")
+    check("2e show prints the function with line numbers", found.returncode == 0 and "def apply_update" in found.stdout,
+          found.stdout[:300])
+    found = run("show", "ytmusic_cli/updates.py:999999")
+    check("2f show says when nothing is there", found.returncode == 1, found.stdout)
+
+    # 3. the map
+    found = run("map", "--check")
+    check("3 docs/CODEMAP.md is up to date (else run: python3 tools/project_index.py map)",
+          found.returncode == 0, found.stdout + found.stderr)
+
+    # 4. the audit, on a made-up package (not a git checkout: the tool lists the folder)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, text in SMALL_PACKAGE.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+        found = run("callers", root=root)
+        out = found.stdout
+        check("4a a missing caller is found", "target_function: missing second_caller()" in out, out)
+        check("4b a listed non-caller is found (a name in a string is not a call)",
+              "target_function: not a caller old_caller()" in out, out)
+        check("4c a prose line is still checked", "prose_target: missing third_caller()" in out, out)
+        found = run("callers", "--fix", root=root)
+        text = (root / "ytmusic_cli/alpha.py").read_text(encoding="utf-8")
+        check("4d --fix rewrites a plain list", "Called by: first_caller(), beta.second_caller()." in text, text)
+        check("4e --fix leaves prose for a person",
+              "Called by: first_caller(), when the window starts." in text and "prose_target" in found.stdout,
+              found.stdout)
+        found = run("callers", root=root)
+        check("4f after --fix only the prose line is reported", found.stdout.count("missing") == 1
+              and "not a caller" not in found.stdout, found.stdout)
+
+    # 5. a damaged Word file
+    with tempfile.TemporaryDirectory() as tmp:
+        fake = Path(tmp) / "guide.docx"
+        fake.write_bytes(b"not a zip file")
+        check("5 a file that is not a Word file gives no paragraphs", tool.docx_paragraphs(fake) == [])
+
+    print(f"\n{'ALL PASSED' if not FAILURES else str(len(FAILURES)) + ' FAILED'}")
+    return 1 if FAILURES else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

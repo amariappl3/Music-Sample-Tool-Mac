@@ -45,7 +45,7 @@ class LaterList:
 def _later_path(root: Path) -> Path:
     """Where the list of one library is kept: <library>/.yt-later.json.
 
-    Called by: later_load(), later_add(), later_remove(), later_clear().
+    Called by: later_load(), later_add(), later_remove(), later_clear(), _read_locked(), _save_locked().
     """
     return root / _LATER_NAME
 
@@ -54,7 +54,7 @@ def later_hours_problem(hours: Any) -> Optional[str]:
     """A sentence naming what is wrong with a wait (in hours), or None when it is usable.
 
     Only a real number from _LATER_MIN_HOURS to _LATER_MAX_HOURS passes; True/False, text and NaN do not.
-    Called by: DownloaderSession.defer(), cli._hours_arg().
+    Called by: DownloaderSession.defer(), cli._hours_arg(), later_add(), services.save_for_later().
     """
     if type(hours) not in (int, float) or hours != hours:
         return "the wait must be a number of hours"
@@ -219,7 +219,8 @@ def describe_wait(seconds: float) -> str:
     """A short phrase for a wait: "5 h 12 min", "35 min", or "less than a minute".
 
     Called by: commands_download._cmd_download_later(), commands_download._defer_lines(),
-    commands_download._saved_for_later_lines(), services.saved_for_later(), services.queue_saved_for_later().
+    commands_download._saved_for_later_lines(), services.saved_for_later(), services.queue_saved_for_later(),
+    DownloadsPanel.queue_saved().
     """
     minutes = int(max(seconds, 0.0) // 60)
     if minutes < 1:

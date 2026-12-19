@@ -115,7 +115,7 @@ def _spec(dark: bool, accent: str) -> dict[str, str]:
 def apply(app: QApplication, dark: bool, accent: str = DEFAULT_ACCENT) -> None:
     """Use the dark or the light palette with `accent`, and the style sheet coloured to match.
 
-    Called by: set_theme(), and when the system's scheme changes.
+    Called by: set_theme(), and _follow_system() when the system's scheme changes.
     """
     spec = _spec(dark, accent)
     app.setPalette(_palette(spec))
@@ -150,7 +150,7 @@ def set_theme(app: QApplication, mode: str, accent: str) -> None:
 
     Raises ValueError for a value not offered (window.json is checked
     before it gets here, so that would be a bug). Called by: install(),
-    MainWindow (the saved choice at start, and View > Theme).
+    MainWindow._use_theme() (the saved choice at start, and View > Theme).
     """
     if mode not in dict(MODES) or accent not in _ACCENTS:
         raise ValueError(f"unknown theme: {mode!r}, {accent!r}")

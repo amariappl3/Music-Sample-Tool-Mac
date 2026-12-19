@@ -29,7 +29,7 @@ def _print_partial_matches(yt: YouTubeMusic, query: str, kind: Optional[str]) ->
     """Print "No results ... Did you mean:" with the closest matches.
 
     Called by: cli._cmd_search(), cli._cmd_play(), commands_download._collect_download(),
-    commands_queue._resolve_queue_target().
+    commands_queue._resolve_queue_target(), _podcast_target().
     """
     try:
         matches = yt.partial_matches(query, kind=kind, limit=5)
@@ -71,7 +71,7 @@ def player_status(*, details: bool = True) -> PlayerStatus:
     `details=False` only asks "is it playing?" (what `skip --status`
     needs). If mpv stops answering half-way, the details read so far are
     returned and the rest stay at their defaults (traced, not hidden).
-    Called by: _cmd_skip(), the window's player bar (several times a second),
+    Called by: _cmd_skip(), the window's player bar (PlayerBar.refresh(), several times a second),
     play_target() and start_queue_with_login() (is a player running?).
     """
     session = MpvSession.reconnect()
@@ -96,7 +96,7 @@ def player_status(*, details: bool = True) -> PlayerStatus:
 def player_skip() -> Optional[bool]:
     """Go to the next track. True if it moved, False at the last track, None if no mpv runs.
 
-    Called by: _cmd_skip(), the window's Next button.
+    Called by: _cmd_skip(), the window's Next button (PlayerBar.next_track()).
     """
     session = MpvSession.reconnect()
     if session is None:
@@ -125,7 +125,7 @@ def player_pause(mode: str = "toggle") -> Optional[bool]:
     """Pause or resume: mode "on", "off", "toggle" or "status" (change nothing).
 
     Returns True if paused afterwards, False if playing, None if no mpv runs.
-    Called by: _cmd_pause(), the window's Play/Pause button.
+    Called by: _cmd_pause(), the window's Play/Pause button (PlayerBar.play_pause()).
     """
     if mode not in ("on", "off", "toggle", "status"):
         raise ValueError(f"unknown pause mode: {mode!r}")
@@ -171,7 +171,7 @@ def player_seek(seconds: float) -> Optional[float]:
 def player_quit() -> bool:
     """Close the kept-alive mpv and remove its folder. False if none was running.
 
-    Called by: _cmd_skip(), the window's Stop button, play_target() (restart with a login).
+    Called by: _cmd_skip(), the window's Stop button (PlayerBar.stop_player()), play_target() (restart with a login).
     """
     session = MpvSession.reconnect()
     if session is None:
@@ -278,7 +278,7 @@ def playable_target(yt: YouTubeMusic, chosen: SearchResult,
     A downloaded copy in your library wins; otherwise the result's link,
     or a link built from a song/video ID. `label` names the result in
     errors ("Result #3"). Albums, podcasts and artists cannot be streamed (an episode can).
-    Called by: _cmd_play() (`play`), the window's Play button.
+    Called by: _cmd_play() (`play`), the window's Play button (services.play_result()).
     """
     if chosen.type in ("album", "artist", "podcast"):
         raise YTMusicWrapperError(f"{label} is {'an' if chosen.type != 'podcast' else 'a'} {chosen.type}, which mpv "

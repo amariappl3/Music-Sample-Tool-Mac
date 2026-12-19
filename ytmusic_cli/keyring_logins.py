@@ -144,8 +144,8 @@ def _unlocked_dir() -> Path:
     per-user temp folder ($TMPDIR, only you, wiped at reboot) - on disk,
     so a warning says so (once a day) when FileVault is not on. The opened
     copy is still deleted as soon as it was handed over.
-    Called by: _write_unlocked(), _take_once_login(), _is_unlocked_copy(),
-    _clear_all_logins(), _signin_flow().
+    Called by: _write_unlocked(), _take_once_login(), _is_unlocked_copy(), _clear_all_logins(), _signin_flow(),
+    cookies_command._keep_self_test(), _remove_old_kept_files(), _write_owner_list().
     """
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
     state = _private_state_dir()
@@ -541,7 +541,7 @@ def _cookie_profile_key_id(sealed: bytes) -> Optional[str]:
 def _discard_cookie_profile_key(name: str, key_id: Optional[str]) -> None:
     """Delete one wrapped profile key from Keychain after replacement/removal.
 
-    Called by: _cookies_import(), _cookies_remove() and _clear_all_logins().
+    Called by: _cookies_import(), _cookies_remove(), _clear_all_logins(), cookies_command._encrypt_old_profile().
     """
     if key_id:
         from .macos import keychain_delete
@@ -626,8 +626,8 @@ def _tool_gnupg_home(home: Optional[Path] = None) -> Path:
     If the settings file had to be (re)written, a running agent of ours is
     stopped so the next one starts with the 15-minute limit.
     `home` is for the self-test, which uses a temporary folder.
-    Called by: _gpg(), _gpg_cached_decrypt(), _saved_login_salt(),
-    _agent_hold_password(), _forget_kept_passwords(), _keep_self_test().
+    Called by: _gpg(), _gpg_cached_decrypt(), _saved_login_salt(), _agent_hold_password(), _forget_kept_passwords(),
+    _keep_self_test(), cookies_command._cookies_keep().
     """
     if home is not None:
         return home
@@ -840,7 +840,8 @@ def _remove_old_kept_files() -> None:
 def _secret_tool(arguments: list[str], data: bytes = b"") -> subprocess.CompletedProcess:
     """Run secret-tool (the desktop keyring's command-line tool) with a fixed argument list.
 
-    Called by: _keyring_store(), _keyring_lookup(), _keyring_still_holds(), _keyring_delete().
+    Called by: _keyring_store(), _keyring_lookup(), _keyring_still_holds(), _keyring_delete(), delete_secret(),
+    load_secret(), save_secret().
     """
     try:
         tool = _resolve_tool("secret-tool", ("/usr/bin/secret-tool",))
@@ -1160,7 +1161,8 @@ def _require_keyring_tools() -> None:
     macOS Keychain (macos.keychain_backend_ok(), the check saved logins use); a
     locked Keychain is found by the first read, which macOS may answer with a
     prompt.
-    Called by: save_secret(), load_secret(), delete_secret(), gdrive_auth.keyring_problem().
+    Called by: save_secret(), load_secret(), delete_secret(), gdrive_auth.keyring_problem(),
+    gdrive_auth._check_keyring_first(), gdrive_auth.access_token(), gdrive_auth.logout(), gdrive_auth.status().
     """
     if IS_MAC:
         from .macos import keychain_backend_ok

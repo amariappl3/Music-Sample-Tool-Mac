@@ -438,7 +438,7 @@ class NotesBox(QWidget):
         else) is saved straight to notes.json, but only over the version it was
         opened on: if that note changed since, nothing is replaced and you are
         told (your text stays in the editor's copy).
-        Called by: the settle timer, close_editing().
+        Called by: the settle timer (connected in __init__()), close_editing().
         """
         for watched in self._edit_files.values():
             if watched.exists() and str(watched) not in self._watcher.files():

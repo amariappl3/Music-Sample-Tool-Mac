@@ -59,7 +59,7 @@ def custom_tags(value: Any) -> tuple[Optional[dict[str, Any]], str]:
 
     Each text field is text of at most _MAX_INPUT characters with no control
     characters. The track number is a whole number from 0 to 999, or None.
-    Called by: background.DownloaderSession.answer_question().
+    Called by: background.DownloaderSession.answer_question(), downloads_panel._ask_custom_tags().
     """
     if not isinstance(value, dict):
         return None, "the custom metadata is missing"
@@ -83,8 +83,8 @@ def _question_signature(question: "Question") -> Optional[str]:
     also needs the same reason (age check, 403 ...), because a login may fix
     one and not the other. A "failed" question has no key: it always waits
     for your own answer, so a saved answer is never applied to it.
-    Called by: DownloaderSession.answer_question(),
-    DownloaderSession._apply_saved_answers_locked(), DownloaderSession.status().
+    Called by: DownloaderSession.answer_question(), DownloaderSession._apply_saved_answers_locked(),
+    DownloaderSession.status(), DownloaderSession._needs_you_locked().
     """
     if question.kind == "failed":
         return None

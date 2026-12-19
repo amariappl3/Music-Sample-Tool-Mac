@@ -113,7 +113,7 @@ class _Client:
 def settings_path() -> Path:
     """~/.config/ytmusic-cli/gdrive.json: the private settings file the window and the command line share.
 
-    Called by: gdrive_settings().
+    Called by: gdrive_settings(), set_default_folder().
     """
     return _config_dir() / GDRIVE_SETTINGS_NAME
 
@@ -123,7 +123,7 @@ def gdrive_settings() -> dict[str, Any]:
 
     Holds no secrets (the client-ID file is named here, not copied). Unknown keys are kept so a newer
     version's settings survive.
-    Called by: client_file_path().
+    Called by: client_file_path(), default_folder(), set_default_folder().
     """
     status, data = _load_json_status(settings_path(), GDRIVE_SMALL_FILE_MAX)
     if status == "missing":
@@ -254,7 +254,7 @@ def check_google_url(url: str) -> None:
 
     The upload code also calls this on the resumable-session link Google returns, so a link that points
     anywhere else is refused before a byte is sent.
-    Called by: google_call(), the Drive client (gdrive_client.py).
+    Called by: google_call(), the Drive client (DriveClient.upload()).
     """
     try:
         parts = urlsplit(url)
@@ -307,7 +307,7 @@ def google_call(method: str, url: str, *, form: Optional[dict[str, str]] = None,
     `allow_incomplete` accepts HTTP 308, which a resumable upload uses for "send the next part"; any
     other 3xx, an oversize or non-JSON answer, or a network problem raises YTMusicWrapperError. The
     message names the kind of failure only, never the address, the query or the body.
-    Called by: _google_request(), the Drive client (gdrive_client.py).
+    Called by: _google_request(), the Drive client (DriveClient._api()).
     """
     import requests
     check_google_url(url)
@@ -365,7 +365,7 @@ def _google_request(method: str, url: str, *, form: Optional[dict[str, str]] = N
 def _google_error(body: dict[str, Any]) -> str:
     """Google's error code (and short description) from an answer, safe to show: hidden-secrets, one line.
 
-    Called by: _exchange_code(), _refresh().
+    Called by: _exchange_code(), _refresh(), _revoke().
     """
     code = body.get("error")
     if isinstance(code, dict):                       # the Drive API nests it: {"error": {"message": ...}}

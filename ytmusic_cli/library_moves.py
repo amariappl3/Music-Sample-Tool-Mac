@@ -28,7 +28,7 @@ from .download_types import TrackTask, _TrackNames, _TrackResult
 def _category_paths(library_root: Path, artist: str, album: str) -> Path:
     """The folder a track belongs in: <library>/<Artist>/<Album>.
 
-    Called by: _move_into_library().
+    Called by: _move_into_library(), download._download_track().
     """
     return (library_root / _normalize_category(artist, FALLBACK_ARTIST)
             / _normalize_category(album, FALLBACK_ALBUM))

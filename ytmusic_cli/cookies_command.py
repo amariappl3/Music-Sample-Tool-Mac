@@ -122,7 +122,7 @@ def _cookies_status_lines() -> list[str]:
 def _cookies_import(args: argparse.Namespace) -> int:
     """Encrypt a checked cookies.txt file into NAME.enc and store its wrapped key in Keychain.
 
-    Your original file is left alone. Called by: _cmd_cookies().
+    Your original file is left alone. Called by: _cmd_cookies(), services.login_import().
     """
     folder = _cookie_folder(create=True)
     source, total, ours = _checked_cookie_file(args.path, "Cookie file")
@@ -220,7 +220,7 @@ def _cookies_encrypt_old(args: argparse.Namespace) -> int:
     the same cookies, and only then is the plain copy overwritten and
     deleted. Profiles that fail are named and left as they were. Each profile
     gets its own new password (typed twice to confirm); none is kept afterwards.
-    Returns 0 when every one was done, else 1. Called by: _cmd_cookies(), services.
+    Returns 0 when every one was done, else 1. Called by: _cmd_cookies(), services.login_encrypt_old().
     """
     folder = _cookie_folder(create=False)
     legacy = _legacy_profiles(folder)
@@ -297,7 +297,7 @@ def _login_options() -> list[tuple[str, str]]:
 def _cookies_folder(args: argparse.Namespace) -> int:
     """Show, set, or reset (`default`) the folder where saved profiles live.
 
-    Profiles in the old folder are not moved. Called by: _cmd_cookies().
+    Profiles in the old folder are not moved. Called by: _cmd_cookies(), services.login_folder().
     """
     cfg = _load_cookie_config()
     if args.path is None:
@@ -323,7 +323,7 @@ def _cookies_folder(args: argparse.Namespace) -> int:
 def _cookies_remove(args: argparse.Namespace) -> int:
     """Delete one saved profile (asks first unless --yes). Clears defaults that used it.
 
-    Called by: _cmd_cookies().
+    Called by: _cmd_cookies(), services.login_remove_profile().
     """
     name = args.name
     if not _PROFILE_NAME_RE.match(name):
@@ -380,7 +380,7 @@ def _cookies_keep(args: argparse.Namespace) -> int:
     Off by default. With no argument, shows the setting. `off` also makes
     gpg-agent forget every held password at once. `test` runs
     _keep_self_test() and returns 1 if any step failed.
-    Called by: _cmd_cookies().
+    Called by: _cmd_cookies(), services.login_keep().
     """
     state = getattr(args, "state", None)
     if state == "test":
@@ -438,7 +438,7 @@ def _keep_self_test() -> int:
       7. a wrong password handed over must NOT decrypt
       8. this tool's real gpg-agent.conf has the 15-minute limit
     Prints PASS/FAIL per step; returns 0 if all passed, else 1.
-    Called by: _cookies_keep().
+    Called by: _cookies_keep(), services.login_keep_test().
     """
     results: list[tuple[str, bool, str]] = []
     def check(label: str, ok: bool, detail: str = "") -> bool:
@@ -508,7 +508,7 @@ def _cookies_user_browsers(args: argparse.Namespace) -> int:
     Off, only browsers whose program and folders root alone can change are
     offered (others are listed as UNTRUSTED-BROWSER). On, programs owned by
     you are offered too, with a warning each time. With no argument, shows it.
-    Called by: _cmd_cookies().
+    Called by: _cmd_cookies(), services.login_user_browsers().
     """
     state = getattr(args, "state", None)
     if state is None:
@@ -531,7 +531,7 @@ def _cookies_logout(args: argparse.Namespace) -> int:
     """`cookies logout NAME` deletes a saved login; `--all` deletes every login this tool keeps.
 
     Asks first unless --yes. Your normal browsers' logins are never touched.
-    Called by: _cmd_cookies().
+    Called by: _cmd_cookies(), services.login_logout().
     """
     if bool(args.all) == bool(args.name):
         raise YTMusicWrapperError("Give a saved login's name, or --all (not both).")

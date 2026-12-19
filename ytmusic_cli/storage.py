@@ -68,13 +68,8 @@ def _is_transient(exc: BaseException) -> bool:
 def _file_lock(lock_path: Path) -> Iterator[None]:
     """Hold an exclusive lock on `lock_path` for the length of a `with` block.
 
-    Called by: _dl_start_session(), _save_report(), _notice_set(), NotesStore.set(), LastSearchCache.load(),
-        LastSearchCache.save(), LibraryIndex.entry_copy(), LibraryIndex.lookup(), LibraryIndex.record(),
-        LibraryIndex.repoint(), LibraryIndex.restore_entry(), PersistentQueue.add(), PersistentQueue.clear(),
-        PersistentQueue.entries(), PersistentQueue.insert(), PersistentQueue.reconcile_on_startup(),
-        PersistentQueue.refresh_targets(), PersistentQueue.remove(), PersistentQueue.replace_all(),
-        PersistentQueue.retarget(), PersistentQueue.session_id(), PersistentQueue.set_session_id(),
-        PersistentQueue.shuffle(), PersistentQueue.shuffle_saved(), PersistentQueue.undo_shuffle().
+        Called by: 29 functions, e.g. _dl_start_session(), _save_report(), _notice_set(), NotesStore.set(),
+        LastSearchCache.load().
     """
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     # O_NOFOLLOW: a symlink planted where the lock file should be makes the
@@ -217,7 +212,7 @@ def _say_once_a_day(key: str, message: str) -> None:
     be a silent error. So the warning is said, and a stamp file
     (.said-<key> in your private state folder, 0600) remembers when; it is
     said again after 24 hours. Without a private folder it is said every time.
-    Called by: cookie_files._warn_disk_not_encrypted(), mpv_cleanup._orphan_scan().
+    Called by: cookie_files._warn_disk_not_encrypted(), mpv_cleanup._orphan_scan(), mpv_cleanup._import_psutil().
     """
     if not _ONCE_A_DAY_KEY_RE.match(key):
         raise ValueError(f"bad once-a-day key: {key!r}")
@@ -307,8 +302,8 @@ def library_root_from_arg(value: Optional[str]) -> Path:
     Refuses very shallow paths such as "/" or "/home". Warns when the
     folder belongs to someone else or is writable by everyone.
 
-    Called by: YouTubeMusic.__init__(), _cmd_queue(), _watch_queue(),
-    _prepare_run(), services.library_root().
+    Called by: 14 functions, e.g. YouTubeMusic.__init__(), _cmd_queue(), _watch_queue(), _prepare_run(),
+    services.library_root().
     """
     if value is not None and not _strip_control(str(value)).strip():
         raise YTMusicWrapperError(
@@ -374,9 +369,9 @@ _TITLE_FOLD = str.maketrans({
 def _normalize_title_for_match(title: Any) -> str:
     """Reduce a title to a comparable form: lower case, no punctuation.
 
-    Called by: YouTubeMusic.fill_from_other_versions(),
-    YouTubeMusic.find_album_track(), _album_loose_plan(),
-    _match_playlist_row().
+    Called by: YouTubeMusic.fill_from_other_versions(), YouTubeMusic.find_album_track(), _album_loose_plan(),
+    _match_playlist_row(), ytmusic_api._album_candidate_facts(), commands_album._artist_matches(),
+    commands_album._fill_from_library(), LibraryIndex.album_entries().
     """
     text = _clamp_text(str(title or ""), 400).casefold().translate(_TITLE_FOLD)
     text = text.replace("-", " ")
@@ -532,7 +527,8 @@ class LibraryIndex:
     def _reload_locked(self) -> None:
         """Throw away what is in memory and read the index file again.
 
-        Called by: LibraryIndex.lookup(), LibraryIndex.record().
+        Called by: LibraryIndex.lookup(), LibraryIndex.record(), LibraryIndex.entry_copy(), LibraryIndex.repoint(),
+        LibraryIndex.restore_entry().
         """
         self._loaded = False
         self._load_locked()
@@ -631,7 +627,7 @@ class LibraryIndex:
         file is checked on disk. Only when no text matches (a link, another
         spelling of the path) is every file resolved, as before. At 5,000
         downloads that took ~110 ms per call; it ran on every queue refresh.
-        Called by: queue_clear(), _playing_queue_index().
+        Called by: queue_clear(), _playing_queue_index(), commands_queue._target_video_id().
         """
         try:
             resolved = path.resolve(strict=True)
@@ -676,7 +672,10 @@ class LibraryIndex:
     def entry(self, video_id: str) -> Optional[dict[str, Any]]:
         """The stored details (artist, album, title ...) for a video ID.
 
-        Called by: YouTubeMusic.resolve_song_entry().
+        Called by: YouTubeMusic.resolve_song_entry(), LibraryIndex._load_locked(), LibraryIndex.album_entries(),
+        LibraryIndex.entry_copy(), notes_bundle.export_bundle(), LibraryIndex.lookup(),
+        LibraryIndex.lookup_by_path(), LibraryIndex.repoint(), LibraryIndex.restore_entry(),
+        note_copies.update_copies().
         """
         with self._lock:
             self._load_locked()
@@ -979,10 +978,9 @@ class PersistentQueue:
     def entries(self) -> list[QueueEntry]:
         """Return the queue as a list (a copy; changing it changes nothing).
 
-        Called by: queue_state(), queue_start(), _queue_cmd_play(), commands_queue._playing_queue_index(),
-        commands_queue._refused_tracks(), commands_queue._print_queue_list(),
-        commands_queue._render_queue(), commands_queue._resolve_queue_target(),
-        commands_queue._refresh_targets(), commands_queue.queue_insert_point().
+        Called by: queue_state(), queue_start(), _queue_cmd_play(), commands_queue._render_queue(),
+        commands_queue.queue_insert_point(), PersistentQueue._entries_from(), commands_queue.queue_clear(),
+        commands_queue.queue_remove(), commands_queue.queue_shuffle(), commands_queue.start_queue_with_login().
         """
         with self._lock, _file_lock(self.lock_path):
             self._reload_from_disk_locked()
