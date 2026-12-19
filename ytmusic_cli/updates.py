@@ -360,7 +360,7 @@ def _signed_by_listed_key(git: _Git, commit: str) -> bool:
     The header check comes first so an OpenPGP, X.509 or second (gpgsig-sha256) signature is
     refused whatever git would make of it; then verify-commit checks the ssh signature against
     the signers file with _Git's settings (other checkers off, trust "fully" required).
-    Called by: check(), apply_update().
+    Called by: check(), apply_update(), _newest_signed_age().
     """
     done = git.run("cat-file", "commit", commit)
     if done.returncode != 0:

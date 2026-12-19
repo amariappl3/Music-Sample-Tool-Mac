@@ -374,7 +374,7 @@ def _send_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *
     mode "yes" (--yes) never asks and never parks. Raises
     YTMusicWrapperError when the downloader cannot start or refuses.
     An opened login in the tasks belongs to the downloader afterwards.
-    Called by: _queue_download(), services.start_download().
+    Called by: _queue_download(), services.start_download(), _run_later().
     """
     reply = _dl_request({
         "op": "add2", "kind": kind, "mode": "yes" if yes else "park",
@@ -405,7 +405,8 @@ def _send_download(tasks: list[TrackTask], kind: str, expected: Optional[int], *
 def _queued_lines(reply: dict[str, Any]) -> list[str]:
     """What to say about a queued download: the job, where its tracks went, the album check.
 
-    Called by: _queue_download(), services.start_download().
+    Called by: _queue_download(), services.start_download(), _cmd_download_later(),
+    services.queue_saved_for_later().
     """
     parts = [f"{count} on download thread {number}"
              for number, count in enumerate(reply.get("placed") or [], start=1) if count]
@@ -439,7 +440,7 @@ def _login_offered() -> tuple[str, Optional[str]]:
 
     Your saved login for downloads if you have one (anonymous first: it
     was not used for the first try), else the Firefox login.
-    Called by: _describe_question(), _ask_waiting_questions().
+    Called by: _describe_question(), _ask_waiting_questions(), _send_answer(), services.download_status().
     """
     saved = _saved_login("download")
     if saved is not None:
@@ -450,7 +451,7 @@ def _login_offered() -> tuple[str, Optional[str]]:
 def _describe_question(q: dict[str, Any]) -> str:
     """One plain sentence about a waiting question, for `download --status`.
 
-    Called by: _cmd_download_status(), _ask_waiting_questions().
+    Called by: _cmd_download_status(), _ask_waiting_questions(), services.download_status().
     """
     title = _clamp_text(q.get("title") or "(untitled)", 120)
     raw_detail = q.get("detail")
@@ -695,7 +696,7 @@ def _recent_job_lines(reports: list[dict[str, Any]], limit: int = 3) -> list[str
 def _waiting_questions(reply: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
     """The questions in a status reply that still wait for your answer ([] if none or not running).
 
-    Called by: _cmd_download_status(), services.download_status().
+    Called by: _cmd_download_status(), services.download_status(), _status_lines().
     """
     questions = [q for q in (reply or {}).get("questions") or [] if isinstance(q, dict)]
     return [q for q in questions if not q.get("answered") and not q.get("covered")]
@@ -772,7 +773,7 @@ def _cmd_download_status(use_json: bool, outdir: Optional[str] = None) -> int:
     (_ask_waiting_questions). If the downloader is gone but the banner file
     is still there (a crash), it removes the banner. --json prints everything.
     `outdir` is the library whose saved-for-later list is mentioned (None: the default library).
-    Called by: _cmd_download().
+    Called by: _cmd_download(), _cmd_transfer().
     """
     reply = _dl_request({"op": "status"}, start=False)
     reports = _load_reports()
@@ -1073,7 +1074,7 @@ def _cmd_download_log(job_id: int, use_json: bool) -> int:
     """`download --log JOB`: print the warnings a background job logged (kept 48 hours).
 
     Raises YTMusicWrapperError when the job has no log or it has expired.
-    Called by: _cmd_download().
+    Called by: _cmd_download(), _cmd_transfer().
     """
     text = read_job_log(job_id)
     if use_json:
@@ -1088,7 +1089,7 @@ def _cmd_download_stop(use_json: bool) -> int:
 
     Tracks not started yet and unanswered questions are dropped; a track
     being downloaded right now is allowed to finish.
-    Called by: _cmd_download().
+    Called by: _cmd_download(), _cmd_transfer().
     """
     reply = _dl_request({"op": "stop"}, start=False)
     if use_json:

@@ -43,7 +43,8 @@ def _config_dir() -> Path:
     """Return ~/.config/ytmusic-cli (or $XDG_CONFIG_HOME/ytmusic-cli), made 0700.
 
     It holds cookies.json: your cookie folder and your saved defaults.
-    Called by: _load_cookie_config(), _save_cookie_config(), _cookie_folder().
+    Called by: _load_cookie_config(), _save_cookie_config(), _cookie_folder(), settings._path(),
+    gdrive_auth.client_file_path(), NotesStore.path(), gdrive_auth.settings_path().
     """
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
     base = Path(xdg) if xdg.startswith("/") else Path.home() / ".config"
@@ -54,8 +55,9 @@ def _atomic_write_private(dest: Path, data: bytes) -> None:
     """Write `data` to `dest` so a crash never leaves a half-written file.
 
     The bytes go to a new temporary file, created 0600 and never through a
-    symlink. os.replace() then swaps it into place. Called by:
-    _save_cookie_config(), _cookies_import(), _private_cookie_copy().
+    symlink. os.replace() then swaps it into place. Called by: 17 functions, e.g. _save_cookie_config(),
+    _cookies_import(), _private_cookie_copy(), cookies_command._encrypt_old_profile(),
+    cookies_command._keep_self_test().
     """
     if dest.is_symlink():
         raise YTMusicWrapperError(f"Refusing to write through a symlink: {dest.name}")
@@ -81,7 +83,8 @@ def _check_cookie_text(data: bytes, what: str) -> tuple[int, int]:
 
     Returns (number of cookies, number of YouTube/Google cookies). Only line
     numbers and field counts appear in error messages, never cookie values.
-    Called by: _checked_cookie_file().
+    Called by: _checked_cookie_file(), signin._extract_signin_cookies(), keyring_logins._open_cookie_profile(),
+    keyring_logins._unlock_keyring_login().
     """
     try:
         text = data.decode("utf-8")
@@ -188,8 +191,8 @@ def _load_cookie_config() -> dict[str, Any]:
     """Read cookies.json (your cookie folder and saved defaults). {} if missing.
 
     A file that is not yours, is too big, or is damaged is ignored with a
-    warning. Called by: _cookie_folder(), _cookie_default(),
-    _store_cookie_default(), _cookies_folder(), _cookies_remove().
+    warning. Called by: 29 functions, e.g. _cookie_folder(), _cookie_default(), _store_cookie_default(),
+    _cookies_folder(), _cookies_remove().
     """
     path = _config_dir() / _COOKIE_CONFIG_NAME
     if not os.path.lexists(path):
@@ -209,7 +212,8 @@ def _load_cookie_config() -> dict[str, Any]:
 def _save_cookie_config(cfg: dict[str, Any]) -> None:
     """Write cookies.json atomically with 0600 permissions.
 
-    Called by: _store_cookie_default(), _cookies_folder(), _cookies_remove().
+    Called by: 15 functions, e.g. _store_cookie_default(), _cookies_folder(), _cookies_remove(),
+    signin._clear_all_logins(), cookies_command._cookies_keep().
     """
     body = (json.dumps(cfg, indent=2, sort_keys=True) + "\n").encode("utf-8")
     _atomic_write_private(_config_dir() / _COOKIE_CONFIG_NAME, body)
@@ -376,10 +380,9 @@ def _cookie_folder(create: bool = False) -> Path:
     """Return the folder that holds saved profiles: yours if set, else the default.
 
     With create=True the default folder is made (0700) if it is missing.
-    Called by: _cookie_location(), cookies_command._cookies_status_lines(),
-    cookies_command._cookies_import(), cookies_command._cookies_encrypt_old(),
-    cookies_command._login_options(), cookies_command._cookies_folder(),
-    cookies_command._cookies_remove().
+    Called by: _cookie_location(), cookies_command._cookies_status_lines(), cookies_command._cookies_import(),
+    cookies_command._cookies_encrypt_old(), cookies_command._login_options(), cookies_command._cookies_folder(),
+    cookies_command._cookies_remove(), signin._clear_all_logins(), services.login_settings().
     """
     raw = _load_cookie_config().get("folder")
     if isinstance(raw, str) and raw:
@@ -427,8 +430,9 @@ def _parse_cookie_source(text: str) -> tuple[str, str]:
     Rules, in order: "none" turns the login off; a browser name is a browser;
     "keyring:NAME" is a login saved (encrypted) in the keyring by `cookies
     login`; text with a "/" or starting with "~" is a file path; letters,
-    digits, _ and - alone name a saved profile. Called by: _cookie_location(),
-    _cookie_source_arg(), _store_cookie_default(), _describe_cookie_text().
+    digits, _ and - alone name a saved profile. Called by: _cookie_location(), _cookie_source_arg(),
+    _store_cookie_default(), _describe_cookie_text(), commands_album._album_login(), services._checked_login(),
+    _login_kind(), signin._open_login(), signin._saved_login().
     """
     raw = _strip_control(str(text or "")).strip()
     if not raw or len(raw) > _MAX_INPUT:
@@ -457,7 +461,7 @@ def _cookie_location(text: str) -> Optional[tuple[str, str]]:
     """Check a cookie source and return ('browser', name), ('file', checked path),
     or None for "none". Raises YTMusicWrapperError if the source is unusable.
 
-    Called by: _cookie_copy(), _mpv_cookie_entry(), _store_cookie_default().
+    Called by: _cookie_copy(), _mpv_cookie_entry(), _store_cookie_default(), signin._ytmusic_login_headers().
     """
     kind, value = _parse_cookie_source(text)
     if kind == "off":
@@ -552,7 +556,7 @@ def _store_cookie_default(text: Optional[str], contexts: tuple[str, ...]) -> str
     The source is checked first, so a broken default is never stored. Files are
     stored by their full path, profiles and browsers by name, saved logins
     as "keyring:NAME".
-    Called by: _cookies_use(), _cookies_choose(), _cookies_import(), _signin_flow().
+    Called by: _cookies_use(), _cookies_choose(), _cookies_import(), _signin_flow(), services.login_use().
     """
     kind, value = _parse_cookie_source(text or "none")
     stored: Optional[str]
@@ -584,7 +588,7 @@ def _store_cookie_default(text: Optional[str], contexts: tuple[str, ...]) -> str
 def _contexts_for(choice: str) -> tuple[str, ...]:
     """Turn "download", "mpv" or "both" into a tuple of contexts.
 
-    Called by: _cookies_import(), _cookies_use(), _cookies_choose().
+    Called by: _cookies_import(), _cookies_use(), _cookies_choose(), services.login_use().
     """
     return _COOKIE_CONTEXTS if choice == "both" else (choice,)
 
@@ -847,9 +851,9 @@ def _keyring_names(cfg: dict[str, Any]) -> list[str]:
     """The names of the logins saved in the keyring (kept in cookies.json; never a password).
 
     Called by: _store_cookie_default(), keyring_logins._save_keyring_login(),
-    keyring_logins._unlock_keyring_login(), keyring_logins._delete_keyring_login(),
-    _clear_all_logins(), cookies_command._cookies_status_lines(), cookies_command._login_options(),
-    cookies_command._cookies_logout().
+    keyring_logins._unlock_keyring_login(), keyring_logins._delete_keyring_login(), _clear_all_logins(),
+    cookies_command._cookies_status_lines(), cookies_command._login_options(), cookies_command._cookies_logout(),
+    services.login_settings().
     """
     raw = cfg.get("keyring_logins")
     names = raw if isinstance(raw, list) else []

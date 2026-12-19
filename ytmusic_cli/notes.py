@@ -84,7 +84,8 @@ def make_key(kind: str, item_id: str) -> str:
     A playlist's "VL" browse prefix is dropped, so a playlist has one key
     however its ID was written (a podcast's "MPSP", the same). A video or an episode is noted as a
     song (the same ID).
-    Called by: note_key(), the window (a selected row), services.
+    Called by: note_key(), commands_notes._resolve_key(), the window (a selected row, through
+    services.note_key_for()).
     """
     kind = "song" if kind in ("video", "episode") else kind
     item_id = _strip_control(str(item_id or "")).strip()
@@ -153,7 +154,7 @@ def note_key(text: str) -> tuple[str, bool]:
 def clean_note_text(text: str) -> str:
     """A note as it is saved: control characters removed (new lines and tabs kept), cut to the limit.
 
-    Called by: NotesStore.set().
+    Called by: NotesStore.set(), notes_bundle.import_bundle(), note_editors.read_edit_file().
     """
     text = "".join(c for c in str(text or "") if c in _KEEP_IN_NOTES or not _CONTROL_RE.match(c))
     text = text.replace("\r\n", "\n").strip()
@@ -201,7 +202,8 @@ class NotesStore:
     def path(self) -> Path:
         """Where the notes are kept.
 
-        Called by: NotesStore._read().
+        Called by: NotesStore._read(), commands_notes._cmd_note_files(), notes_bundle.import_bundle(),
+        NotesStore.set().
         """
         return (self._folder or _config_dir()) / _NOTES_NAME
 
@@ -252,7 +254,8 @@ class NotesStore:
     def get(self, key: str) -> Optional[Note]:
         """The note for `key`, or None. Raises only for an unreadable notes file.
 
-        Called by: services.note_get(), _cmd_note(), update_copies().
+        Called by: services.note_get(), _cmd_note(), update_copies(), NotesStore._read(),
+        notes_bundle.export_bundle(), notes_bundle.import_bundle(), NotesStore.set().
         """
         entry = self._read().get(key)
         return Note(key, entry["title"], entry["text"], entry["updated"]) if entry else None

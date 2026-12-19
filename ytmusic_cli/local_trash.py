@@ -41,7 +41,7 @@ _TRASH_TRIES = 1000                    # "name", "name.1" ... before giving up
 
 
 def _mount_point(path: Path) -> Path:
-    """The top folder of the file system `path` is on. Called by: _trash_folders()."""
+    """The top folder of the file system `path` is on. Called by: _trash_folders(), _mac_trash_folder()."""
     current = path.resolve() if path.exists() else path
     while not os.path.ismount(current) and current != current.parent:
         current = current.parent
@@ -51,7 +51,7 @@ def _mount_point(path: Path) -> Path:
 def _device_of(path: Path) -> int:
     """The device number of `path`, or of its nearest folder that exists (the Trash may not exist yet).
 
-    Called by: _trash_folders().
+    Called by: _trash_folders(), _mac_trash_folder().
     """
     current = path
     while not current.exists() and current != current.parent:
@@ -62,7 +62,7 @@ def _device_of(path: Path) -> int:
 def _private_folder(path: Path) -> Path:
     """Make `path` (0700) if needed and check it is a real folder of yours, not a link; return it.
 
-    Called by: _trash_folders().
+    Called by: _trash_folders(), _mac_trash_folder().
     """
     try:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -100,7 +100,8 @@ def _trash_folders(source: Path, home_trash: Path) -> tuple[Path, Path, Optional
 
 
 def _on_mac() -> bool:
-    """True on macOS (read each time, so the tests can try both branches). Called by: trash_file()."""
+    """True on macOS (read each time, so the tests can try both branches). Called by: trash_file(),
+    _default_home_trash()."""
     return sys.platform == "darwin"
 
 

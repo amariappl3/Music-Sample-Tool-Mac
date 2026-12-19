@@ -63,7 +63,7 @@ class JobNotes:
     def take(self) -> list[str]:
         """The notes to save in the report, plus a line counting any dropped ones.
 
-        Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question().
+        Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question(), UploadQueue._take().
         """
         out = list(self.texts)
         if self.dropped:
@@ -77,7 +77,8 @@ def job_scope(job_id: int, track: str = "") -> Iterator[JobNotes]:
 
     Yields the JobNotes collector; the caller saves collector.take() in the
     job's report. Restores whatever scope was active before, even on error.
-    Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question().
+    Called by: DownloaderSession._run_entry(), DownloaderSession._resolve_question(), UploadQueue._run_job(),
+    UploadQueue._upload_one().
     """
     previous = getattr(_local, "job", None)
     collector = JobNotes()
@@ -171,7 +172,8 @@ def prune_old_logs(now: Optional[float] = None) -> int:
     Only regular files named job-N.log are touched; links and other files
     are left alone. A file that cannot be deleted is traced (YTMUSIC_TRACE=1)
     and tried again at the next pruning.
-    Called by: _downloader_main(), DownloaderSession._report_batch(), read_job_log().
+    Called by: _downloader_main(), DownloaderSession._report_batch(), read_job_log(),
+    DownloaderSession._report_upload().
     """
     base = _private_state_dir()
     if base is None:
@@ -202,7 +204,7 @@ def read_job_log(job_id: int) -> str:
 
     A log older than 48 hours is deleted here as well and reported as expired.
     The text was cleaned when it was written (no terminal control codes).
-    Called by: _cmd_download_log() (commands_download).
+    Called by: _cmd_download_log() (commands_download), services.download_job_log() (the window's job log).
     """
     path = _log_path(job_id)
     if path is None:

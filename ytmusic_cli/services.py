@@ -195,7 +195,7 @@ def _checked_login(login: Optional[str]) -> Optional[str]:
 
     The same check as --cookies on the command line (its shape only; a
     file is checked when it is used). "none" means: no login, and never ask.
-    Called by: play_result(), start_queue(), start_download().
+    Called by: play_result(), start_queue(), start_download(), queue_saved_for_later().
     """
     if login is None:
         return None
@@ -821,7 +821,7 @@ def check_updates(log: Callable[[str], None]) -> UpdateStatus:
     """updates.check() for this copy: whether a newer, signed version is waiting; every line to `log`.
 
     A refusal is in status.blocked_reason; UpdateError is raised only when git breaks.
-    Called by: check_work() (main_window.py).
+    Called by: MainWindow.update_app() (its check_work()).
     """
     return updates.check(log=log)
 
@@ -840,7 +840,8 @@ LOOKUPS = ("song", "album", "artist", "playlist", "podcast", "lyrics", "related"
 
 
 def _checked_limit(limit: int) -> int:
-    """A --limit value from 1 to 500, as the command line accepts. Called by: lookup()."""
+    """A --limit value from 1 to 500, as the command line accepts. Called by: lookup(), _podcast_listing(),
+    lookup_listing(), open_link()."""
     if not isinstance(limit, int) or not 1 <= limit <= _MAX_LIMIT:
         raise YTMusicWrapperError(f"The limit must be a whole number from 1 to {_MAX_LIMIT}.")
     return limit
@@ -920,7 +921,7 @@ def _track_rows(yt: YouTubeMusic, rows: Any, *, album: str = "", artists: Option
 
     `album` / `artists` fill in what album pages leave out of each track;
     `rtype` forces the kind (else the videoType decides: song or video).
-    Called by: open_link(), lookup_listing(), charts_listing().
+    Called by: open_link(), lookup_listing(), charts_listing(), _artist_listing(), _podcast_listing().
     """
     found: list[SearchResult] = []
     missing = 0

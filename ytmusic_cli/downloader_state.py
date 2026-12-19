@@ -43,8 +43,8 @@ def _notice_set(kind: str, on: bool) -> None:
     ON writes its fixed sentence to a file in the private state folder
     (0700) and makes it read-only (0400); the write is atomic and happens
     under a file lock. OFF deletes the file.
-    Called by: DownloaderSession._sync_attention(), _downloader_main(),
-    _cmd_download_status(), _show_notice_banners(), _complete_album().
+    Called by: DownloaderSession._sync_attention(), _downloader_main(), _cmd_download_status(),
+    _show_notice_banners(), _complete_album(), services.download_status().
     """
     name, text = _NOTICES[kind]
     path = _dl_file(name)
@@ -63,7 +63,7 @@ def _notice_active(kind: str) -> bool:
 
     Anything else in that file (a damaged or planted file) is ignored, so
     a banner can never print text that did not come from this program.
-    Called by: _show_notice_banners(), _cmd_download_status().
+    Called by: _show_notice_banners(), _cmd_download_status(), services.download_status().
     """
     name, text = _NOTICES[kind]
     try:

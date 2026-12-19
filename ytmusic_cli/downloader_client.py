@@ -139,8 +139,8 @@ def _load_reports(keep_times: bool = False) -> list[dict[str, Any]]:
     A job record not saved for _DL_NOTE_LIFETIME (48 hours) is left out here,
     and so are the notes and failure texts older than that. keep_times=True keeps each note's and failure's time (the saving
     code needs it); otherwise notes are plain texts and failures have no time.
-    Called by: _save_report(), _cmd_download_status(), DownloaderSession.__init__(),
-    services.download_status().
+    Called by: _save_report(), _cmd_download_status(), DownloaderSession.__init__(), services.download_status(),
+    commands_gdrive._follow_upload(), services.download_job_logs().
     """
     try:
         path = _dl_file(_DL_REPORTS_NAME)
@@ -256,7 +256,7 @@ def _dl_connect() -> Optional[socket.socket]:
 
     The socket file must be a socket owned by you, and (on Linux) the
     process answering must run as you.
-    Called by: _dl_request(), _dl_start_session(), _downloader_main().
+    Called by: _dl_request(), _dl_start_session(), _downloader_main(), updates._downloader_running().
     """
     try:
         path = _dl_file(_DL_SOCKET_NAME)
@@ -322,7 +322,8 @@ def _dl_request(payload: dict[str, Any], *, start: bool) -> Optional[dict[str, A
     could not be started). start=True starts a session first.
     Called by: commands_download._send_download(), commands_download._ask_waiting_questions(),
     commands_download._send_answer(), commands_download._cmd_download_status(),
-    commands_download._cmd_download_stop(), services.download_status().
+    commands_download._cmd_download_stop(), services.download_status(), commands_download._defer_request(),
+    commands_gdrive._follow_upload(), commands_gdrive._send_upload(), services.stop_downloader().
     """
     sock = _dl_connect()
     if sock is None and start:

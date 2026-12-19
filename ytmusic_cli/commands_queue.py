@@ -475,7 +475,7 @@ def queue_add(yt: YouTubeMusic, root: Path, target: str, kind: str = "song", ind
     limit caps a playlist or the episodes of a podcast. An album with gaps may ask how to fill them
     (get_ui().choose) when the user interface can ask questions; a podcast asks which episodes go first
     ("newest" or "oldest") unless `order` says. `ask=False` (--json: a script reads the output) never asks.
-    Called by: _queue_cmd_add(), the window's "Add to queue".
+    Called by: _queue_cmd_add(), the window's "Add to queue" (SearchPanel.add()).
     """
     target = _clamp_text(target or "", _MAX_INPUT).strip()
     if not target and not use_last and not from_cache:
@@ -523,7 +523,7 @@ def queue_remove(root: Path, number: int, *, expected_video_id: Optional[str] = 
     terminal changed, is left alone, because position N could be another
     track there. `expected_video_id`: the track the window showed as entry
     N; if the queue changed so N is another track, nothing is removed.
-    Called by: _queue_cmd_remove(), the window's "Remove".
+    Called by: _queue_cmd_remove(), the window's "Remove" (QueuePanel.remove_selected()).
     """
     queue = PersistentQueue(root)
     removed, ids_before = queue.remove(number, expected_video_id)
@@ -616,7 +616,7 @@ def queue_clear(root: Path, clear_all: bool = False) -> QueueClearResult:
 
     First mpv is dealt with (stopped, or emptied except its current track),
     then the stored queue is rewritten to match.
-    Called by: _queue_cmd_clear(), the window's "Clear".
+    Called by: _queue_cmd_clear(), the window's "Clear" (QueuePanel.clear()).
     """
     queue = PersistentQueue(root)
     entries = queue.entries()

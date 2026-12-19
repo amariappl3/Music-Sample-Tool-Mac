@@ -34,7 +34,7 @@ def _resolve_acoustid_key() -> str:
     your home or private runtime folder, yours, not a symlink, made 0600.
     A file that fails prints "Warning: AcoustID key file ignored: ...".
     Returns "" when no usable key exists; that turns tag checking off.
-    Called by: _acoustid_api_key().
+    Called by: _acoustid_api_key(), _acoustid_key_problem().
     """
     global _ACOUSTID_KEY_CACHE, _ACOUSTID_KEY_PROBLEM
     if _ACOUSTID_KEY_CACHE is not None:
@@ -158,8 +158,8 @@ def _validate_private_file(path_str: str, what: str = "Auth") -> str:
       4. you own it;
       5. its permissions are tightened to 0600 (only you can read it), through
          one opened file, so a link swapped in meanwhile is refused.
-    Called by: sanitize_and_validate_auth_path(), _resolve_acoustid_key(),
-    _checked_cookie_file().
+    Called by: sanitize_and_validate_auth_path(), _resolve_acoustid_key(), _checked_cookie_file(),
+    cookie_files._cookie_location().
     """
     raw = _strip_control(str(path_str or "")).strip()
     if not raw or len(raw) > _MAX_INPUT:
@@ -227,6 +227,7 @@ def sanitize_and_validate_auth_path(auth_path_str: str) -> str:
     """Check the --auth file; return its full path. Raises if it is unsafe.
 
     The rules are those of _validate_private_file().
-    Called by: main() and YouTubeMusic.__init__().
+    Called by: main(), YouTubeMusic.__init__(), cookie_files._store_auth_file(), settings.check_auth(),
+    services.make_client().
     """
     return _validate_private_file(auth_path_str, "Auth")

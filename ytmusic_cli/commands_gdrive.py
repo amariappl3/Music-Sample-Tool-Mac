@@ -41,7 +41,7 @@ def _when(epoch: float) -> str:
 def _gdrive_status_lines(info: gdrive_auth.SignInInfo) -> list[str]:
     """The lines `gdrive status` prints (the window's Logins tab shows the same text).
 
-    Called by: _gdrive_status(), services.gdrive_status().
+    Called by: _gdrive_status(), services.gdrive_status(), _gdrive_login(), services.gdrive_login().
     """
     if not info.signed_in:
         return ["Google Drive: not signed in.", f"Sign in with: {PROG} gdrive login"]

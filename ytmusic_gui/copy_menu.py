@@ -28,7 +28,7 @@ def copy_text(text: str, what: str, report: Report) -> bool:
 
     `what` ("ID" or "link") is fixed wording from this program. Every failure is reported as a
     problem: text that is not plain, no clipboard, or a clipboard that did not keep it.
-    Called by: the menu entries and the keys made by install().
+    Called by: the menu entries made by build_menu() and the keys made by install().
     """
     if not _COPYABLE.fullmatch(text):
         report(f"Nothing was copied: the {what} has characters that are not allowed.", True)

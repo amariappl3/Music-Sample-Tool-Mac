@@ -49,7 +49,7 @@ if TYPE_CHECKING:                       # for the type hints only: no import at 
 def _positive_int(value: str, maximum: int) -> int:
     """Turn option text into a whole number from 1 to `maximum`.
 
-    Called by: _index_arg(), _limit_arg(), _parallel_arg(), _start_arg().
+    Called by: _index_arg(), _limit_arg(), _parallel_arg(), _start_arg(), _job_arg().
     """
     try:
         number = int(_strip_control(value).strip())
@@ -339,7 +339,7 @@ def _add_mpv_cookie_opt(sp: argparse.ArgumentParser) -> None:
     Both land in args.mpv_cookies. _prepare_login() keeps the choice
     (args.mpv_explicit); it reaches mpv as MPV_YTDL_COOKIES only when a new
     mpv streams (commands_player._mpv_login_env).
-    Called by: _build_parser() for play, queue play and queue sync.
+    Called by: _build_parser() for play, _add_queue_play_opts() for queue play and queue sync.
     """
     sp.add_argument("--cookies", type=_cookie_source_arg, default=None,
                     dest="mpv_cookies", metavar="SOURCE",

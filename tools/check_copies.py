@@ -102,6 +102,7 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "updates/14.4.0-cookie-profile-hardening.md": "each copy describes its own encryption",
     "updates/14.4.1-notes-quality-and-review.md": "the Mac review is marked (Mac) in its title",
     "updates/14.4.4-refusal-reason-and-checks.md": "the Mac lock file and Keychain retry",
+    "docs/CODEMAP.md": "generated from each copy's own code (tools/project_index.py map): macos.py, launcher names",
 }
 
 VERSION_RE = re.compile(r'^__version__\s*=\s*"([^"]+)"', re.MULTILINE)

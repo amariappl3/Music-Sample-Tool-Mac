@@ -254,7 +254,8 @@ class UploadDialog(QDialog):
     def choices(self) -> UploadChoices:
         """What was chosen, as UploadChoices. Options that need a conversion are dropped without one.
 
-        Called by: DownloadsPanel.upload_to_drive(), after the dialog was accepted.
+        Called by: DownloadsPanel.upload_to_drive() and DownloadsPanel.answer_selected(), after the dialog
+        was accepted.
         """
         fmt = self.convert_to.currentData()
         quality = self.quality.currentData() if fmt else None

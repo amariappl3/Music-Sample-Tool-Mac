@@ -350,7 +350,8 @@ def _probe(path: Path) -> _Probe:
 
     ffprobe may open local files only (no network), and the container it names must be one of _CONTAINERS.
     The file needs an audio stream; a picture stream marked as cover art is noted; a real video stream
-    is only noted (the video is left out). Called by: _convert_locked() (the file, then the new file).
+    is only noted (the video is left out). Called by: _convert_locked() (the file, then the new file),
+    gdrive_files.open_checked() (is a file chosen for upload really audio?).
     """
     ffprobe = _resolve_tool("ffprobe", _TRUSTED_FFPROBE)
     # -format_whitelist: ffprobe may only use a demuxer for one of _CONTAINERS, so an odd format's parser
@@ -708,7 +709,8 @@ def convert_file(source: Path, options: ConvertOptions, library_root: Optional[P
     put it in place without overwriting anything; in Replace mode, follow it in the library and delete the
     original, but only if the result was checked, the original did not change meanwhile, and the length
     could be compared. `cancel()` is asked while ffmpeg runs; True stops it and removes the temporary file.
-    Called by: convert_files(), the window's Convert page (one file per job).
+    Called by: convert_files(), the window's Convert page (ConvertPanel._next(), one file per job),
+    UploadQueue._convert_first() (gdrive upload --convert).
     """
     name = _shown(source.name)
     try:

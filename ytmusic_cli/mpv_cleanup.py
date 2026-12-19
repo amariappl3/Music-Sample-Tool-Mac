@@ -50,7 +50,7 @@ def _pid_alive(pid: int) -> bool:
 def _proc_start_ticks(pid: int) -> Optional[int]:
     """Linux: when a process started, in clock ticks since boot (field 22 of /proc/<pid>/stat); None if unknown.
 
-    Called by: _proc_age_seconds(), _start_marker().
+    Called by: _proc_age_seconds(), _start_marker(), _scan_proc().
     """
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
@@ -393,7 +393,7 @@ def _reap_orphan_mpv() -> None:
     processes are found through /proc on Linux and through psutil on a Mac
     (14.1.3_Mac); the rules that decide are the same, and are listed at the
     top of this section. On a Mac without psutil it says so, once a day.
-    Called by: _prepare_run() at start and at exit, and MpvSession.refresh().
+    Called by: _prepare_run() at start and at exit, services.startup() (the window), and MpvSession.refresh().
     """
     candidates = _orphan_scan()
     if not candidates:

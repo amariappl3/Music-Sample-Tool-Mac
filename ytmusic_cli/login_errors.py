@@ -166,8 +166,8 @@ def _classify_error(message: str) -> tuple[str, str, str]:
     not YouTube) is always "other". Empty text is no error at all, so
     "other" too; a failure without text is reported by _download_one() as
     "yt-dlp failed without saying why", which is "unknown".
-    Called by: _login_problem(), _download_to_staging(),
-    commands_player._login_after_sign_in_error().
+    Called by: _login_problem(), _download_to_staging(), commands_player._login_after_sign_in_error(),
+    commands_download._describe_question(), _residual_note().
     """
     if isinstance(message, _ToolMessage):
         return "other", "this tool stopped the download", ""

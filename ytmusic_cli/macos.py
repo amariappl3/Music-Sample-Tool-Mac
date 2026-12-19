@@ -103,8 +103,9 @@ def user_temp_dir() -> Optional[Path]:
     It is accepted only if it is an absolute path to a real folder owned by
     you with no access for anyone else, and short enough for socket paths.
     A $TMPDIR pointing anywhere else fails those checks and is not used.
-    Called by: _private_state_dir() (hardening), _private_runtime_dir()
-    (secret_files), _unlocked_dir() (keyring_logins).
+    Called by: _private_state_dir() and _private_ram_dir() (hardening), _private_runtime_dir()
+    (secret_files), _unlocked_dir(), _write_owner_list() and _existing_unlocked_dirs() (keyring_logins),
+    _keep_self_test() (cookies_command).
     """
     if not IS_MAC:
         return None
@@ -152,7 +153,7 @@ def keychain_backend_ok() -> tuple[bool, str]:
     Otherwise (False, what to do). keyring picks the "best" backend it can
     find; another installed library could add one that keeps passwords in a
     plain file, so the active backend's module is checked by its exact name.
-    Called by: _keychain().
+    Called by: _keychain(), keyring_logins._require_keyring_tools().
     """
     try:
         _check_libraries_for("keyring")
@@ -282,7 +283,7 @@ def keychain_store(name: str, sealed: bytes) -> None:
 
     Raises YTMusicWrapperError if the Keychain refuses (for example, locked)
     or does not answer in time (_keychain_call).
-    Called by: _keyring_store() (keyring_logins).
+    Called by: _keyring_store(), _seal_cookie_profile() and save_secret() (keyring_logins).
     """
     keyring = _keychain()
     from keyring.errors import KeyringError
@@ -308,7 +309,7 @@ def keychain_lookup(name: str) -> Optional[bytes]:
 
     macOS may ask you to allow access (the first time, or after Python was
     updated); an unanswered request stops after _KEYCHAIN_TIMEOUT (_keychain_call).
-    Called by: _keyring_lookup() (keyring_logins).
+    Called by: _keyring_lookup(), _open_cookie_profile() and load_secret() (keyring_logins).
     """
     keyring = _keychain()
     from keyring.errors import KeyringError
@@ -328,7 +329,8 @@ def keychain_delete(name: str) -> bool:
     True then means only "the login is not in the Keychain now", because the
     recheck cannot tell whether this call removed it or it was already gone.
     Raises YTMusicWrapperError if the Keychain refuses or does not answer in
-    time (_keychain_call). Called by: _keyring_delete() (keyring_logins).
+    time (_keychain_call). Called by: _keyring_delete(), _discard_cookie_profile_key() and delete_secret()
+    (keyring_logins).
     """
     keyring = _keychain()
     from keyring.errors import KeyringError, PasswordDeleteError
@@ -367,7 +369,8 @@ def browser_apps(program: str) -> list[str]:
 def app_bundle(program: str) -> Optional[Path]:
     """The .app folder that `program` is inside (…/X.app/Contents/MacOS/x), or None.
 
-    Called by: app_signature_ok(), signin._mac_app_trust().
+    Called by: app_signature_ok(), signin._mac_app_trust(), signin._program_trust(), signin._run_signin_browser(),
+    signin._signin_browser_scan().
     """
     path = Path(program)
     if len(path.parts) >= 4 and path.parent.name == "MacOS" and path.parent.parent.name == "Contents" \

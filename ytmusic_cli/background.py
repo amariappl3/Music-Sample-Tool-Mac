@@ -213,7 +213,8 @@ class DownloaderSession:
         """Place held tracks, oldest first, for as long as the rule names a thread.
 
         Runs whenever a queue may have become shorter. The caller holds self.cond.
-        Called by: DownloaderSession.add_job(), DownloaderSession._normal_thread().
+        Called by: DownloaderSession.add_job(), DownloaderSession._normal_thread(),
+        DownloaderSession._uploads_idle().
         """
         while self.held:
             number = self._pick_thread_locked()
@@ -519,7 +520,7 @@ class DownloaderSession:
         could not be saved (a full list, an unwritable folder) goes back where it was, so nothing is lost.
         A saved question is closed in its job's report ("saved for later"). The file is written without
         holding self.cond. Reply: ok, saved, unsaved (still held here), ready_at (seconds since 1970), errors.
-        Called by: DownloaderSession._handle().
+        Called by: DownloaderSession._handle(), DownloaderSession._defer_on_idle().
         """
         problem = later_hours_problem(hours)
         if problem:
@@ -634,9 +635,10 @@ class DownloaderSession:
         The numbers are ADDED to the job's report (_save_report): parked=-1
         means "one question of this job is no longer waiting". The file is
         written without holding self.cond (callers must not hold it either).
-        Called by: DownloaderSession._report_batch(),
-        DownloaderSession._resolve_question(),
-        DownloaderSession._next_answered_question(), DownloaderSession.stop().
+        Called by: DownloaderSession._report_batch(), DownloaderSession._resolve_question(),
+        DownloaderSession._next_answered_question(), DownloaderSession.stop(), DownloaderSession._defer_on_idle(),
+        DownloaderSession._report_question_crash(), DownloaderSession._report_upload(),
+        DownloaderSession._run_entry(), DownloaderSession._upload_settled(), DownloaderSession.defer().
         """
         now = int(time.time())
         entry = {
@@ -710,8 +712,8 @@ class DownloaderSession:
         slow disk must not freeze `status`) under _banner_lock, and writes
         whatever banner_on says at that moment, so the last writer always
         leaves the file matching the latest state.
-        Called by: DownloaderSession._park(), answer_question(), stop(),
-        _question_thread(), _next_answered_question().
+        Called by: DownloaderSession._park(), answer_question(), stop(), _question_thread(),
+        _next_answered_question(), DownloaderSession._uploads(), DownloaderSession.defer().
         """
         with self.cond:
             waiting = (any(self._needs_you_locked(item) for item in self.questions)

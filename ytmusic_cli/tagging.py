@@ -90,7 +90,8 @@ def _acoustid_ready() -> tuple[bool, str]:
     terminal or the window before the download starts, because the
     background downloader's own output is discarded. Checks only whether
     the library is installed; it is not imported here (commands stay fast).
-    Called by: _cmd_download(), services.start_download().
+    Called by: _cmd_download(), services.start_download(), DownloaderSession._offered_words(),
+    _prompt_redownload_action_locked().
     """
     key, problem = _acoustid_api_key(), _acoustid_key_problem()
     if not key:
@@ -191,7 +192,7 @@ def _text(value: Any) -> str:
 def _sidecar_verify(file_path: Path) -> Optional[dict[str, Any]]:
     """Look a downloaded file up on AcoustID if a key is configured.
 
-    Called by: _check_tags_with_acoustid().
+    Called by: _check_tags_with_acoustid(), download._settle_existing_track().
     """
     key = _acoustid_api_key()
     if not key:
@@ -234,7 +235,8 @@ def _ask_custom_metadata(default: dict[str, Any]) -> dict[str, Any]:
     """Ask for the artist, album, title and track number; an empty answer keeps the default.
 
     Raises EOFError when input is closed, so the caller picks its own fallback.
-    Called by: _prompt_conflict_resolution_locked(), _prompt_redownload_action_locked().
+    Called by: _prompt_conflict_resolution_locked(), _prompt_redownload_action_locked(),
+    commands_download._ask_waiting_questions().
     """
     artist = _clamp_text(input(f"Artist [{default.get('artist', '')}]: ")) or _clamp_text(default.get("artist", ""))
     album = _clamp_text(input(f"Album [{default.get('album', '')}]: ")) or _clamp_text(default.get("album", ""))

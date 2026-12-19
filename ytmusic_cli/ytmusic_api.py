@@ -412,9 +412,8 @@ class YouTubeMusic:
         YouTube may have received it. On a temporary error wait longer and
         retry. Every error leaves here as YTMusicWrapperError.
 
-        Called by: YouTubeMusic.search(), suggestions(), partial_matches(),
-        get_song(), get_album(), get_artist(), get_playlist(), get_related_tracks(),
-        get_lyrics(), get_charts(), _fetch_album_playlist().
+        Called by: 13 functions, e.g. YouTubeMusic.search(), suggestions(), partial_matches(), get_song(),
+        get_album().
         """
         name = endpoint_key or getattr(func, "__name__", "request")
         last_exc: Optional[BaseException] = None
@@ -582,8 +581,8 @@ class YouTubeMusic:
         Without any of these, the saved list is reused only when the query and
         kind are the same. A stale or missing cache falls back to a live search.
 
-        Called by: cli._cmd_play(), commands_download._collect_download(),
-        commands_queue._resolve_queue_target().
+        Called by: cli._cmd_play(), commands_download._collect_download(), commands_queue._resolve_queue_target(),
+        commands_player._podcast_target().
         """
         if use_last and refresh:
             raise YTMusicWrapperError("--use-last and --refresh are mutually exclusive.")
@@ -632,7 +631,7 @@ class YouTubeMusic:
     def suggestions(self, query: str) -> list[str]:
         """Autocomplete suggestions for a partly typed query.
 
-        Called by: _run_youtube_command().
+        Called by: _run_youtube_command(), BrowsePanel.__init__(), services.suggest().
         """
         q = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
         if not q:
@@ -644,7 +643,7 @@ class YouTubeMusic:
                         limit: int = 5) -> list[SearchResult]:
         """The closest results for a query that found nothing ("did you mean").
 
-        Called by: _print_partial_matches().
+        Called by: _print_partial_matches(), services.did_you_mean().
         """
         q = _sanitize_query(_clamp_text(query, _MAX_QUERY).strip())
         if not q:
@@ -687,8 +686,8 @@ class YouTubeMusic:
 
         An OLAK5uy... playlist-style ID is first converted to a browse ID.
 
-        Called by: YouTubeMusic.fill_from_other_versions(),
-        YouTubeMusic.resolve_album_report(), _run_youtube_command().
+        Called by: YouTubeMusic.fill_from_other_versions(), YouTubeMusic.resolve_album_report(),
+        _run_youtube_command(), commands_notes._resolve_key(), services.lookup(), services.open_link().
         """
         bid = extract_id(browse_id_or_url)
         converter = getattr(self._yt, "get_album_browse_id", None)
@@ -712,7 +711,7 @@ class YouTubeMusic:
     def get_artist(self, channel_id_or_url: str) -> dict[str, Any]:
         """Fetch an artist page.
 
-        Called by: _run_youtube_command().
+        Called by: _run_youtube_command(), services._artist_listing(), services.lookup().
         """
         cid = extract_id(channel_id_or_url)
         data = self._call(self._yt.get_artist, "channels.list", cid)
@@ -727,7 +726,7 @@ class YouTubeMusic:
 
         Adds "url" for the podcast and for each episode (and "local_path" for one already downloaded).
         Called by: YouTubeMusic.resolve_podcast(), _run_youtube_command(), services.lookup(),
-        services._podcast_listing().
+        services._podcast_listing(), YouTubeMusic.episode_show().
         """
         if not isinstance(limit, int) or limit < 1:
             raise YTMusicWrapperError("Podcast limit must be a positive integer.")
@@ -803,8 +802,8 @@ class YouTubeMusic:
     def get_playlist(self, playlist_id_or_url: str, limit: int = 100) -> dict[str, Any]:
         """Fetch a playlist and up to `limit` of its tracks.
 
-        Called by: YouTubeMusic._fetch_album_playlist(),
-        YouTubeMusic.resolve_playlist(), _run_youtube_command().
+        Called by: YouTubeMusic._fetch_album_playlist(), YouTubeMusic.resolve_playlist(), _run_youtube_command(),
+        services.lookup(), services.open_link().
         """
         if not isinstance(limit, int) or limit < 1:
             raise YTMusicWrapperError("Playlist limit must be a positive integer.")
@@ -826,7 +825,7 @@ class YouTubeMusic:
     def get_related_tracks(self, video_id_or_url: str, limit: int = 25) -> list[dict]:
         """Fetch the "up next" tracks for a song.
 
-        Called by: _run_youtube_command().
+        Called by: _run_youtube_command(), services.lookup(), services.lookup_listing().
         """
         if not isinstance(limit, int) or limit < 1:
             raise YTMusicWrapperError("Related tracks limit must be a positive integer.")
@@ -846,7 +845,7 @@ class YouTubeMusic:
     def get_lyrics(self, video_id_or_url: str) -> Optional[str]:
         """Fetch a song's lyrics as text, or None if there are none.
 
-        Called by: _run_youtube_command().
+        Called by: _run_youtube_command(), services.lookup().
         """
         vid = extract_video_id(video_id_or_url)
         watch = self._call(self._yt.get_watch_playlist, "videos.list", videoId=vid)
@@ -867,7 +866,7 @@ class YouTubeMusic:
     def get_charts(self, country: str = "US") -> dict[str, Any]:
         """Fetch the charts for a two-letter country code (ZZ = worldwide).
 
-        Called by: _run_youtube_command().
+        Called by: _run_youtube_command(), services.charts(), services.charts_listing().
         """
         code = _strip_control(country or "").strip().upper()
         if code in {"GLOBAL", "WORLD", "WORLDWIDE"}:

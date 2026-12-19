@@ -125,7 +125,7 @@ class JobLogWindow(QDialog):
         super().hideEvent(event)
 
     def _live_changed(self, on: bool) -> None:
-        """Start or stop the Live timer. Called by: the Live check box, showEvent()."""
+        """Start or stop the Live timer. Called by: the Live check box (connected in __init__()), showEvent()."""
         if on and self.isVisible():
             self._timer.start()
             self.refresh()

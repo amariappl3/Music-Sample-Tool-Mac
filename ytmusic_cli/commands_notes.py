@@ -19,7 +19,7 @@ from .storage import library_root_from_arg
 def _resolve_key(target: str, auth_path: Optional[str]) -> str:
     """The note key for TARGET; an album's playlist-form ID is looked up (needs a connection).
 
-    Called by: _cmd_note().
+    Called by: _cmd_note(), _cmd_note_files().
     """
     key, needs_lookup = note_key(target)
     if not needs_lookup:

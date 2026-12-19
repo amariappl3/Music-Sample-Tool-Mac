@@ -147,11 +147,8 @@ class MpvSession:
     def _get(self, prop: str) -> Any:
         """Read one mpv property, e.g. "pause" or "playlist-pos".
 
-        Called by: MpvSession.back(), MpvSession.current_path(), MpvSession.current_position(),
-            MpvSession.debug_state(), MpvSession.has_current_track(), MpvSession.is_playing(),
-            MpvSession.media_title(), MpvSession.paused(), MpvSession.playlist_count(),
-            MpvSession.playlist_entry_url(), MpvSession.playlist_targets(), MpvSession.progress(),
-            MpvSession.skip(), _block_until_idle(), _prefetch_loop().
+            Called by: 17 functions, e.g. MpvSession.back(), MpvSession.current_path(),
+            MpvSession.current_position(), MpvSession.debug_state(), MpvSession.has_current_track().
         """
         return self._send(["get_property", prop]).get("data")
 
@@ -612,8 +609,7 @@ class MpvSession:
     def skip(self) -> bool:
         """Go to the next playlist entry. False if already at the last one.
 
-        Called by: commands_player.player_skip(), commands_player.play_kept_alive(),
-        search_panel.SearchPanel.play_result(), search_panel.done_with_notes().
+        Called by: commands_player.player_skip(), commands_player.play_kept_alive(), search_panel.done_with_notes().
         """
         pos = self._get("playlist-pos")
         count = self._get("playlist-count")
@@ -654,7 +650,7 @@ class MpvSession:
     def playlist_count(self) -> int:
         """How many entries mpv's playlist has.
 
-        Called by: MpvSession._entry_index().
+        Called by: MpvSession._entry_index(), commands_player.player_status().
         """
         count = self._get("playlist-count")
         return count if isinstance(count, int) else 0
@@ -702,7 +698,8 @@ class MpvSession:
     def paused(self) -> bool:
         """True if playback is paused.
 
-        Called by: _cmd_pause().
+        Called by: commands_player.play_kept_alive(), commands_player.player_pause(),
+        commands_player.player_status().
         """
         return bool(self._get("pause") or False)
 
@@ -723,7 +720,7 @@ class MpvSession:
         """(seconds played, track length in seconds) of the current track; None where unknown.
 
         Both are None between tracks; the length is None for a live stream.
-        Called by: player_status().
+        Called by: player_status(), MpvSession.seek_to().
         """
         played, length = self._get("time-pos"), self._get("duration")
         def seconds(value: Any) -> Optional[float]:
@@ -770,8 +767,8 @@ class MpvSession:
     def quit(self) -> None:
         """Ask mpv to exit. Errors are ignored (it may already be gone).
 
-        Called by: MpvSession.shutdown(), queue_start(), _cmd_skip(),
-        play_with_mpv().
+        Called by: MpvSession.shutdown(), queue_start(), _cmd_skip(), play_with_mpv(),
+        commands_queue._end_private_mpv(), commands_player.player_quit().
         """
         try:
             self._send(["quit"])
