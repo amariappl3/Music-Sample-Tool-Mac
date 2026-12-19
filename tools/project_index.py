@@ -979,4 +979,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except BrokenPipeError:         # the output was piped into head or less, which stopped reading
+        sys.stderr.close()
+        sys.exit(0)
