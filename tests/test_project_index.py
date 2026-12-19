@@ -8,7 +8,10 @@ Covers:
   4. the 'Called by' audit on a small made-up package: a caller that is missing from the line
      and a listed function that no longer calls are both found, a name that only appears in a
      string is not a call, and --fix rewrites the line (and leaves a line with prose alone);
-  5. the Word reader returns [] for a file that is not a Word file.
+  5. the Word reader returns [] for a file that is not a Word file;
+  6. the Claude Code hook (.claude/hooks/project_index_hook.py): the rules at session start, one search
+     reminder per session, a stale-map warning after a .py edit (and none when the map is current), and
+     quiet exit 0 on bad input. .claude/settings.json names it for those three events.
 
 Run: python tests/test_project_index.py   (prints PASS/FAIL per check; exit 1 on a failure)
 """
@@ -16,6 +19,9 @@ Run: python tests/test_project_index.py   (prints PASS/FAIL per check; exit 1 on
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -161,6 +167,51 @@ def main() -> int:
         fake = Path(tmp) / "guide.docx"
         fake.write_bytes(b"not a zip file")
         check("5 a file that is not a Word file gives no paragraphs", tool.docx_paragraphs(fake) == [])
+
+    # 6. the Claude Code hook
+    hook = PROJECT / ".claude" / "hooks" / "project_index_hook.py"
+    settings = json.loads((PROJECT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    named = {event: json.dumps(entries) for event, entries in settings.get("hooks", {}).items()}
+    check("6a settings.json runs the hook at SessionStart, before Grep/Glob and after edits",
+          all("project_index_hook.py" in named.get(e, "") for e in ("SessionStart", "PreToolUse", "PostToolUse"))
+          and "Grep|Glob" in named["PreToolUse"] and "Edit|Write|MultiEdit" in named["PostToolUse"], str(named)[:300])
+
+    def call_hook(event: dict, root: Path = PROJECT) -> subprocess.CompletedProcess:
+        """Run the hook as Claude Code does: the event on stdin, the project folder in CLAUDE_PROJECT_DIR."""
+        return subprocess.run([sys.executable, "-I", str(hook)], input=json.dumps(event), capture_output=True,
+                              text=True, timeout=120, check=False, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(root)))
+
+    def context(done: subprocess.CompletedProcess) -> str:
+        """The additionalContext the hook answered, or ""."""
+        try:
+            return json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] if done.stdout.strip() else ""
+        except (ValueError, KeyError):
+            return "<not JSON: " + done.stdout[:100] + ">"
+
+    done = call_hook({"hook_event_name": "SessionStart"})
+    check("6b session start gives the index rules", done.returncode == 0 and "project_index.py search" in context(done)
+          and "map --check" in context(done), done.stdout[:300])
+    session = f"test-{os.getpid()}"
+    first = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Grep", "session_id": session})
+    second = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Grep", "session_id": session})
+    check("6c a search gets one reminder per session", "project_index.py search" in context(first)
+          and context(second) == "", first.stdout + " | " + second.stdout)
+    done = call_hook({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                      "tool_input": {"file_path": str(PROJECT / "ytmusic_cli" / "models.py")}})
+    check("6d no warning while docs/CODEMAP.md is current", done.returncode == 0 and context(done) == "", done.stdout)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "tools").mkdir()
+        shutil.copy(TOOL, root / "tools" / "project_index.py")
+        (root / "ytmusic_cli").mkdir()
+        (root / "ytmusic_cli" / "new.py").write_text('"""new."""\n\n\ndef added():\n    """New."""\n', encoding="utf-8")
+        done = call_hook({"hook_event_name": "PostToolUse", "tool_name": "Write",
+                          "tool_input": {"file_path": str(root / "ytmusic_cli" / "new.py")}}, root)
+        check("6e a .py edit that makes the map stale says to run map", "project_index.py map" in context(done),
+              done.stdout + done.stderr)
+    done = subprocess.run([sys.executable, "-I", str(hook)], input="not json", capture_output=True, text=True,
+                          timeout=60, check=False)
+    check("6f bad input: nothing printed, exit 0", done.returncode == 0 and not done.stdout, done.stdout)
 
     print(f"\n{'ALL PASSED' if not FAILURES else str(len(FAILURES)) + ' FAILED'}")
     return 1 if FAILURES else 0
