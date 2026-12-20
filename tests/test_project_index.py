@@ -10,8 +10,8 @@ Covers:
      string is not a call, and --fix rewrites the line (and leaves a line with prose alone);
   5. the Word reader returns [] for a file that is not a Word file;
   6. the Claude Code hook (.claude/hooks/project_index_hook.py): the rules at session start, one search
-     reminder per session, a stale-map warning after a .py edit (and none when the map is current), and
-     quiet exit 0 on bad input. .claude/settings.json names it for those three events.
+     reminder per session, a stale-map warning after a .py edit (and none when the map is current), a
+     warning (never a block) before a git commit that would not be signed, and quiet exit 0 on bad input.
 
 Run: python tests/test_project_index.py   (prints PASS/FAIL per check; exit 1 on a failure)
 """
@@ -209,6 +209,14 @@ def main() -> int:
                           "tool_input": {"file_path": str(root / "ytmusic_cli" / "new.py")}}, root)
         check("6e a .py edit that makes the map stale says to run map", "project_index.py map" in context(done),
               done.stdout + done.stderr)
+    commit = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                        "tool_input": {"command": "git commit --no-gpg-sign -m x"}})
+    check("6g a commit that turns signing off gets a warning (never a block)",
+          commit.returncode == 0 and "turns signing off" in context(commit), commit.stdout)
+    status = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                        "tool_input": {"command": "git status"}})
+    check("6h other commands get no signing warning", status.returncode == 0 and "signed" not in context(status),
+          status.stdout)
     done = subprocess.run([sys.executable, "-I", str(hook)], input="not json", capture_output=True, text=True,
                           timeout=60, check=False)
     check("6f bad input: nothing printed, exit 0", done.returncode == 0 and not done.stdout, done.stdout)

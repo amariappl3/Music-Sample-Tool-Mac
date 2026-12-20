@@ -7,6 +7,7 @@ Claude Code runs this with the event as JSON on stdin and reads JSON from stdout
   PreToolUse         (Grep, Glob) reminds, once per session, to ask the index before searching by hand.
   PostToolUse        (Edit, Write, MultiEdit on a .py file) runs `project_index.py map --check` and,
                      when docs/CODEMAP.md is out of date, says to run `map` (and `callers`).
+  PreToolUse (Bash)  before `git commit`, warns when commits would not be signed (see commit_signing_warning()).
 
 It never blocks a tool and never changes a file: a hook that fails prints nothing and exits 0.
 Standard library only, the same file in the Linux and Mac copies.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,39 @@ RULES = """Project index rules for this repository (tools/project_index.py, docs
   lists); after adding, removing or renaming a function or changing a docstring's first line, run
   python3 tools/project_index.py map and commit docs/CODEMAP.md (map --check must pass); make the same change in
   the other copy (Linux/Mac) and run tools/check_copies.py."""
+
+def commit_signing_warning(command: str) -> str:
+    """A warning when a git commit in this command would not be signed; "" when it would be, or it is not a commit.
+
+    Signing is needed on main (a ruleset requires it). This only warns: the commit is never blocked.
+    Checks: commit.gpgsign is true, a key is set (user.signingkey), the key file is not empty, and the
+    command does not turn signing off (--no-gpg-sign, -c commit.gpgsign=false).
+    Called by: main().
+    """
+    if not re.search(r"\bgit\b.*\bcommit\b", command):
+        return ""
+    problems = []
+    if re.search(r"--no-gpg-sign|commit\.gpgsign=false", command):
+        problems.append("this command turns signing off")
+
+    def git_config(key: str) -> str:
+        done = subprocess.run(["git", "-C", str(ROOT), "config", "--get", key], capture_output=True, text=True,
+                              timeout=10, check=False)
+        return done.stdout.strip()
+
+    if git_config("commit.gpgsign") != "true":
+        problems.append("commit.gpgsign is not true")
+    key = git_config("user.signingkey")
+    if not key:
+        problems.append("user.signingkey is not set")
+    elif not Path(key).expanduser().is_file() or Path(key).expanduser().stat().st_size == 0:
+        problems.append(f"the signing key file {key} is missing or empty")
+    if not problems:
+        return ""
+    return ("Warning: this commit would not be signed (" + "; ".join(problems) + "). main requires signed commits "
+            "(a ruleset), so a commit left unsigned here must be re-signed before it is merged. Set up the signing key "
+            "(see CLAUDE.md, \"Branches, PRs and signing\").")
+
 
 PRE_SEARCH = ("Reminder (project index): before searching by hand, try python3 tools/project_index.py search "
               "\"words\" (or def NAME / refs NAME), or docs/CODEMAP.md.")
@@ -80,6 +115,11 @@ def main() -> int:
     name = event.get("hook_event_name", "")
     if name == "SessionStart":
         _answer(name, RULES)
+    elif name == "PreToolUse" and event.get("tool_name") == "Bash":
+        command = str((event.get("tool_input") or {}).get("command", ""))
+        warning = commit_signing_warning(command)
+        if warning:
+            _answer(name, warning)
     elif name == "PreToolUse":
         marker = _reminded_file(str(event.get("session_id", "")))
         if not marker.exists():
