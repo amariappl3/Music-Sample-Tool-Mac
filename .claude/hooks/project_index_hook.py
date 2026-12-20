@@ -7,9 +7,9 @@ Claude Code runs this with the event as JSON on stdin and reads JSON from stdout
   PreToolUse         (Grep, Glob) reminds, once per session, to ask the index before searching by hand.
   PostToolUse        (Edit, Write, MultiEdit on a .py file) runs `project_index.py map --check` and,
                      when docs/CODEMAP.md is out of date, says to run `map` (and `callers`).
-  PreToolUse (Bash)  before `git commit`, warns when commits would not be signed (see commit_signing_warning()).
+  PreToolUse (Bash)  before `git commit`, DENIES the commit when it would not be signed (see commit_signing_warning()).
 
-It never blocks a tool and never changes a file: a hook that fails prints nothing and exits 0.
+The only block is an unsigned git commit (PreToolUse deny). It never changes a file: a hook that fails prints nothing and exits 0.
 Standard library only, the same file in the Linux and Mac copies.
 """
 
@@ -60,24 +60,13 @@ def _git_subcommand_is_commit(command: str) -> bool:
     return False
 
 
-def _looks_like_path(key: str) -> bool:
-    """True when user.signingkey names a file (/path, ~/path, ./path, or a *.pub/*.key/*.asc name).
-
-    A GPG key ID or fingerprint (ABCD1234...) and an SSH key written out as `key::ssh-ed25519 AAAA...` are not paths.
-    Called by: commit_signing_warning().
-    """
-    if key.startswith("key::") or any(ch.isspace() for ch in key):
-        return False
-    return key[:1] in ("/", "~", ".") or key.endswith((".pub", ".key", ".asc"))
-
-
 def commit_signing_warning(command: str) -> str:
-    """A warning when a git commit in this command would not be signed; "" when it would be, or it is not a commit.
+    """The reason a git commit in this command must be refused, or "" when it may run (or it is not a commit).
 
-    Signing is needed on main (a ruleset requires it). This only warns: the commit is never blocked.
-    Checks: commit.gpgsign is true, a key is set (user.signingkey), a key that is a file path exists and is not
-    empty (a key ID or an SSH key literal is accepted as set), and the command does not turn signing off
-    (--no-gpg-sign, -c commit.gpgsign=false). Whether a key ID is in the keyring is not checked here.
+    Signing is needed on main (a ruleset requires it). Checks: the command does not turn signing off
+    (--no-gpg-sign, -c commit.gpgsign=false), commit.gpgsign is true, and a signing key is set
+    (user.signingkey; a file, a key ID or an SSH key literal). The key file itself is not read: git
+    refuses to commit when signing fails, so that case needs no check here.
     Called by: main().
     """
     if not _git_subcommand_is_commit(command):
@@ -96,14 +85,10 @@ def commit_signing_warning(command: str) -> str:
     key = git_config("user.signingkey")
     if not key:
         problems.append("user.signingkey is not set")
-    elif _looks_like_path(key):
-        path = Path(key).expanduser()
-        if not path.is_file() or path.stat().st_size == 0:
-            problems.append(f"the signing key file {key} is missing or empty")
     if not problems:
         return ""
-    return ("Warning: this commit would not be signed (" + "; ".join(problems) + "). main requires signed commits "
-            "(a ruleset), so a commit left unsigned here must be re-signed before it is merged. Set up the signing key "
+    return ("This commit would not be signed (" + "; ".join(problems) + "). main requires signed commits "
+            "(a ruleset), so an unsigned commit is refused here. Set up the signing key "
             "(see CLAUDE.md, \"Branches, PRs and signing\").")
 
 
@@ -117,6 +102,15 @@ def _answer(event: str, context: str) -> None:
     Called by: main().
     """
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}))
+
+
+def _deny(event: str, reason: str) -> None:
+    """Refuse the tool call and say why: Claude Code shows the reason and does not run the command.
+
+    Called by: main().
+    """
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "deny",
+                                             "permissionDecisionReason": reason}}))
 
 
 def _reminded_file(session: str) -> Path:
@@ -171,7 +165,7 @@ def main() -> int:
         command = str((event.get("tool_input") or {}).get("command", ""))
         warning = commit_signing_warning(command)
         if warning:
-            _answer(name, warning)
+            _deny(name, warning)
     elif name == "PreToolUse":
         if _remind_once(str(event.get("session_id", ""))):
             _answer(name, PRE_SEARCH)

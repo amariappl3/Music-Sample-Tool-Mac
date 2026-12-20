@@ -181,6 +181,14 @@ def main() -> int:
         return subprocess.run([sys.executable, "-I", str(hook)], input=json.dumps(event), capture_output=True,
                               text=True, timeout=120, check=False, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(root)))
 
+    def deny_reason(done: subprocess.CompletedProcess) -> str:
+        """The permissionDecisionReason when the hook denied the call, or ""."""
+        try:
+            out = json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else {}
+        except (ValueError, KeyError):
+            return ""
+        return out.get("permissionDecisionReason", "") if out.get("permissionDecision") == "deny" else ""
+
     def context(done: subprocess.CompletedProcess) -> str:
         """The additionalContext the hook answered, or ""."""
         try:
@@ -211,8 +219,8 @@ def main() -> int:
               done.stdout + done.stderr)
     commit = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                         "tool_input": {"command": "git commit --no-gpg-sign -m x"}})
-    check("6g a commit that turns signing off gets a warning (never a block)",
-          commit.returncode == 0 and "turns signing off" in context(commit), commit.stdout)
+    check("6g a commit that turns signing off is denied with the reason",
+          commit.returncode == 0 and "turns signing off" in deny_reason(commit), commit.stdout)
     status = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                         "tool_input": {"command": "git status"}})
     check("6h other commands get no signing warning", status.returncode == 0 and "signed" not in context(status),
