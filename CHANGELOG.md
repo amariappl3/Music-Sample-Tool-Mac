@@ -197,6 +197,8 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
 
 ## CHANGES IN 15.4.6 (over 15.4.5) — faster first track, faster failure report, faster sign-in (from Linux 15.4.5)
 
+- CHG   Release 15.4.6 is signed with the release key.
+
 - CHG   A new mpv starts while the yt-dlp launcher is tested, instead of after; the test is now the whole
         wait (on Linux: the first mpv of a run answered in 0.33 to 0.47 s instead of 0.71 to 0.85 s, and a
         local track sounded 0.50 to 0.57 s into `play` instead of 0.78 to 0.96 s). If the test fails, that
