@@ -238,6 +238,14 @@ def main() -> int:
         grep = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                           "tool_input": {"command": "git -C . log --grep=commit"}}, root)
         check("6j git log --grep=commit is not a commit", grep.returncode == 0 and context(grep) == "", grep.stdout)
+        for label, cmd in (("6l squash merge with gh is denied", "gh pr merge 9 --squash"),
+                           ("6m squash merge through gh api is denied", "gh api -X PUT repos/o/r/pulls/9/merge -f merge_method=squash")):
+            sq = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}}, root)
+            check(label, sq.returncode == 0 and "Squash merges are refused" in deny_reason(sq), sq.stdout)
+        merge = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                           "tool_input": {"command": "gh pr merge 9 --merge"}}, root)
+        check("6n a merge commit is not refused as a squash", merge.returncode == 0 and deny_reason(merge) == "",
+              merge.stdout)
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "victim"
         target.write_text("keep", encoding="utf-8")

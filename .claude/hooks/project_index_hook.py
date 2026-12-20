@@ -7,7 +7,8 @@ Claude Code runs this with the event as JSON on stdin and reads JSON from stdout
   PreToolUse         (Grep, Glob) reminds, once per session, to ask the index before searching by hand.
   PostToolUse        (Edit, Write, MultiEdit on a .py file) runs `project_index.py map --check` and,
                      when docs/CODEMAP.md is out of date, says to run `map` (and `callers`).
-  PreToolUse (Bash)  before `git commit`, DENIES the commit when it would not be signed (see commit_signing_warning()).
+  PreToolUse (Bash)  before `git commit`, DENIES the commit when it would not be signed (see commit_signing_warning()),
+                     and before a squash merge of a PR (see squash_refusal()).
 
 The only block is an unsigned git commit (PreToolUse deny). It never changes a file: a hook that fails prints nothing and exits 0.
 Standard library only, the same file in the Linux and Mac copies.
@@ -58,6 +59,24 @@ def _git_subcommand_is_commit(command: str) -> bool:
         if i < len(words) and words[i] == "commit":
             return True
     return False
+
+
+SQUASH_RE = re.compile(r"gh\s+pr\s+merge\b[^;&|\n]*--squash|merge_method\W{0,3}squash\b")
+
+
+def squash_refusal(command: str) -> str:
+    """The reason a command squash-merges a PR, or "" when it does not.
+
+    A squash merge on GitHub gives a commit that GitHub signs with its own OpenPGP key, and the updater
+    refuses those (it accepts only the release key's SSH signature), so no PR is merged by squash here.
+    Checks `gh pr merge --squash` and the merge_method=squash field of `gh api` calls.
+    Called by: main().
+    """
+    if SQUASH_RE.search(command):
+        return ("Squash merges are refused in this project: GitHub signs a squash commit with its own key, "
+                "and the updater refuses it. Merge with a merge commit or a fast-forward of a locally signed "
+                "commit instead, and ask Amari.")
+    return ""
 
 
 def commit_signing_warning(command: str) -> str:
@@ -166,7 +185,7 @@ def main() -> int:
         _answer(name, RULES)
     elif name == "PreToolUse" and event.get("tool_name") == "Bash":
         command = str((event.get("tool_input") or {}).get("command", ""))
-        warning = commit_signing_warning(command)
+        warning = squash_refusal(command) or commit_signing_warning(command)
         if warning:
             _deny(name, warning)
     elif name == "PreToolUse":
