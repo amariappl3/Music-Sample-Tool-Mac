@@ -3,7 +3,11 @@
     "SessionStart": [
       {
         "hooks": [
-          {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"", "timeout": 30}
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"",
+            "timeout": 30
+          }
         ]
       }
     ],
@@ -11,7 +15,21 @@
       {
         "matcher": "Grep|Glob",
         "hooks": [
-          {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"", "timeout": 30}
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"",
+            "timeout": 30
+          }
         ]
       }
     ],
@@ -19,7 +37,11 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"", "timeout": 90}
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/project_index_hook.py\"",
+            "timeout": 90
+          }
         ]
       }
     ]
