@@ -34,3 +34,6 @@ requirements.local.lock
 
 # Project instructions for Claude Code: kept out of version control.
 CLAUDE.md
+
+# macOS Finder metadata: never tracked (a tracked one that Finder rewrites makes the updater refuse a "changed tracked file").
+.DS_Store
