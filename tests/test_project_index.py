@@ -217,6 +217,31 @@ def main() -> int:
                         "tool_input": {"command": "git status"}})
     check("6h other commands get no signing warning", status.returncode == 0 and "signed" not in context(status),
           status.stdout)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        subprocess.run(["git", "init", "-q", str(root)], check=False, capture_output=True)
+        subprocess.run(["git", "-C", str(root), "config", "commit.gpgsign", "true"], check=False)
+        subprocess.run(["git", "-C", str(root), "config", "user.signingkey", "ABCD1234EF567890"], check=False)
+        keyid = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                           "tool_input": {"command": "git commit -m x"}}, root)
+        check("6i a GPG key ID counts as a set key (no key-file warning)",
+              keyid.returncode == 0 and context(keyid) == "", keyid.stdout)
+        grep = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                          "tool_input": {"command": "git -C . log --grep=commit"}}, root)
+        check("6j git log --grep=commit is not a commit", grep.returncode == 0 and context(grep) == "", grep.stdout)
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "victim"
+        target.write_text("keep", encoding="utf-8")
+        session = f"link{os.getpid()}"
+        marker = Path(tempfile.gettempdir()) / f"ytmusic-index-reminded-{os.getuid()}-{session}"
+        marker.symlink_to(target)
+        try:
+            planted = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Grep", "session_id": session})
+            check("6k a symlink planted at the marker is not followed or written",
+                  planted.returncode == 0 and context(planted) == "" and target.read_text(encoding="utf-8") == "keep",
+                  planted.stdout)
+        finally:
+            marker.unlink(missing_ok=True)
     done = subprocess.run([sys.executable, "-I", str(hook)], input="not json", capture_output=True, text=True,
                           timeout=60, check=False)
     check("6f bad input: nothing printed, exit 0", done.returncode == 0 and not done.stdout, done.stdout)
