@@ -65,7 +65,8 @@ def commit_signing_warning(command: str) -> str:
 
     Signing is needed on main (a ruleset requires it). Checks: the command does not turn signing off
     (--no-gpg-sign, -c commit.gpgsign=false), commit.gpgsign is true, and a signing key is set
-    (user.signingkey; a file, a key ID or an SSH key literal). The key file itself is not read: git
+    (user.signingkey; a file, a key ID or an SSH key literal), and user.email is a GitHub no-reply address
+    (it is not written here, so no personal ID is kept in the repo). The key file itself is not read: git
     refuses to commit when signing fails, so that case needs no check here.
     Called by: main().
     """
@@ -82,12 +83,14 @@ def commit_signing_warning(command: str) -> str:
 
     if git_config("commit.gpgsign") != "true":
         problems.append("commit.gpgsign is not true")
+    if not git_config("user.email").endswith("@users.noreply.github.com"):
+        problems.append("user.email is not a GitHub no-reply address")
     key = git_config("user.signingkey")
     if not key:
         problems.append("user.signingkey is not set")
     if not problems:
         return ""
-    return ("This commit would not be signed (" + "; ".join(problems) + "). main requires signed commits "
+    return ("This commit is refused (" + "; ".join(problems) + "). main requires signed commits "
             "(a ruleset), so an unsigned commit is refused here. Set up the signing key "
             "(see CLAUDE.md, \"Branches, PRs and signing\").")
 

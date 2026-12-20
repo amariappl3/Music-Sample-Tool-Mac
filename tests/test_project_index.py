@@ -230,6 +230,7 @@ def main() -> int:
         subprocess.run(["git", "init", "-q", str(root)], check=False, capture_output=True)
         subprocess.run(["git", "-C", str(root), "config", "commit.gpgsign", "true"], check=False)
         subprocess.run(["git", "-C", str(root), "config", "user.signingkey", "ABCD1234EF567890"], check=False)
+        subprocess.run(["git", "-C", str(root), "config", "user.email", "1+test@users.noreply.github.com"], check=False)
         keyid = call_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
                            "tool_input": {"command": "git commit -m x"}}, root)
         check("6i a GPG key ID counts as a set key (no key-file warning)",
