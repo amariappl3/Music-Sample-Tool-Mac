@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -37,15 +38,49 @@ RULES = """Project index rules for this repository (tools/project_index.py, docs
   python3 tools/project_index.py map and commit docs/CODEMAP.md (map --check must pass); make the same change in
   the other copy (Linux/Mac) and run tools/check_copies.py."""
 
+def _git_subcommand_is_commit(command: str) -> bool:
+    """True when a git command in the line runs the `commit` subcommand (not, say, `git log --grep=commit`).
+
+    The line is split at shell separators; in each piece that starts with git, git's own options (-C DIR,
+    -c KEY=VAL and --flags) are skipped and the first word after them is the subcommand.
+    Called by: commit_signing_warning().
+    """
+    for piece in re.split(r"[;&|()\n]+", command):
+        try:
+            words = shlex.split(piece)
+        except ValueError:
+            words = piece.split()
+        if not words or words[0] != "git":
+            continue
+        i = 1
+        while i < len(words) and words[i].startswith("-"):
+            i += 2 if words[i] in ("-C", "-c") else 1
+        if i < len(words) and words[i] == "commit":
+            return True
+    return False
+
+
+def _looks_like_path(key: str) -> bool:
+    """True when user.signingkey names a file (/path, ~/path, ./path, or a *.pub/*.key/*.asc name).
+
+    A GPG key ID or fingerprint (ABCD1234...) and an SSH key written out as `key::ssh-ed25519 AAAA...` are not paths.
+    Called by: commit_signing_warning().
+    """
+    if key.startswith("key::") or any(ch.isspace() for ch in key):
+        return False
+    return key[:1] in ("/", "~", ".") or key.endswith((".pub", ".key", ".asc"))
+
+
 def commit_signing_warning(command: str) -> str:
     """A warning when a git commit in this command would not be signed; "" when it would be, or it is not a commit.
 
     Signing is needed on main (a ruleset requires it). This only warns: the commit is never blocked.
-    Checks: commit.gpgsign is true, a key is set (user.signingkey), the key file is not empty, and the
-    command does not turn signing off (--no-gpg-sign, -c commit.gpgsign=false).
+    Checks: commit.gpgsign is true, a key is set (user.signingkey), a key that is a file path exists and is not
+    empty (a key ID or an SSH key literal is accepted as set), and the command does not turn signing off
+    (--no-gpg-sign, -c commit.gpgsign=false). Whether a key ID is in the keyring is not checked here.
     Called by: main().
     """
-    if not re.search(r"\bgit\b.*\bcommit\b", command):
+    if not _git_subcommand_is_commit(command):
         return ""
     problems = []
     if re.search(r"--no-gpg-sign|commit\.gpgsign=false", command):
@@ -61,8 +96,10 @@ def commit_signing_warning(command: str) -> str:
     key = git_config("user.signingkey")
     if not key:
         problems.append("user.signingkey is not set")
-    elif not Path(key).expanduser().is_file() or Path(key).expanduser().stat().st_size == 0:
-        problems.append(f"the signing key file {key} is missing or empty")
+    elif _looks_like_path(key):
+        path = Path(key).expanduser()
+        if not path.is_file() or path.stat().st_size == 0:
+            problems.append(f"the signing key file {key} is missing or empty")
     if not problems:
         return ""
     return ("Warning: this commit would not be signed (" + "; ".join(problems) + "). main requires signed commits "
@@ -85,10 +122,25 @@ def _answer(event: str, context: str) -> None:
 def _reminded_file(session: str) -> Path:
     """A marker in the temp folder, so the search reminder is given once per session.
 
-    Called by: main().
+    Called by: _remind_once().
     """
     safe = "".join(c for c in session if c.isalnum() or c in "-_")[:80] or "unknown"
     return Path(tempfile.gettempdir()) / f"ytmusic-index-reminded-{os.getuid()}-{safe}"
+
+
+def _remind_once(session: str) -> bool:
+    """True the first time this session is asked about; False after that, or when the marker cannot be made.
+
+    O_EXCL never follows a symlink and never reuses an existing file, so a file another user planted at the
+    marker's name only means "already reminded" and is never written to.
+    Called by: main().
+    """
+    try:
+        fd = os.open(_reminded_file(session), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except OSError:
+        return False
+    os.close(fd)
+    return True
 
 
 def _map_is_stale() -> bool:
@@ -121,12 +173,7 @@ def main() -> int:
         if warning:
             _answer(name, warning)
     elif name == "PreToolUse":
-        marker = _reminded_file(str(event.get("session_id", "")))
-        if not marker.exists():
-            try:
-                marker.touch()
-            except OSError:
-                pass
+        if _remind_once(str(event.get("session_id", ""))):
             _answer(name, PRE_SEARCH)
     elif name == "PostToolUse":
         path = str((event.get("tool_input") or {}).get("file_path", ""))
