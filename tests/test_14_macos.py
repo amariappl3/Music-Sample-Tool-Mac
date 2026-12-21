@@ -616,8 +616,8 @@ try:
             check("simulated Mac, you on the other end: allowed, macOS was asked, nothing said",
                   allowed and again and asked and not rec.said and "shadow" not in err.getvalue())
         elif name == "no answer":
-            check("... macOS gives no answer: allowed (0700 folder), with a trace line, no warning",
-                  allowed and not rec.said and "did not say" in err.getvalue(), err.getvalue())
+            check("... macOS gives no answer: REFUSED, with a trace line, no warning",
+                  not allowed and not again and not rec.said and "did not say" in err.getvalue(), err.getvalue())
         else:
             check("... another account: REFUSED, every time, and said once per run (naming the uid)",
                   not allowed and not again and len(warned) == 1 and str(os.getuid() + 4242) in warned[0]

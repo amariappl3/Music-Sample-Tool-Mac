@@ -232,9 +232,8 @@ def _peer_credentials_ok(sock: socket.socket) -> bool:
     """True if the process on the other end of the socket runs as us.
 
     Linux: asks SO_PEERCRED; another account, or no answer, is refused.
-    Mac: asks LOCAL_PEERCRED (macos.peer_uid); another account is refused,
-    and said once per run; no answer is allowed with a trace line, since
-    every socket is in a folder only you can open (_mac_peer_check).
+    Mac: asks LOCAL_PEERCRED (macos.peer_uid); another account, or no answer,
+    is refused, and said once per run (_mac_peer_check).
     Elsewhere (no way to ask): True.
 
     Called by: MpvSession._connect(), _dl_connect(), DownloaderSession._handle().
@@ -257,17 +256,17 @@ _mac_peer_warned = False
 
 
 def _mac_peer_check(sock: socket.socket) -> bool:
-    """The Mac peer check: ask macOS who is on the other end; False (refuse) for another account.
+    """The Mac peer check: ask macOS who is on the other end; False (refuse) unless it is you.
 
-    Another account: refused, and said once per run. macOS gave no answer: allowed, with a trace line;
-    the socket sits in a folder only you can open (0700), and test_14_macos.py checks on a real Mac
+    Another account, or no answer from macOS, is refused. The no-answer case is refused, not allowed:
+    a socket in a 0700 folder is not enough on its own, and test_14_macos.py checks on a real Mac
     that macOS does answer. Called by: _peer_credentials_ok().
     """
     global _mac_peer_warned
     uid = peer_uid(sock)
     if uid is None:
-        _trace("_peer_credentials_ok", "macOS did not say who is on the other end; allowed (0700 folder)")
-        return True
+        _trace("_peer_credentials_ok", "macOS did not say who is on the other end; refused")
+        return False
     if uid == os.getuid():
         return True
     _trace("_peer_credentials_ok", "another account is on the other end; refused")
