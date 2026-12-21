@@ -1468,7 +1468,7 @@ try:
                 hardening._ui().say = saved_ui_say                                # type: ignore[method-assign]
             check("Mac peer check: every other account (root included) is refused, and said once",
                   refused_all and len([s for s in said if "another account" in s]) == 1, str(said))
-            check("Mac peer check: no answer from macOS is allowed (the socket is in a 0700 folder)", no_answer)
+            check("Mac peer check: no answer from macOS is refused (no 0700 folder is enough on its own)", not no_answer)
 
     # ====================================================================== H
     if section("H", "15.4.6_Mac.py protects its code"):

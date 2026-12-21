@@ -35,7 +35,7 @@ _KEYCHAIN_ATTEMPTS = 3
 _MAX_TEMP_DIR_LEN = 60
 
 # LOCAL_PEERCRED: who is on the other end of a local socket (peer_uid). hardening._mac_peer_check refuses
-# another account; when macOS gives no answer it allows the connection (the socket is in a 0700 folder).
+# another account; when macOS gives no answer it refuses the connection (a 0700 folder is not enough on its own).
 SOL_LOCAL = 0
 LOCAL_PEERCRED = 0x001
 _XUCRED_SIZE = 76
