@@ -287,3 +287,6 @@ or full path of your Python in the first line.
   (Apple Silicon, GitHub's hosted Mac), but not on Intel Macs or with a person
   answering the Keychain's "allow access" question. Please report any problem
   from `./ytmusic selfcheck` on your Mac.
+- Updates: a signed update is offered even when the newest signed release is old. A warning says so
+  (after 180 days), and nothing is refused. A frozen or replaced update source is therefore flagged,
+  not blocked. This is a deliberate choice; check the project page if the warning appears.
