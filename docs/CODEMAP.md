@@ -699,7 +699,7 @@ ytmusic_cli/hardening.py: checking and cleaning everything that comes from outsi
 - `_mpv_parent_dirs`: Every folder an mpv socket of ours may be in: the current one, and the temp
 - `_safe_socket_path`: True if `path` is an mpv socket that only we could have created.
 - `_peer_credentials_ok`: True if the process on the other end of the socket runs as us.
-- `_mac_peer_check`: The Mac peer check: ask macOS who is on the other end; False (refuse) for another account.
+- `_mac_peer_check`: The Mac peer check: ask macOS who is on the other end; False (refuse) unless it is you.
 - `_read_small_file`: Read a whole small file safely; return its bytes, or None.
 - `_load_json_status`: Read a JSON state file and say what became of it: (status, data).
 - `_safe_json_load`: Load a JSON file with _read_small_file(); None if missing or damaged.
