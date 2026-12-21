@@ -39,18 +39,31 @@ RULES = """Project index rules for this repository (tools/project_index.py, docs
   python3 tools/project_index.py map and commit docs/CODEMAP.md (map --check must pass); make the same change in
   the other copy (Linux/Mac) and run tools/check_copies.py."""
 
-def _git_subcommand_is_commit(command: str) -> bool:
+_SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+
+
+def _git_subcommand_is_commit(command: str, depth: int = 0) -> bool:
     """True when a git command in the line runs the `commit` subcommand (not, say, `git log --grep=commit`).
 
     The line is split at shell separators; in each piece that starts with git, git's own options (-C DIR,
-    -c KEY=VAL and --flags) are skipped and the first word after them is the subcommand.
-    Called by: commit_signing_warning().
+    -c KEY=VAL and --flags) are skipped and the first word after them is the subcommand. A piece that runs
+    a shell with -c (sh -c '...', bash -c "...") or eval is checked again, inside, up to 3 levels deep.
+    Called by: commit_signing_warning(), itself (the inner commands).
     """
     for piece in re.split(r"[;&|()\n]+", command):
         try:
             words = shlex.split(piece)
         except ValueError:
             words = piece.split()
+        if words and depth < 3:
+            inner = None
+            if os.path.basename(words[0]) in _SHELLS and "-c" in words[1:]:
+                at = words.index("-c", 1)
+                inner = words[at + 1] if at + 1 < len(words) else None
+            elif words[0] == "eval":
+                inner = " ".join(words[1:])
+            if inner and _git_subcommand_is_commit(inner, depth + 1):
+                return True
         if not words or words[0] != "git":
             continue
         i = 1
