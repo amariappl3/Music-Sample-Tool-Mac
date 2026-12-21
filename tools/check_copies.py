@@ -77,6 +77,7 @@ PLATFORM_DIFFERENT: dict[str, str] = {
     "ytmusic_cli/hardening.py": ("trusted browser folders and the temp folder differ; the Mac accepts Homebrew's links to "
                                  "its programs and checks socket peers with LOCAL_PEERCRED (_mac_peer_check)"),
     "ytmusic_cli/constants.py": "tool search paths differ by platform",
+    "ytmusic_gui/logins_panel.py": "the browser warning names Apple's signature check on the Mac (Linux: root-owned browsers)",
     "ytmusic_cli/secret_files.py": ("the private temp-folder fallback: Linux uses $XDG_RUNTIME_DIR or the temp folder; "
                                     "the Mac adds its private per-user temp folder (macos.user_temp_dir)"),
     "ytmusic_cli/storage.py": "the Mac says psutil and FileVault warnings once a day (_say_once_a_day)",

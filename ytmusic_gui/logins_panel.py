@@ -396,7 +396,7 @@ class LoginsPanel(QWidget):
                 self, "Browsers owned by you",
                 "Allow sign-in browsers installed as you (for example in your home folder)?\n"
                 "Any program running as you could replace such a browser and see the Google "
-                "sign-in. Root-owned browsers (apt, snap, /opt) do not have this risk."):
+                "sign-in. Browsers that pass Apple's signature check (for example in /Applications) do not have this risk."):
             self.user_browsers_box.setChecked(False)
             return
         self._run(lambda: services.login_user_browsers(on), "Sign-in browsers")

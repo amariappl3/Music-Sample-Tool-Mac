@@ -521,7 +521,7 @@ def _cookies_user_browsers(args: argparse.Namespace) -> int:
     if state == "on":
         get_ui().say("On: browsers installed as you (for example in your home folder) are offered.\n"
               "WARNING: any program running as you could replace such a browser and see the\n"
-              "Google sign-in. Root-owned browsers (apt, snap, /opt) do not have this risk.")
+              "Google sign-in. Browsers that pass Apple's signature check (for example in /Applications) do not have this risk.")
     else:
         get_ui().say("Off: only browsers that root alone can change are offered.")
     return 0
