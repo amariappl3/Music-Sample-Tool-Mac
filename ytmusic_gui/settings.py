@@ -16,6 +16,7 @@ from ytmusic_cli import note_editors, services
 from ytmusic_cli.constants import _DEFAULT_LIBRARY, _MAX_INPUT, YTMusicWrapperError
 from ytmusic_cli.cookie_files import _atomic_write_private, _config_dir
 from ytmusic_cli.hardening import _read_small_file
+from ytmusic_cli.overrides import apply_overrides, load_overrides, local_lock_state, revert_overrides
 from ytmusic_cli.secret_files import sanitize_and_validate_auth_path
 from ytmusic_cli.ui import get_ui
 
@@ -157,6 +158,16 @@ class SettingsDialog(QDialog):
             self.drive_folder.setText(services.gdrive_default_folder() or "")
         except YTMusicWrapperError as exc:
             self.drive_folder.setPlaceholderText(f"Cannot be read: {exc}")
+        self.mpv_min = text_box("Default (0.38.0)", 20)
+        self.python_ver = text_box("Default (3.14)", 20)
+        found = load_overrides()
+        if found.mpv_min is not None:
+            self.mpv_min.setText(".".join(map(str, found.mpv_min)))
+        if found.python is not None:
+            self.python_ver.setText(".".join(map(str, found.python)))
+        self.overrides_apply = QPushButton("Apply")
+        self.overrides_revert = QPushButton("Revert")
+        self.overrides_state = plain_label(local_lock_state() or "No local lock: the project's list is used.")
         self.problem = plain_label("")
         layout = QVBoxLayout(self)
         for label, box, button in (("Library folder (--outdir):", self.outdir, self.outdir_button),
@@ -174,6 +185,18 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.notes_editor)
         layout.addWidget(plain_label("Archival copies of your song notes, kept with the music (optional):"))
         layout.addWidget(self.note_copies)
+        layout.addWidget(plain_label("Your own update settings (overrides.toml). Apply and Revert act at once, "
+                                     "not on OK:"))
+        for label, box in (("Oldest mpv allowed (mpv_min_version):", self.mpv_min),
+                           ("Python for the install (python_version, needs a local lock):", self.python_ver)):
+            layout.addWidget(plain_label(label))
+            layout.addWidget(box)
+        row = QHBoxLayout()
+        row.addWidget(self.overrides_apply)
+        row.addWidget(self.overrides_revert)
+        row.addStretch(1)
+        layout.addLayout(row)
+        layout.addWidget(self.overrides_state)
         layout.addWidget(plain_label("Changes restart the window's connection to YouTube Music. "
                                      "The player keeps playing."))
         layout.addWidget(self.problem)
@@ -184,6 +207,27 @@ class SettingsDialog(QDialog):
         layout.addWidget(buttons)
         self.outdir_button.clicked.connect(self._choose_outdir)
         self.auth_button.clicked.connect(self._choose_auth)
+        self.overrides_apply.clicked.connect(self._apply_overrides)
+        self.overrides_revert.clicked.connect(self._revert_overrides)
+
+    def _apply_overrides(self) -> None:
+        """Save the two update values to overrides.toml now; the reason is shown when refused.
+
+        Called by: Qt (a slot connected in SettingsDialog.__init__()).
+        """
+        reason = apply_overrides(clean(self.mpv_min.text()), clean(self.python_ver.text()))
+        self.problem.setText(reason or "Saved to overrides.toml. The next update or install uses it.")
+        self.overrides_state.setText(local_lock_state() or "No local lock: the project's list is used.")
+
+    def _revert_overrides(self) -> None:
+        """Remove overrides.toml now; a local lock is left as it is.
+
+        Called by: Qt (a slot connected in SettingsDialog.__init__()).
+        """
+        self.mpv_min.clear()
+        self.python_ver.clear()
+        self.problem.setText(revert_overrides())
+        self.overrides_state.setText(local_lock_state() or "No local lock: the project's list is used.")
 
     def _choose_outdir(self) -> None:
         """Pick the library folder.

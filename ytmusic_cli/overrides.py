@@ -26,6 +26,7 @@ install.py cannot import this module (it runs before the environment exists), so
 reader; tests/test_14_install.py checks that the two agree.
 """
 
+import contextlib
 import hashlib
 import os
 import re
@@ -64,7 +65,7 @@ class Overrides:
 
 
 def overrides_path() -> Path:
-    """Where overrides.toml is. Not created. Called by: load_overrides()."""
+    """Where overrides.toml is. Not created. Called by: load_overrides(), apply_overrides(), revert_overrides()."""
     xdg = os.environ.get("XDG_CONFIG_HOME", "")
     base = Path(xdg) if xdg.startswith("/") else Path.home() / ".config"
     return base / "ytmusic-cli" / OVERRIDES_NAME
@@ -113,7 +114,7 @@ def _version(text: object, parts: int) -> Optional[tuple[int, ...]]:
 def load_overrides(path: Optional[Path] = None) -> Overrides:
     """Read overrides.toml (the file, or `path`). A missing file is no overrides; a bad one is ignored WITH a reason.
 
-    Called by: active_customisations().
+    Called by: active_customisations(), SettingsDialog.__init__(), apply_overrides().
     """
     target = path or overrides_path()
     raw, why = _read_private(target)
@@ -158,7 +159,8 @@ def load_overrides(path: Optional[Path] = None) -> Overrides:
 def local_lock_state(project: Path = PROJECT) -> Optional[str]:
     """None when no local lock exists, else a sentence saying it is in use (and if requirements.in changed since).
 
-    Called by: active_customisations().
+    Called by: active_customisations(), SettingsDialog.__init__(), SettingsDialog._apply_overrides(),
+    SettingsDialog._revert_overrides(), apply_overrides().
     """
     lock = project / LOCAL_LOCK
     if not os.path.lexists(lock):
@@ -200,3 +202,54 @@ def active_customisations(path: Optional[Path] = None, project: Path = PROJECT) 
         lines.append(state)
     lines.extend(found.problems)
     return lines
+
+
+def apply_overrides(mpv_min: str, python: str, path: Optional[Path] = None, project: Path = PROJECT) -> str:
+    """Write overrides.toml from the two values (blank = leave that one out). Returns "" when saved, else the reason.
+
+    Each value is checked by load_overrides() before the file is replaced, so a file the program would ignore
+    is never written. A Python override is refused unless a local lock exists: install.py needs one for it.
+    The local lock itself is never changed here, and updates never touch it.
+    Called by: settings.SettingsDialog._apply_overrides().
+    """
+    from .cookie_files import _atomic_write_private  # imported here: cookie_files imports more than this module needs
+    from .constants import YTMusicWrapperError
+    lines = []
+    if mpv_min.strip():
+        lines.append(f'mpv_min_version = "{mpv_min.strip()}"')
+    if python.strip():
+        if local_lock_state(project) is None:
+            return "A Python version needs a local lock first (python tools/lock_dependencies.py --local). Nothing was saved."
+        lines.append(f'python_version = "{python.strip()}"')
+    target = path or overrides_path()
+    if not lines:
+        return "Nothing to save: fill in a value, or use Revert."
+    text = "\n".join(lines) + "\n"
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    checked = target.with_name(f".{OVERRIDES_NAME}.check")   # checked first; the real file is replaced only if fine
+    try:
+        _atomic_write_private(checked, text.encode("utf-8"))
+    except YTMusicWrapperError as exc:
+        return str(exc)
+    problems = load_overrides(checked).problems
+    if problems:
+        with contextlib.suppress(OSError):
+            checked.unlink()
+        return problems[0]
+    os.replace(checked, target)
+    return ""
+
+
+def revert_overrides(path: Optional[Path] = None) -> str:
+    """Delete overrides.toml, so the defaults come back. Returns a sentence saying what happened.
+
+    The local lock is left alone: when one exists, install.py keeps using it after every update.
+    Called by: settings.SettingsDialog._revert_overrides().
+    """
+    target = path or overrides_path()
+    if not os.path.lexists(target):
+        return "No overrides.toml to remove; the defaults are in use."
+    if target.is_symlink() or not target.is_file():
+        return f"{OVERRIDES_NAME} is not an ordinary file, so it was NOT removed."
+    target.unlink()
+    return "Removed overrides.toml; the defaults are back. A local lock, if you have one, is still used."
