@@ -1007,12 +1007,14 @@ ytmusic_cli/notes_bundle.py: notes exported as a bundle, with their tracks, and 
 ytmusic_cli/overrides.py: the user's own setup that survives updates, and how it is reported.
 
 - `Overrides`: What overrides.toml asks for.
-- `overrides_path`: Where overrides.toml is. Not created. Called by: load_overrides().
+- `overrides_path`: Where overrides.toml is. Not created. Called by: load_overrides(), apply_overrides(), revert_overrides().
 - `_read_private`: (bytes, None) for a usable file, (None, None) when there is none, (None, reason) when it must be ignored.
 - `_version`: '0.38' / '0.38.0' / '3.14' as numbers (`parts` long), or None when it is not a version.
 - `load_overrides`: Read overrides.toml (the file, or `path`). A missing file is no overrides; a bad one is ignored WITH a reason.
 - `local_lock_state`: None when no local lock exists, else a sentence saying it is in use (and if requirements.in changed since).
 - `active_customisations`: Every customisation in force, and every override that was ignored, as plain sentences ([] when none).
+- `apply_overrides`: Write overrides.toml from the two values (blank = leave that one out). Returns "" when saved, else the reason.
+- `revert_overrides`: Delete overrides.toml, so the defaults come back. Returns a sentence saying what happened.
 
 ### `ytmusic_cli/playback.py`
 ytmusic_cli/playback.py: playing music with mpv.
@@ -1918,6 +1920,8 @@ ytmusic_gui/settings.py: the window's own settings, and the Settings dialog.
 - `check_auth`: The auth file, checked like --auth (yours, private, in your home folder); None for none.
 - `SettingsDialog`: Library folder, tracker, auth file. OK checks the auth file before anything is saved.
   - `SettingsDialog.__init__`: Start from `current` (what the dialog does not show, the log and the theme, is kept).
+  - `SettingsDialog._apply_overrides`: Save the two update values to overrides.toml now; the reason is shown when refused.
+  - `SettingsDialog._revert_overrides`: Remove overrides.toml now; a local lock is left as it is.
   - `SettingsDialog._choose_outdir`: Pick the library folder.
   - `SettingsDialog._choose_auth`: Pick a ytmusicapi auth file.
   - `SettingsDialog._ok`: Accept only settings that can be used: the auth file passes the --auth checks.
