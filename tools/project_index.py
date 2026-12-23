@@ -69,7 +69,7 @@ OVERLAP = 10
 CODEMAP = "docs/CODEMAP.md"
 # The folders whose Python files the map and the caller audit cover, in this order.
 CODE_FOLDERS: Tuple[str, ...] = ("ytmusic_cli", "ytmusic_gui", "Subprocesses", "tools")
-# A launcher is named after its version and platform (15.4.6_Linux.py); its name is never written here
+# A launcher is named after its version and platform (15.5.0_Linux.py); its name is never written here
 # literally, because tools/bump_version.py rewrites that pattern.
 LAUNCHER_RE = re.compile(r"^\d+\.\d+\.\d+_(Linux|Mac)\.py$")
 # BM25's two settings (the usual values).
@@ -827,7 +827,7 @@ PURE_LIST_RE = re.compile(r"^\s*[\w\.]+\(\)(?:\s*(?:,|,?\s+and)\s+[\w\.]+\(\))*\
 
 
 # A 'Called by' list longer than this is written as "N functions, e.g. ..." with the first few
-# (the form tests/stress_15_4_6.py's readability check accepts for a widely used helper).
+# (the form tests/stress_15_5_0.py's readability check accepts for a widely used helper).
 MAX_LISTED = 10
 
 

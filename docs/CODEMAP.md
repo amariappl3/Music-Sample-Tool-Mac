@@ -14,7 +14,7 @@ Each entry is the name and the first line of its description.
 ## (top level)
 
 ### the launcher (named after its version)
-15.4.6_Mac.py — starts the YouTube Music CLI.
+15.5.0_Mac.py — starts the YouTube Music CLI.
 
 - `_others_can_write`: True when an account other than the owner could modify the file or folder.
 - `_problem`: Why `path` could be changed by another account, or "" if it is safe.

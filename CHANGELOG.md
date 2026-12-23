@@ -195,6 +195,31 @@ files are in launcher/lock/. Indented text below is shown exactly as it was writ
            the new flags and wording.
     - TEST test_14_macos.py section 11 expects another account to be refused.
 
+## CHANGES IN 15.5.0 (over 15.4.6) — Settings Apply/Revert for overrides.toml; security review fixes
+
+    - NEW  Settings dialog: Apply saves the oldest mpv and the Python
+           version to overrides.toml. The new file is checked by the same
+           loader before it replaces the old one, so a refused value never
+           removes what was there. A Python version needs a local lock.
+           Revert deletes overrides.toml. The local lock is never changed,
+           so it is the list that comes back after an update.
+    - SEC  Mac peer check: a socket is refused when macOS gives no answer.
+           The self-check (G12) expects the same refusal.
+    - SEC  Hook: a git commit is refused unless signing is on, the commit
+           email is a GitHub no-reply address, and the command does not
+           turn signing off. A git commit run inside sh -c, bash -c or eval
+           is refused too. Squash merges of PRs (gh pr merge --squash,
+           merge_method=squash) are refused.
+    - FIX  The sign-in browser warning names Apple's signature check, not
+           apt, snap or opt.
+    - FIX  .DS_Store is no longer tracked (Finder rewrote it, which made
+           the updater refuse a changed tracked file) and is ignored.
+    - HELP The README says the stale-update warning is deliberate.
+    - TEST tests/test_venv_folder.py: nothing runs a program from a
+           top-level venv/ (the updater exempts its contents).
+    - TOOL check_copies records the reason for each drift item and passes
+           in full.
+
 ## CHANGES IN 15.4.6 (over 15.4.5) — faster first track, faster failure report, faster sign-in (from Linux 15.4.5)
 
 - CHG   Release 15.4.6 is signed with the release key.
