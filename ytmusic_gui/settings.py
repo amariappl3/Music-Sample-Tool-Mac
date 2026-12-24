@@ -160,11 +160,11 @@ class SettingsDialog(QDialog):
             self.drive_folder.setPlaceholderText(f"Cannot be read: {exc}")
         self.mpv_min = text_box("Default (0.38.0)", 20)
         self.python_ver = text_box("Default (3.14)", 20)
-        found = load_overrides()
-        if found.mpv_min is not None:
-            self.mpv_min.setText(".".join(map(str, found.mpv_min)))
-        if found.python is not None:
-            self.python_ver.setText(".".join(map(str, found.python)))
+        overrides = load_overrides()
+        if overrides.mpv_min is not None:
+            self.mpv_min.setText(".".join(map(str, overrides.mpv_min)))
+        if overrides.python is not None:
+            self.python_ver.setText(".".join(map(str, overrides.python)))
         self.overrides_apply = QPushButton("Apply")
         self.overrides_revert = QPushButton("Revert")
         self.overrides_state = plain_label(local_lock_state() or "No local lock: the project's list is used.")
